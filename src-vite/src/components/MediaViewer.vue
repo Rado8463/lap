@@ -1021,8 +1021,8 @@ const quickViewStatusBadges = computed<StatusBadge[]>(() => {
       ? 'text-error'
       : undefined;
 
-  // Rating (star + number), favourite (heart) and culling (flag) are shown together in this
-  // order; the culling flag trails the last of the rating / favourite badges, or stands alone.
+  // Rating (star + number), favourite (heart) and culling (flag) are separate badges in this
+  // order, so the gap is the same between each pair of them.
   const hasFavorite = Boolean(props.file?.is_favorite);
   const hasRating = rating > 0;
   if (hasRating) {
@@ -1031,8 +1031,6 @@ const quickViewStatusBadges = computed<StatusBadge[]>(() => {
       icon: IconStarFilled,
       iconClass: 'text-warning',
       label: `${rating}`,
-      trailingIcon: !hasFavorite ? cullingIcon : undefined,
-      trailingIconClass: !hasFavorite ? cullingIconClass : undefined,
     });
   }
   if (hasFavorite) {
@@ -1040,11 +1038,9 @@ const quickViewStatusBadges = computed<StatusBadge[]>(() => {
       key: 'favorite',
       icon: IconHeartFilled,
       iconClass: 'text-error',
-      trailingIcon: cullingIcon,
-      trailingIconClass: cullingIconClass,
     });
   }
-  if (!hasFavorite && !hasRating && cullingIcon) {
+  if (cullingIcon) {
     badges.push({
       key: cullingFlag === 1 ? 'culling-pick' : 'culling-reject',
       icon: cullingIcon,
