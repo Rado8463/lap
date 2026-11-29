@@ -15,7 +15,7 @@
       <!-- separate boxes: every line is its own box without gaps; a line is at least as wide as the lines
            below it (their invisible copies reserve the width), so a long file name does not stretch the shorter lines -->
       <div v-if="config.settings.infoTipSeparateBoxes === true" class="max-w-full flex flex-col items-start">
-        <div v-for="(line, i) in infoTipLines" :key="i" class="max-w-full px-2 py-1 bg-black/70 text-white text-xs font-mono first:rounded-t last:rounded-b">
+        <div v-for="(line, i) in infoTipLines" :key="i" class="max-w-full px-2 py-0 first:pt-1 last:pb-1 bg-black/70 text-white text-xs font-mono first:rounded-t last:rounded-b">
           <div class="whitespace-nowrap overflow-hidden text-ellipsis">{{ line }}</div>
           <div class="h-0 overflow-hidden invisible" aria-hidden="true">
             <div v-for="(below, j) in infoTipLines.slice(i + 1)" :key="j" class="whitespace-nowrap">{{ below }}</div>
