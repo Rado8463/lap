@@ -5819,18 +5819,20 @@ function handleItemAction(payload: { action: string, index: number }) {
   }
 
   if (action.startsWith('culling-')) {
-    const cullingFlag = action === 'culling-pick'
+    const toggle = action.endsWith('-toggle');
+    const baseAction = toggle ? action.slice(0, -'-toggle'.length) : action;
+    const cullingFlag = baseAction === 'culling-pick'
       ? 1
-      : action === 'culling-reject'
+      : baseAction === 'culling-reject'
         ? 2
-        : action === 'culling-unreviewed'
+        : baseAction === 'culling-unreviewed'
           ? 0
           : -1;
     if (cullingFlag >= 0) {
       if (selectMode.value) {
-        void selectModeSetCullingFlags(cullingFlag);
+        void selectModeSetCullingFlags(cullingFlag, toggle);
       } else {
-        void setSelectedFileCullingFlag(cullingFlag);
+        void setSelectedFileCullingFlag(cullingFlag, false, toggle);
       }
     }
     return;

@@ -109,14 +109,6 @@
           :shortcut="shortcut('meta.rotate')"
           @click="$emit('item-action', { action: 'rotate', index: fileIndex })"
         />
-        <TButton
-          :icon="IconAutoFocus"
-          :selected="showAfAreas"
-          :disabled="fileIndex < 0 || isSlideShow || !canInteract || ![1, 3].includes(Number(file?.file_type))"
-          :tooltip="$t('image_viewer.toolbar.af_area')"
-          :shortcut="shortcut('view.toggleAfAreas')"
-          @click="toggleAfAreas"
-        />
         <template v-if="showExtraIcons">
           <IconSeparator class="t-icon-size-sm text-base-content/30" />
           <TButton
@@ -144,22 +136,22 @@
               />
             </template>
           </ContextMenu>
-          <ContextMenu
-            :menuItems="cullingMenuItems"
+          <TButton
+            :icon="Number(file?.culling_flag ?? file?.cullingFlag ?? 0) === 1 ? IconFlagFilled : IconFlag"
             :disabled="fileIndex < 0 || isSlideShow || !canInteract"
-            @open-change="handleMenuOpenChange"
-            @click.stop
-          >
-            <template #trigger="{ toggle }">
-              <TButton
-                :icon="Number(file?.culling_flag ?? file?.cullingFlag ?? 0) === 1 ? IconFlagFilled : Number(file?.culling_flag ?? file?.cullingFlag ?? 0) === 2 ? IconFlagOff : IconFlag"
-                :disabled="fileIndex < 0 || isSlideShow || !canInteract"
-                :selected="Number(file?.culling_flag ?? file?.cullingFlag ?? 0) > 0 && !isSlideShow"
-                :tooltip="$t('culling.title')"
-                @click.stop="toggle"
-              />
-            </template>
-          </ContextMenu>
+            :selected="Number(file?.culling_flag ?? file?.cullingFlag ?? 0) === 1 && !isSlideShow"
+            :tooltip="`${$t('culling.title')}: ${$t('culling.picks')}`"
+            :shortcut="shortcut('meta.culling.pick')"
+            @click="$emit('item-action', { action: 'culling-pick-toggle', index: fileIndex })"
+          />
+          <TButton
+            :icon="Number(file?.culling_flag ?? file?.cullingFlag ?? 0) === 2 ? IconFlagFilled : IconFlagOff"
+            :disabled="fileIndex < 0 || isSlideShow || !canInteract"
+            :selected="Number(file?.culling_flag ?? file?.cullingFlag ?? 0) === 2 && !isSlideShow"
+            :tooltip="`${$t('culling.title')}: ${$t('culling.rejected')}`"
+            :shortcut="shortcut('meta.culling.reject')"
+            @click="$emit('item-action', { action: 'culling-reject-toggle', index: fileIndex })"
+          />
           <TButton
             :icon="IconTag"
             :disabled="fileIndex < 0 || isSlideShow || !canInteract"
@@ -517,7 +509,6 @@ import {
   IconVideoPlay,
   IconLivePhoto,
   IconExclamation,
-  IconAutoFocus,
 } from '@/common/icons';
 import ContextMenu from '@/components/ContextMenu.vue';
 import iconLogo from '@/assets/images/icon.png';
@@ -984,27 +975,6 @@ const ratingMenuItems = computed(() => {
     },
   ];
 });
-
-const cullingMenuItems = computed(() => [
-  {
-    label: localeMsg.value.culling.picks,
-    icon: Number(props.file?.culling_flag ?? props.file?.cullingFlag ?? 0) === 1 ? IconFlagFilled : IconFlag,
-    shortcut: shortcut('meta.culling.pick'),
-    action: () => emit('item-action', { action: 'culling-pick', index: props.fileIndex }),
-  },
-  {
-    label: localeMsg.value.culling.rejected,
-    icon: Number(props.file?.culling_flag ?? props.file?.cullingFlag ?? 0) === 2 ? IconFlagFilled : IconFlagOff,
-    shortcut: shortcut('meta.culling.reject'),
-    action: () => emit('item-action', { action: 'culling-reject', index: props.fileIndex }),
-  },
-  {
-    label: localeMsg.value.culling.unreviewed,
-    icon: Number(props.file?.culling_flag ?? props.file?.cullingFlag ?? 0) === 0 ? IconFlagFilled : IconFlag,
-    shortcut: shortcut('meta.culling.unreviewed'),
-    action: () => emit('item-action', { action: 'culling-unreviewed', index: props.fileIndex }),
-  },
-]);
 
 const slideShowIntervalOptions = [1, 3, 5, 10, 15, 30];
 const slideShowIntervalMenuItems = computed(() => {

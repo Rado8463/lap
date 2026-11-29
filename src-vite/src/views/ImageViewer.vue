@@ -1951,6 +1951,12 @@ const handleItemAction = async (payload: { action: string }) => {
     case 'culling-unreviewed':
       await setCurrentFileCullingFlag(0, pane);
       break;
+    case 'culling-pick-toggle':
+      await setCurrentFileCullingFlag(1, pane, false, true);
+      break;
+    case 'culling-reject-toggle':
+      await setCurrentFileCullingFlag(2, pane, false, true);
+      break;
     case 'zoom-in':
       clickZoomIn(pane);
       break;
