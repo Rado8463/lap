@@ -14,7 +14,12 @@
       <div v-if="loadTimingShown" class="max-w-full px-2 py-1 rounded bg-black/70 text-amber-300 text-xs font-mono whitespace-nowrap overflow-hidden text-ellipsis">{{ loadTimingShown }}</div>
       <!-- separate boxes: every line is its own box without gaps; a line is at least as wide as the lines
            below it (their invisible copies reserve the width), so a long file name does not stretch the shorter lines -->
-      <div v-if="config.settings.infoTipSeparateBoxes === true" class="max-w-full flex flex-col items-start">
+      <!-- invisible copy of the lines: measures their natural widths (the first line narrower than the
+           second one => the tooltip is drawn as one block) -->
+      <div ref="infoTipMeasureEl" class="absolute left-0 top-0 -z-10 invisible whitespace-nowrap text-xs font-mono pointer-events-none" aria-hidden="true">
+        <span v-for="(line, i) in infoTipLines" :key="i" class="inline-block">{{ line }}</span>
+      </div>
+      <div v-if="config.settings.infoTipSeparateBoxes === true && !infoTipFirstNarrower" class="max-w-full flex flex-col items-start">
         <div v-for="(line, i) in infoTipLines" :key="i" :class="infoTipLines.length === 1 ? 'py-1' : (i === 0 || i === infoTipLines.length - 1) ? 'py-[2px]' : 'py-0'"
           class="max-w-full px-2 bg-black/70 text-white text-xs font-mono first:rounded-t last:rounded-b">
           <div class="whitespace-nowrap overflow-hidden text-ellipsis">{{ line }}</div>
@@ -1618,6 +1623,20 @@ const infoTipLines = computed<string[]>(() => {
   const line3 = buildInfoTipLine(parseInfoTipFields(config.settings.infoTipLine3, ''));
   return [line1, line2, line3].filter((line) => line.length > 0);
 });
+
+// Separate boxes: when the first line is narrower than the second one the stair shape looks odd,
+// so the tooltip is then drawn as one block (like with the setting off).
+const infoTipMeasureEl = ref<HTMLElement | null>(null);
+const infoTipFirstNarrower = ref(false);
+function measureInfoTip() {
+  const el = infoTipMeasureEl.value;
+  const spans = el ? Array.from(el.children) as HTMLElement[] : [];
+  infoTipFirstNarrower.value = spans.length > 1 && spans[0].offsetWidth + 1 < spans[1].offsetWidth;
+}
+watch(() => [infoTipLines.value.join('\n'), config.settings.infoTipSeparateBoxes], () => {
+  void nextTick(measureInfoTip);
+}, { flush: 'post' });
+onMounted(() => { void nextTick(measureInfoTip); });
 
 // ---- Load timing (diagnostics, enabled by settings.showLoadTiming) ----------
 const loadTimingText = ref('');
