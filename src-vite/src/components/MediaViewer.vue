@@ -1021,25 +1021,25 @@ const quickViewStatusBadges = computed<StatusBadge[]>(() => {
       ? 'text-error'
       : undefined;
 
-  // Favourite (heart) and rating (star + number) are shown together; the culling flag
-  // trails the last of them, or stands alone when there is neither.
+  // Rating (star + number), favourite (heart) and culling (flag) are shown together in this
+  // order; the culling flag trails the last of the rating / favourite badges, or stands alone.
   const hasFavorite = Boolean(props.file?.is_favorite);
   const hasRating = rating > 0;
-  if (hasFavorite) {
-    badges.push({
-      key: 'favorite',
-      icon: IconHeartFilled,
-      iconClass: 'text-error',
-      trailingIcon: !hasRating ? cullingIcon : undefined,
-      trailingIconClass: !hasRating ? cullingIconClass : undefined,
-    });
-  }
   if (hasRating) {
     badges.push({
       key: 'rating',
       icon: IconStarFilled,
       iconClass: 'text-warning',
       label: `${rating}`,
+      trailingIcon: !hasFavorite ? cullingIcon : undefined,
+      trailingIconClass: !hasFavorite ? cullingIconClass : undefined,
+    });
+  }
+  if (hasFavorite) {
+    badges.push({
+      key: 'favorite',
+      icon: IconHeartFilled,
+      iconClass: 'text-error',
       trailingIcon: cullingIcon,
       trailingIconClass: cullingIconClass,
     });
