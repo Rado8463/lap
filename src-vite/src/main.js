@@ -342,7 +342,7 @@ if (isMainWindow) {
   listen('settings-autoRescanOnOpen-changed', (event) => {
     config.settings.autoRescanOnOpen = event.payload
   })
-  for (const key of ['accentColor', 'zoomStepAtCursor', 'thumbInnerZoom', 'thumbEnlargePct', 'thumbHoverEnlargePct', 'aiSearchEnabled', 'detectMotionPhotos', 'focusGridAfterAlbumClick', 'showLibrarySidebar', 'showSmartAlbumSidebar', 'showLocationSidebar', 'showCameraSidebar']) {
+  for (const key of ['accentColor', 'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'infoTipSeparateBoxes', 'thumbInnerZoom', 'thumbEnlargePct', 'thumbHoverEnlargePct', 'aiSearchEnabled', 'detectMotionPhotos', 'focusGridAfterAlbumClick', 'showLibrarySidebar', 'showSmartAlbumSidebar', 'showLocationSidebar', 'showCameraSidebar']) {
     listen(`settings-${key}-changed`, (event) => {
       config.settings[key] = event.payload
     })

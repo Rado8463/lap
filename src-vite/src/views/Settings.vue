@@ -574,6 +574,15 @@
               <input type="checkbox" class="toggle toggle-sm" :checked="config.settings.infoTipEnabled !== false" @change="config.settings.infoTipEnabled = $event.target.checked" />
             </div>
             <template v-if="config.settings.infoTipEnabled !== false">
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.info_tip_separate_boxes') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.info_tip_separate_boxes_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.infoTipSeparateBoxes" />
+            </div>
             <div v-for="line in [1, 2, 3]" :key="`infotip-${line}`" class="flex flex-col gap-1 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="text-sm leading-5">{{ $t(`settings.image_view.info_tip_line${line}`) }}</div>
               <div class="flex flex-wrap gap-x-4 gap-y-1">
@@ -2543,6 +2552,15 @@ watch(() => config.settings.grid.scaling, (newValue) => {
 });
 watch(() => config.settings.zoomStepAtCursor, (newValue) => {
   emit('settings-zoomStepAtCursor-changed', newValue !== false);
+});
+watch(() => config.settings.clickToZoom, (newValue) => {
+  emit('settings-clickToZoom-changed', newValue === true);
+});
+watch(() => config.settings.clickToZoomDelayMs, (newValue) => {
+  emit('settings-clickToZoomDelayMs-changed', Number(newValue) || 0);
+});
+watch(() => config.settings.infoTipSeparateBoxes, (newValue) => {
+  emit('settings-infoTipSeparateBoxes-changed', newValue === true);
 });
 watch(() => config.settings.thumbInnerZoom, (newValue) => {
   emit('settings-thumbInnerZoom-changed', newValue !== false);

@@ -1749,6 +1749,8 @@
       "load_timing_field_path": "File path",
       "info_tip": "Info tooltip in viewer",
       "info_tip_hint": "Shows file name and details in the top left corner of the viewer. Toggle with the I key.",
+      "info_tip_separate_boxes": "Separate box for every line",
+      "info_tip_separate_boxes_hint": "Every line of the info tooltip gets its own background sized to its text (a long file name no longer stretches the other lines). Off: one block.",
       "info_tip_line1": "First line",
       "info_tip_line2": "Second line (leave everything unchecked for no second line)",
       "info_tip_line3": "Third line (hidden by default; leave everything unchecked for no third line)",

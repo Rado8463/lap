@@ -223,6 +223,7 @@ export const useConfigStore = defineStore('configStore', {
       navigatorSharpnessGrid: false,
       rasterWarm: false,        // invisible pre-rendering of neighbours / 1:1 zoom (off by default: measured slower)
       shortcutOverrides: {},    // user-defined keyboard shortcuts: { actionId: [binding] }
+      infoTipSeparateBoxes: false, // info tooltip: every line in its own box sized to its content (false: one block)
       infoTipEnabled: true,     // info tooltip (top left) in the viewers
       infoTipLine1: 'name',     // comma separated fields of the tooltip's first line
       infoTipLine2: 'dimensions,bitDepth,size,zoom,flags', // ... and second line (empty = no second line)
