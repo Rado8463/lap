@@ -12,8 +12,15 @@
     >
       <!-- separate tooltip above the info tooltip: load timings (diagnostics), only while enabled -->
       <div v-if="loadTimingShown" class="max-w-full px-2 py-1 rounded bg-black/70 text-amber-300 text-xs font-mono whitespace-nowrap overflow-hidden text-ellipsis">{{ loadTimingShown }}</div>
-      <div class="max-w-full px-2 py-1 rounded bg-black/70 text-white text-xs font-mono">
-        <div v-for="(line, i) in infoTipLines" :key="i" class="whitespace-nowrap overflow-hidden text-ellipsis">{{ line }}</div>
+      <!-- every line is its own box; a line is at least as wide as the lines below it (their invisible
+           copies reserve the width), so a long file name does not stretch the shorter lines -->
+      <div class="max-w-full flex flex-col items-start gap-0.5">
+        <div v-for="(line, i) in infoTipLines" :key="i" class="max-w-full px-2 py-1 rounded bg-black/70 text-white text-xs font-mono">
+          <div class="whitespace-nowrap overflow-hidden text-ellipsis">{{ line }}</div>
+          <div class="h-0 overflow-hidden invisible" aria-hidden="true">
+            <div v-for="(below, j) in infoTipLines.slice(i + 1)" :key="j" class="whitespace-nowrap">{{ below }}</div>
+          </div>
+        </div>
       </div>
     </div>
 
