@@ -92,6 +92,7 @@ export const useConfigStore = defineStore('configStore', {
       isFullScreen: false,  // remember preview fullscreen independently of ImageViewer
       isZoomFit: true,      // true: zoom to fit container; false: original size(scale = 1)
       isPinned: true,       // pinned mode
+      fullScreenToolbarPinned: false, // full screen: keep the floating top toolbar visible
       pinnedPosition: 'top', // 'top' | 'bottom'
     },
 

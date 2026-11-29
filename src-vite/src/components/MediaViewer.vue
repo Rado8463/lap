@@ -203,6 +203,13 @@
           :shortcut="shortcut('view.toggleFullscreen')"
           @click="toggleFullScreen"
         />
+        <TButton v-if="isFullScreen"
+          :icon="config.mediaViewer.fullScreenToolbarPinned ? IconPin : IconUnPin"
+          :selected="config.mediaViewer.fullScreenToolbarPinned === true"
+          :disabled="!canInteract"
+          :tooltip="config.mediaViewer.fullScreenToolbarPinned ? $t('image_viewer.toolbar.unpin') : $t('image_viewer.toolbar.pin')"
+          @click.stop="config.mediaViewer.fullScreenToolbarPinned = !config.mediaViewer.fullScreenToolbarPinned"
+        />
         <TButton v-if="mode !== 2 && !isFullScreen"
           :icon="config.mediaViewer.isPinned ? IconPin : IconUnPin"
           :disabled="fileIndex < 0 || !canInteract"
@@ -1098,7 +1105,7 @@ watch(
 );
 
 const fullScreenToolbarVisible = computed(() =>
-  props.forceToolbarVisible || (props.showToolbar && (isHoverTop.value || hasOpenMenu.value)),
+  props.forceToolbarVisible || (props.showToolbar && (config.mediaViewer.fullScreenToolbarPinned === true || isHoverTop.value || hasOpenMenu.value)),
 );
 const showStatusBadges = computed(() => isFullScreen.value
   ? fullScreenToolbarVisible.value || statusFeedbackVisible.value
