@@ -1144,8 +1144,10 @@ watch(
 const fullScreenToolbarVisible = computed(() =>
   props.forceToolbarVisible || (props.showToolbar && (config.mediaViewer.fullScreenToolbarPinned === true || isHoverTop.value || hasOpenMenu.value)),
 );
+// Full screen: the status badges (rating / favourite / culling) only flash briefly after a change and are
+// hidden while the top toolbar is shown or pinned, because there they would cover the info tooltip.
 const showStatusBadges = computed(() => isFullScreen.value
-  ? fullScreenToolbarVisible.value || statusFeedbackVisible.value
+  ? statusFeedbackVisible.value && !fullScreenToolbarVisible.value
   : props.mode === 0 || props.mode === 2,
 );
 
