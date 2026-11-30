@@ -75,6 +75,7 @@ export type ShortcutActionId =
   | 'view.clearViewport'
   | 'view.zoomLock'
   | 'view.viewportLock'
+  | 'view.viewportLockCarry'
   | 'view.cyclePanBeyondEdges'
   | 'view.toggleBars'
   | 'view.toggleBarsLayout'
@@ -581,6 +582,11 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     id: 'view.viewportLock',
     contexts: ['content', 'media-viewer', 'image-viewer'],
     defaultBindings: [{ code: 'KeyL', modifiers: ['ctrl'], label: 'Ctrl+L' }],
+  },
+  {
+    id: 'view.viewportLockCarry',
+    contexts: ['content', 'media-viewer', 'image-viewer'],
+    defaultBindings: [{ code: 'KeyL', modifiers: ['ctrl', 'shift'], label: 'Ctrl+Shift+L' }],
   },
   {
     id: 'view.cycleRawPreview',

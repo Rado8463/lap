@@ -1420,6 +1420,8 @@
     "zoom_lock_on": "Přiblížení zamknuto",
     "zoom_lock_off": "Přiblížení odemknuto",
     "viewport_lock_on": "Zobrazení zamknuto",
+    "viewport_lock_carry_on": "Zámek zobrazení se při změně fotky zachovává",
+    "viewport_lock_carry_off": "Zámek zobrazení se při změně fotky nezachovává",
     "viewport_lock_off": "Zobrazení odemknuto",
     "viewport_lock_need_saved": "Nejprve uložte zobrazení, poté ho zamkněte",
     "viewport_locked_hint": "Zobrazení je zamknuto – nejprve ho odemkněte",
@@ -1448,7 +1450,9 @@
       "viewport_save": "Uložit přiblížení a polohu této fotky",
       "viewport_clear": "Smazat uložené přiblížení a polohu",
       "viewport_lock": "Zamknout zobrazení (ochrana přiblížení a polohy)",
-      "viewport_unlock": "Odemknout zobrazení"
+      "viewport_unlock": "Odemknout zobrazení",
+      "viewport_lock_carry_on": "Zachovat zámek zobrazení při změně fotky",
+      "viewport_lock_carry_off": "Nezachovávat zámek zobrazení při změně fotky"
     }
   },
   "video": {
@@ -1920,6 +1924,7 @@
         "save_viewport": "Uložit zobrazení (přiblížení a poloha)",
         "zoom_lock": "Zamknout přiblížení (zachovat při změně obrázku)",
         "viewport_lock": "Zamknout zobrazení (ochrana přiblížení a polohy)",
+        "viewport_lock_carry": "Zachovat zámek zobrazení při změně fotky (zap. / vyp.)",
         "find_file": "Najít soubor podle názvu (filtr seznamu)",
         "convert_to_jpeg": "Převést do JPEG (porovnání velikosti a kvality)",
         "move_item_left": "Posunout miniaturu doleva (vlastní pořadí)",

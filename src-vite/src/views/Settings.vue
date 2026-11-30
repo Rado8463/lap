@@ -2062,6 +2062,7 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'view.clearViewport', labelKey: 'clear_viewport' },
       { actionId: 'view.zoomLock', labelKey: 'zoom_lock' },
       { actionId: 'view.viewportLock', labelKey: 'viewport_lock' },
+      { actionId: 'view.viewportLockCarry', labelKey: 'viewport_lock_carry' },
       { actionId: 'view.cyclePanBeyondEdges', labelKey: 'cycle_pan_beyond_edges' },
       { actionId: 'meta.rotate', labelKey: 'rotate' },
       { actionId: 'meta.rotateCounterclockwise', labelKey: 'rotate_counterclockwise' },

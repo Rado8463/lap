@@ -212,6 +212,24 @@
           :shortcut="shortcut('view.viewportLock')"
           @click.stop="toggleViewportLock"
         />
+        <TButton
+          v-if="file?.file_type !== 2"
+          :icon="IconLockCarry"
+          :disabled="!canInteract"
+          :selected="config.settings.viewportLockCarry === true"
+          :tooltip="config.settings.viewportLockCarry === true ? $t('image_viewer.toolbar.viewport_lock_carry_off') : $t('image_viewer.toolbar.viewport_lock_carry_on')"
+          :shortcut="shortcut('view.viewportLockCarry')"
+          @click.stop="toast.info($t(toggleViewportLockCarry(config) ? 'image_viewer.viewport_lock_carry_on' : 'image_viewer.viewport_lock_carry_off'))"
+        />
+        <TButton
+          v-if="file?.file_type !== 2"
+          :icon="panMode === PAN_FREE ? IconArrowsCrossFilled : IconArrowsCross"
+          :disabled="!canInteract"
+          :selected="panMode !== PAN_OFF"
+          :tooltip="$t(`image_viewer.${PAN_MODE_LABEL_KEYS[panMode]}`)"
+          :shortcut="shortcut('view.cyclePanBeyondEdges')"
+          @click.stop="toast.info($t(`image_viewer.${PAN_MODE_LABEL_KEYS[cyclePanMode(config)]}`))"
+        />
         <TButton v-if="isFullScreen"
           :icon="config.mediaViewer.fullScreenToolbarPinned ? IconPin : IconUnPin"
           :selected="config.mediaViewer.fullScreenToolbarPinned === true"
@@ -477,6 +495,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { runPreviewWindowOperation, recoverPreviewWindowFocus } from '@/common/previewWindow';
 import { config, libConfig } from '@/common/config';
 import { useToast } from '@/common/toast';
+import { cyclePanMode, normalizePanMode, PAN_MODE_LABEL_KEYS, PAN_FREE, PAN_OFF } from '@/common/panBeyondEdges';
+import { toggleViewportLockCarry } from '@/common/viewportLock';
 import { isWin, isMac, isLinux, getSlideShowInterval } from '@/common/utils';
 import { getShortcutLabel, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
 import { isOriginalUnavailable, setFileAccessibility } from '@/common/availability';
@@ -504,6 +524,9 @@ import {
   IconUnPin,
   IconLock,
   IconUnlock,
+  IconLockCarry,
+  IconArrowsCross,
+  IconArrowsCrossFilled,
   IconSeparator,
   IconClose,
   IconMore,
@@ -656,6 +679,7 @@ const livePhotoVideoPath = computed(() =>
   isLivePhoto.value ? props.file?.live_photo_video_path : motionPhotoVideoPath.value,
 );
 const livePhotoViewport = ref<Record<string, number | boolean> | null>(null);
+const panMode = computed(() => normalizePanMode(config.settings.panBeyondEdges));
 const hasViewportLock = ref(false);   // the viewport of the current image is locked
 const hasSavedViewport = ref(false);   // current image has a saved viewport (zoom + position)
 let motionPhotoVideoRequestSeq = 0;
