@@ -87,10 +87,13 @@ try {
 // so the models are never loaded and no embeddings are built.
 config.settings.aiSearchEnabled = false
 config.settings.face.enabled = false
-// Standalone viewer: click to zoom is switched on once, with a 30 ms double-click wait (changeable afterwards).
+// Standalone viewer: it starts from a throw-away config on every launch, so its preferred defaults are set here
+// (changes made in its Settings last only until it is closed): click to zoom on with a 30 ms double-click wait,
+// moving a zoomed photo past the screen edges in free mode.
 if (standaloneViewer.value && config.settings.clickToZoomStandaloneInit !== true) {
   config.settings.clickToZoom = true
   config.settings.clickToZoomDelayMs = 30
+  config.settings.panBeyondEdges = 2
   config.settings.clickToZoomStandaloneInit = true
 }
 // The file type menu (All / Images / RAW / Videos) was removed: always list images (bit 1) and RAW (bit 4), no video.
