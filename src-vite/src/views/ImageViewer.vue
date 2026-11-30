@@ -239,7 +239,7 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { standaloneViewer } from '@/common/standalone';
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
-import { toggleViewportLockCarry } from '@/common/viewportLock';
+import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
 import { useI18n } from 'vue-i18n';
 import { useToast } from '@/common/toast';
 import { useUIStore } from '@/stores/uiStore';
@@ -1161,6 +1161,7 @@ const viewActions: Partial<Record<ShortcutActionId, () => void>> = {
   'view.pageDown': () => clickNext(getActivePane()),
   'view.zoomLock': () => getViewerRef(getActivePane())?.toggleZoomLock?.(),
   'view.viewportLock': () => getViewerRef(getActivePane())?.toggleViewportLock?.(),
+  'view.viewportLockMode': () => toast.info(t(toggleViewportLockMode(config) === 1 ? 'image_viewer.viewport_lock_mode_free' : 'image_viewer.viewport_lock_mode_block')),
   'view.viewportLockCarry': () => toast.info(t(toggleViewportLockCarry(config) ? 'image_viewer.viewport_lock_carry_on' : 'image_viewer.viewport_lock_carry_off')),
   'view.cyclePanBeyondEdges': () => toast.info(t(`image_viewer.${PAN_MODE_LABEL_KEYS[cyclePanMode(config)]}`)),
   'view.first': () => clickHome(getActivePane()),
@@ -1198,6 +1199,7 @@ const viewActionOrder: ShortcutActionId[] = [
   'view.zoomLock',
   'view.viewportLock',
   'view.viewportLockCarry',
+  'view.viewportLockMode',
   'view.cyclePanBeyondEdges',
   'view.first',
   'view.last',

@@ -1929,6 +1929,7 @@
         "zoom_lock": "Zamknout přiblížení (zachovat při změně obrázku)",
         "viewport_lock": "Zamknout zobrazení (ochrana přiblížení a polohy)",
         "viewport_lock_carry": "Zachovat zámek zobrazení při změně fotky (zap. / vyp.)",
+        "viewport_lock_mode": "Režim zámku zobrazení (blokovat vstup / volný vstup)",
         "find_file": "Najít soubor podle názvu (filtr seznamu)",
         "convert_to_jpeg": "Převést do JPEG (porovnání velikosti a kvality)",
         "move_item_left": "Posunout miniaturu doleva (vlastní pořadí)",

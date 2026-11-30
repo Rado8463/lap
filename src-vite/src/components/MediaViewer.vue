@@ -218,6 +218,7 @@
           :disabled="!canInteract"
           :selected="config.settings.viewportLockMode === 1"
           :tooltip="config.settings.viewportLockMode === 1 ? $t('image_viewer.toolbar.viewport_lock_mode_free') : $t('image_viewer.toolbar.viewport_lock_mode_block')"
+          :shortcut="shortcut('view.viewportLockMode')"
           @click.stop="toast.info($t(toggleViewportLockMode(config) === 1 ? 'image_viewer.viewport_lock_mode_free' : 'image_viewer.viewport_lock_mode_block'))"
         />
         <TButton

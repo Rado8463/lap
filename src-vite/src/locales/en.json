@@ -1930,6 +1930,7 @@
         "zoom_lock": "Lock zoom (keep zoom when changing image)",
         "viewport_lock": "Lock viewport (protect zoom and position)",
         "viewport_lock_carry": "Keep the viewport lock when changing photos (on / off)",
+        "viewport_lock_mode": "Viewport lock mode (block input / free input)",
         "find_file": "Find file by name (filter the list)",
         "convert_to_jpeg": "Convert to JPEG (compare size and quality)",
         "move_item_left": "Move thumbnail left (Custom order)",

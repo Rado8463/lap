@@ -899,7 +899,7 @@
 
 <script setup lang="ts">
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
-import { toggleViewportLockCarry } from '@/common/viewportLock';
+import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
 import { getVisibleEditableMetadataFields } from '@/common/fileInfoFields';
 import EditMetadataDialog from "@/components/EditMetadataDialog.vue";
 import { externalDragKind, updateExternalDrag, resetExternalDrag, finishExternalDrag } from '@/common/externalDrag';
@@ -6363,6 +6363,13 @@ function handleLocalKeyDown(event: KeyboardEvent) {
     if (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
     event.preventDefault();
     if (!event.repeat) getActivePreviewMediaRef()?.toggleZoomLock?.();
+    return;
+  }
+
+  if (getActivePreviewMode() !== 'none' && matchesShortcut('view.viewportLockMode', event, shortcutPlatform)) {
+    if (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+    event.preventDefault();
+    if (!event.repeat) toast.info(t(toggleViewportLockMode(config) === 1 ? 'image_viewer.viewport_lock_mode_free' : 'image_viewer.viewport_lock_mode_block'));
     return;
   }
 
