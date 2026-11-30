@@ -1257,11 +1257,15 @@ function handleMouseMove(e: MouseEvent) {
   isHoverBottom.value = !isHoveringNavigation && containerY > containerHeight - 60;
 }
 
-function handleMouseLeave() {
+function handleMouseLeave(e?: MouseEvent) {
   isHoverLeft.value = false;
   isHoverRight.value = false;
-  isHoverTop.value = false;
   isHoverBottom.value = false;
+  // The pointer reached the very top edge of the screen / window (the last pixel row, a window border or a
+  // title bar above the viewer already counts as leaving): keep the top toolbar shown instead of hiding it.
+  const rect = containerRef.value?.getBoundingClientRect();
+  const leftThroughTop = !!e && !!rect && e.clientY <= rect.top + 4;
+  if (!leftThroughTop) isHoverTop.value = false;
 }
 
 function handleContextMenu(e: MouseEvent) {
