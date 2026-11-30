@@ -506,6 +506,18 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.viewport_lock_mode') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.viewport_lock_mode_hint') }}
+                </div>
+              </div>
+              <select class="select select-bordered select-sm min-w-40" v-model.number="config.settings.viewportLockMode">
+                <option :value="0">{{ $t('settings.image_view.viewport_lock_mode_block') }}</option>
+                <option :value="1">{{ $t('settings.image_view.viewport_lock_mode_free') }}</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.viewport_lock_carry') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.viewport_lock_carry_hint') }}
@@ -2568,6 +2580,9 @@ watch(() => config.settings.clickToZoom, (newValue) => {
 });
 watch(() => config.settings.clickToZoomDelayMs, (newValue) => {
   emit('settings-clickToZoomDelayMs-changed', Number(newValue) || 0);
+});
+watch(() => config.settings.viewportLockMode, (newValue) => {
+  emit('settings-viewportLockMode-changed', Number(newValue) === 1 ? 1 : 0);
 });
 watch(() => config.settings.viewportLockCarry, (newValue) => {
   emit('settings-viewportLockCarry-changed', newValue === true);
