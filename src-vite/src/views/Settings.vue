@@ -506,6 +506,15 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.viewport_lock_carry') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.viewport_lock_carry_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.viewportLockCarry" />
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.shift_advance_metadata') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.shift_advance_metadata_hint') }}
@@ -2040,6 +2049,7 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'view.saveViewport', labelKey: 'save_viewport' },
       { actionId: 'view.clearViewport', labelKey: 'clear_viewport' },
       { actionId: 'view.zoomLock', labelKey: 'zoom_lock' },
+      { actionId: 'view.viewportLock', labelKey: 'viewport_lock' },
       { actionId: 'view.cyclePanBeyondEdges', labelKey: 'cycle_pan_beyond_edges' },
       { actionId: 'meta.rotate', labelKey: 'rotate' },
       { actionId: 'meta.rotateCounterclockwise', labelKey: 'rotate_counterclockwise' },
@@ -2558,6 +2568,9 @@ watch(() => config.settings.clickToZoom, (newValue) => {
 });
 watch(() => config.settings.clickToZoomDelayMs, (newValue) => {
   emit('settings-clickToZoomDelayMs-changed', Number(newValue) || 0);
+});
+watch(() => config.settings.viewportLockCarry, (newValue) => {
+  emit('settings-viewportLockCarry-changed', newValue === true);
 });
 watch(() => config.settings.infoTipSeparateBoxes, (newValue) => {
   emit('settings-infoTipSeparateBoxes-changed', newValue === true);

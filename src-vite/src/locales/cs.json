@@ -1419,6 +1419,10 @@
     "zoom_set": "Přiblížení {zoom} %",
     "zoom_lock_on": "Přiblížení zamknuto",
     "zoom_lock_off": "Přiblížení odemknuto",
+    "viewport_lock_on": "Zobrazení zamknuto",
+    "viewport_lock_off": "Zobrazení odemknuto",
+    "viewport_lock_need_saved": "Nejprve uložte zobrazení, poté ho zamkněte",
+    "viewport_locked_hint": "Zobrazení je zamknuto – nejprve ho odemkněte",
     "raw_render_unavailable": "Tento soubor RAW nelze vykreslit; zobrazuje se vložený náhled.",
     "af_unavailable": "Tento obrázek nemá podporovaná data AF",
     "toolbar": {
@@ -1442,7 +1446,9 @@
       "sync_viewport_on": "Propojit přiblížení a posun",
       "sync_viewport_off": "Zrušit propojení přiblížení a posunu",
       "viewport_save": "Uložit přiblížení a polohu této fotky",
-      "viewport_clear": "Smazat uložené přiblížení a polohu"
+      "viewport_clear": "Smazat uložené přiblížení a polohu",
+      "viewport_lock": "Zamknout zobrazení (ochrana přiblížení a polohy)",
+      "viewport_unlock": "Odemknout zobrazení"
     }
   },
   "video": {
@@ -1748,6 +1754,8 @@
       "load_timing_field_path": "Cesta k súboru",
       "info_tip": "Informační tooltip ve prohlížeči",
       "info_tip_hint": "Zobrazí v levém horním rohu prohlížeče název souboru a podrobnosti. Přepíná se klávesou I.",
+      "viewport_lock_carry": "Zachovat zámek zobrazení při změně fotky",
+      "viewport_lock_carry_hint": "Zamknuté zobrazení se přenese na fotku, která nemá vlastní uložené zobrazení (i ta se zamkne). Vypnuto: zámek platí jen pro fotku, na které byl nastaven.",
       "info_tip_separate_boxes": "Samostatný box pro každý řádek",
       "info_tip_separate_boxes_hint": "Každý řádek info tooltipu má vlastní pozadí podle délky textu (dlouhý název souboru už neroztáhne ostatní řádky). Vypnuto: jeden blok.",
       "info_tip_line1": "První řádek",
@@ -1906,6 +1914,7 @@
         "load_timing": "Tooltip s časy načítání (debug)",
         "save_viewport": "Uložit zobrazení (přiblížení a poloha)",
         "zoom_lock": "Zamknout přiblížení (zachovat při změně obrázku)",
+        "viewport_lock": "Zamknout zobrazení (ochrana přiblížení a polohy)",
         "find_file": "Najít soubor podle názvu (filtr seznamu)",
         "convert_to_jpeg": "Převést do JPEG (porovnání velikosti a kvality)",
         "move_item_left": "Posunout miniaturu doleva (vlastní pořadí)",

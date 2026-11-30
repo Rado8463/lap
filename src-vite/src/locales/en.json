@@ -1420,6 +1420,10 @@
     "zoom_set": "Zoom {zoom} %",
     "zoom_lock_on": "Zoom locked",
     "zoom_lock_off": "Zoom unlocked",
+    "viewport_lock_on": "Viewport locked",
+    "viewport_lock_off": "Viewport unlocked",
+    "viewport_lock_need_saved": "Save the viewport first, then lock it",
+    "viewport_locked_hint": "The viewport is locked – unlock it first",
     "raw_render_unavailable": "Can't render this RAW; showing embedded preview.",
     "af_unavailable": "No supported AF data for this image",
     "toolbar": {
@@ -1443,7 +1447,9 @@
       "sync_viewport_on": "Link zoom and pan",
       "sync_viewport_off": "Unlink zoom and pan",
       "viewport_save": "Save zoom and position for this photo",
-      "viewport_clear": "Clear saved zoom and position"
+      "viewport_clear": "Clear saved zoom and position",
+      "viewport_lock": "Lock the viewport (protect zoom and position)",
+      "viewport_unlock": "Unlock the viewport"
     }
   },
   "video": {
@@ -1749,6 +1755,8 @@
       "load_timing_field_path": "File path",
       "info_tip": "Info tooltip in viewer",
       "info_tip_hint": "Shows file name and details in the top left corner of the viewer. Toggle with the I key.",
+      "viewport_lock_carry": "Keep the viewport lock when changing photos",
+      "viewport_lock_carry_hint": "A locked viewport is carried over to a photo that has no saved viewport of its own (the photo is locked too). Off: the lock holds only for the photo it was set on.",
       "info_tip_separate_boxes": "Separate box for every line",
       "info_tip_separate_boxes_hint": "Every line of the info tooltip gets its own background sized to its text (a long file name no longer stretches the other lines). Off: one block.",
       "info_tip_line1": "First line",
@@ -1907,6 +1915,7 @@
         "load_timing": "Load timings tooltip (debug)",
         "save_viewport": "Save viewport (zoom and position)",
         "zoom_lock": "Lock zoom (keep zoom when changing image)",
+        "viewport_lock": "Lock viewport (protect zoom and position)",
         "find_file": "Find file by name (filter the list)",
         "convert_to_jpeg": "Convert to JPEG (compare size and quality)",
         "move_item_left": "Move thumbnail left (Custom order)",

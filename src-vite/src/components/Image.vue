@@ -17,20 +17,20 @@
       <!-- invisible copy of the lines: measures their natural widths (the first line narrower than the
            second one => the tooltip is drawn as one block) -->
       <div ref="infoTipMeasureEl" class="absolute left-0 top-0 -z-10 invisible whitespace-nowrap text-xs font-mono pointer-events-none" aria-hidden="true">
-        <span v-for="(line, i) in infoTipLines" :key="i" class="inline-block">{{ line }}</span>
+        <span v-for="(line, i) in infoTipLines" :key="i" class="inline-block"><template v-for="(part, k) in line.split(VIEWPORT_LOCK_MARK)" :key="k"><IconLock v-if="k > 0" class="inline-block w-3 h-3 -mt-0.5 align-middle" />{{ part }}</template></span>
       </div>
       <div v-if="config.settings.infoTipSeparateBoxes === true && !infoTipFirstNarrower" class="max-w-full flex flex-col items-start">
         <div v-for="(line, i) in infoTipLines" :key="i" :class="infoTipLines.length === 1 ? 'py-1' : (i === 0 || i === infoTipLines.length - 1) ? 'py-[2px]' : 'py-0'"
           class="max-w-full px-2 bg-black/70 text-white text-xs font-mono first:rounded-t last:rounded-b">
-          <div class="whitespace-nowrap overflow-hidden text-ellipsis">{{ line }}</div>
+          <div class="whitespace-nowrap overflow-hidden text-ellipsis"><template v-for="(part, k) in line.split(VIEWPORT_LOCK_MARK)" :key="k"><IconLock v-if="k > 0" class="inline-block w-3 h-3 -mt-0.5 align-middle" />{{ part }}</template></div>
           <div class="h-0 overflow-hidden invisible" aria-hidden="true">
-            <div v-for="(below, j) in infoTipLines.slice(i + 1)" :key="j" class="whitespace-nowrap">{{ below }}</div>
+            <div v-for="(below, j) in infoTipLines.slice(i + 1)" :key="j" class="whitespace-nowrap"><template v-for="(part, k) in below.split(VIEWPORT_LOCK_MARK)" :key="k"><IconLock v-if="k > 0" class="inline-block w-3 h-3 -mt-0.5 align-middle" />{{ part }}</template></div>
           </div>
         </div>
       </div>
       <!-- original look: one block -->
       <div v-else class="max-w-full px-2 py-1 rounded bg-black/70 text-white text-xs font-mono">
-        <div v-for="(line, i) in infoTipLines" :key="i" class="whitespace-nowrap overflow-hidden text-ellipsis">{{ line }}</div>
+        <div v-for="(line, i) in infoTipLines" :key="i" class="whitespace-nowrap overflow-hidden text-ellipsis"><template v-for="(part, k) in line.split(VIEWPORT_LOCK_MARK)" :key="k"><IconLock v-if="k > 0" class="inline-block w-3 h-3 -mt-0.5 align-middle" />{{ part }}</template></div>
       </div>
     </div>
 
@@ -275,11 +275,11 @@ import { rawDisplayKey, getRawDisplayOptions, appendRawDisplayParams, type RawPr
 import { useI18n } from 'vue-i18n';
 import { useToast } from '@/common/toast';
 import { createDragPreview, isWindowDragEdge, startNativeFileDrag } from '@/common/nativeDrag';
-import { getSavedViewport, setSavedViewport, removeSavedViewport, type SavedViewport } from '@/common/savedViewports';
+import { getSavedViewport, setSavedViewport, removeSavedViewport, setViewportLocked, type SavedViewport } from '@/common/savedViewports';
 
 import { checkFileAccessibility, setPngAlphaBackground } from '@/common/api';
 import { setFileAccessibility } from '@/common/availability';
-import { IconError, IconBrightness, IconEmbedded, IconRender } from '@/common/icons';
+import { IconError, IconBrightness, IconEmbedded, IconRender, IconLock } from '@/common/icons';
 import ImageNavigator from '@/components/ImageNavigator.vue';
 
 const { t } = useI18n();
@@ -378,7 +378,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['message-from-image-viewer', 'scale', 'update:isZoomFit', 'viewport-change', 'context-menu', 'saved-viewport-change']);
+const emit = defineEmits(['message-from-image-viewer', 'scale', 'update:isZoomFit', 'viewport-change', 'context-menu', 'saved-viewport-change', 'viewport-lock-change']);
 
 type AfArea = { x: number; y: number; width: number; height: number; focused: boolean | null };
 const afAreas = ref<AfArea[]>([]);
@@ -456,6 +456,12 @@ const isDraggingImage = ref(false);         // Dragging state
 
 // Saved viewport (per-file zoom + position) state; see savedViewports.ts
 const hasSavedViewport = ref(false);
+// Viewport lock: protects the shown viewport (zoom + position) against accidental changes. It is stored
+// with the saved viewport of the file (so it survives closing the viewer and the app); in the standalone
+// viewer, which has no saved viewports, it only lasts while the image is shown.
+const viewportLocked = ref(false);
+watch(viewportLocked, (value) => emit('viewport-lock-change', value), { immediate: true });
+const VIEWPORT_LOCK_MARK = '\uE000';   // placeholder for the lock icon inside the info tooltip text
 let skipNextZoomFitWatch = false;
 // Non-null while the displayed image comes from a saved viewport; holds the
 // zoom-fit mode that was active before the restore.
@@ -1607,7 +1613,7 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         // Hybrid mode: the screen-sized preview is shown (full resolution not swapped in yet).
         if (tileOverlay.value && tileOverlay.value.path === imageFilePath.value[index]) segments.push('TILES');
         else if (imageNaturalSize.value[index].width > 0 && imageNaturalSize.value[index].width < imageSize.value[index].width * 0.98) segments.push('PREVIEW');
-        if (hasSavedViewport.value) segments.push('VIEWPORT');
+        if (hasSavedViewport.value || viewportLocked.value) segments.push(viewportLocked.value ? `VIEWPORT ${VIEWPORT_LOCK_MARK}` : 'VIEWPORT');
         if (zoomLocked.value) segments.push('LOCK');
         break;
     }
@@ -2089,11 +2095,13 @@ const navigatorViewport = computed(() => ({
   pannable: isGrabbing.value,
 }));
 function navigateImage(point: { normX: number; normY: number }) {
+  if (viewportLocked.value) return;
   noTransition.value = true;
   applyViewportState({ ...getViewportState(), ...point });
   requestAnimationFrame(() => { noTransition.value = false; });
 }
 function zoomNavigator(factor: number) {
+  if (viewportLocked.value) return;
   const size = containerSize.value;
   zoomImage(size.width / 2, size.height / 2,
     Math.min(maxScale.value, Math.max(minScale.value, scale.value[activeImage.value] * factor)));
@@ -2173,6 +2181,7 @@ function handleGlobalPinchWheel(event: WheelEvent) {
   ) return;
   event.preventDefault();
   event.stopPropagation();
+  if (viewportLocked.value) return;
   isWheelZooming.value = true;
   if (wheelZoomTimeout) clearTimeout(wheelZoomTimeout);
   wheelZoomTimeout = setTimeout(() => { isWheelZooming.value = false; }, 200);
@@ -2184,6 +2193,7 @@ function handleGlobalPinchWheel(event: WheelEvent) {
 // per notch. Use the browser-matching exp formula for pinch and the gentler
 // notch-based wheelZoom for mouse so each input feels native.
 function applyZoomFromWheel(event: WheelEvent) {
+  if (viewportLocked.value) return;
   const isPinch = event.ctrlKey && event.deltaMode === 0 && Math.abs(event.deltaY) < 50;
   if (!isPinch) {
     wheelZoom(event, 1);
@@ -2243,6 +2253,7 @@ function handlePinchPointerMove(event: PointerEvent) {
   // Pinch path
   if (isPinching && activeTouchPointers.size === 2 && pinchStartDistance > 0) {
     event.preventDefault();
+    if (viewportLocked.value) return;
     const pts = Array.from(activeTouchPointers.values());
     const distance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     if (distance < 1) return;
@@ -2280,6 +2291,7 @@ function handlePinchPointerMove(event: PointerEvent) {
       return;
     }
 
+    if (viewportLocked.value) return;
     const scaleVal = scale.value[imgIndex];
     const imgRotatedSize = imageSizeRotated.value[imgIndex];
     const containerSizeVal = containerSize.value;
@@ -2793,6 +2805,12 @@ watch(() => props.isZoomFit, (newValue) => {
     skipNextZoomFitWatch = false;
     return;
   }
+  if (viewportLocked.value) {
+    // A locked viewport stays as it is: refuse the switch to fit / 100 %.
+    isZoomFit.value = false;
+    if (newValue) emit('update:isZoomFit', false);
+    return;
+  }
   // The user took manual control of zoom: forget the pre-restore state.
   zoomFitBeforeRestore = null;
   updateZoomFit();
@@ -2850,6 +2868,7 @@ const onImageReady = (nextIndex: number, preserveLoading: boolean = false) => {
   const previousImageIndex = activeImage.value;
   const hasPreviousImage = imageSize.value[previousImageIndex].width > 0
     && imageSize.value[previousImageIndex].height > 0;
+  const previousLocked = viewportLocked.value;
   // Transitioning active image
   activeImage.value = nextIndex;
 
@@ -2858,7 +2877,25 @@ const onImageReady = (nextIndex: number, preserveLoading: boolean = false) => {
     // zoom mode and over carrying the previous image's viewport across.
     const savedViewport = standaloneViewer.value ? null : getSavedViewport(imageFilePath.value[activeImage.value]);
     setHasSavedViewport(!!savedViewport);
+    // The lock belongs to the saved viewport of the file. Optionally (setting) a locked viewport
+    // is carried over to an image without its own saved viewport, and that image is locked too.
+    const carryLockedViewport = !savedViewport && previousLocked && hasPreviousImage
+      && config.settings.viewportLockCarry === true;
+    viewportLocked.value = savedViewport ? savedViewport.locked === true : carryLockedViewport;
     let leavingSavedViewport = false;
+    if (carryLockedViewport) {
+      isZoomFit.value = false;
+      if (props.isZoomFit) {
+        skipNextZoomFitWatch = true;
+        emit('update:isZoomFit', false);
+      }
+      applyViewportState(previousViewport, true);
+      emit('viewport-change', getViewportState());
+      setTimeout(() => {
+        noTransition.value = false;
+      }, 500);
+      return;
+    }
     if (savedViewport && restoreSavedViewport(savedViewport)) {
       setTimeout(() => {
         noTransition.value = false;
@@ -2963,6 +3000,7 @@ let zoomDigitsTimer: number | null = null;
 const ZOOM_DIGITS_DELAY_MS = 700;
 
 function setZoomPercent(percent: number): boolean {
+  if (viewportLocked.value) return false;
   const imgIndex = activeImage.value;
   const imgSize = imageSize.value[imgIndex];
   const container = containerSize.value;
@@ -2982,7 +3020,7 @@ function commitZoomDigits() {
 }
 
 function typeZoomDigit(digit: string): boolean {
-  if (!/^[0-9]$/.test(digit) || props.isSlideShow) return false;
+  if (!/^[0-9]$/.test(digit) || props.isSlideShow || viewportLocked.value) return false;
   zoomDigits = (zoomDigits + digit).slice(-4);
   if (zoomDigitsTimer !== null) clearTimeout(zoomDigitsTimer);
   zoomDigitsTimer = window.setTimeout(commitZoomDigits, ZOOM_DIGITS_DELAY_MS);
@@ -3001,7 +3039,7 @@ function toggleZoomLock(): boolean {
 }
 
 const toggleZoomFit = () => {
-  if (props.isSlideShow) return;
+  if (props.isSlideShow || viewportLocked.value) return;
   // Zoomed in beyond fit: a double click always goes back to fit-to-screen.
   const fit = getFitScale();
   if (fit > 0 && scale.value[activeImage.value] > fit * 1.01) {
@@ -3014,14 +3052,14 @@ const toggleZoomFit = () => {
 
 // Explicit "fit to screen" (not a toggle).
 const zoomFitScreen = () => {
-  if (props.isSlideShow) return;
+  if (props.isSlideShow || viewportLocked.value) return;
   zoomFit();
   if (!props.isZoomFit) emit('update:isZoomFit', true);
 };
 
 // Explicit 1:1 (actual pixels), at the mouse position like the click-and-hold zoom.
 const zoomActualSize = () => {
-  if (props.isSlideShow) return;
+  if (props.isSlideShow || viewportLocked.value) return;
   if (props.isZoomFit) {
     emit('update:isZoomFit', false);   // the zoom-fit watcher then resets to 1:1
   } else {
@@ -3107,7 +3145,7 @@ function onImageDblClick() {
 }
 
 function handleClickZoom(candidate: { x: number; y: number; time: number; ctrl: boolean }) {
-  if (config.settings.clickToZoom !== true || props.isSlideShow || props.originalUnavailable || loadError.value || isLoading.value) return;
+  if (viewportLocked.value || config.settings.clickToZoom !== true || props.isSlideShow || props.originalUnavailable || loadError.value || isLoading.value) return;
   if (!(imageSizeRotated.value[activeImage.value].width > 0)) return;
   // Second click of a double click: leave it to the dblclick handler.
   if (clickZoomTimer) { cancelClickZoom(); return; }
@@ -3157,7 +3195,7 @@ function startLoupeTimer(event: MouseEvent) {
 }
 
 function beginLoupe() {
-  if (!isDraggingImage.value || loupeSaved) return;
+  if (!isDraggingImage.value || loupeSaved || viewportLocked.value) return;
   // The loupe is only for a picture shown whole; an already zoomed picture is just panned.
   if (!isWholePictureVisible()) return;
   const index = activeImage.value;
@@ -3298,6 +3336,7 @@ const handleImageMouseLeave = () => {
 const updateDragPosition = () => {
   const event = latestMouseEvent.value;
   if (!event || !isDraggingImage.value) return;
+  if (viewportLocked.value) { animationFrameId = null; return; }
 
   const imgIndex = activeImage.value;
   const scaleVal = scale.value[imgIndex];
@@ -3390,6 +3429,7 @@ function handleImageWheel(event: WheelEvent) {
   // Touchpad pinch (and Ctrl+wheel) arrives as a wheel event with ctrlKey=true.
   // Treat it as a direct zoom, bypassing the swipe/nav gesture-detection path.
   if (event.ctrlKey) {
+    if (viewportLocked.value) return;
     isWheelZooming.value = true;
     if (wheelZoomTimeout) clearTimeout(wheelZoomTimeout);
     wheelZoomTimeout = setTimeout(() => {
@@ -3483,6 +3523,7 @@ function handleImageWheel(event: WheelEvent) {
 
 // wheel zoom - Industry standard fixed-step approach
 function wheelZoom(event: WheelEvent, zoomFactor: number) {
+  if (viewportLocked.value) return;
   const currentScale = scale.value[activeImage.value];
   
   // Normalize delta to wheel "notches" (standard mouse ~100 per notch)
@@ -3556,6 +3597,7 @@ function stepZoomAnchor(): { x: number; y: number } {
 }
 
 const zoomIn = (explicitAnchor?: { x: number; y: number }) => {
+  if (viewportLocked.value) return;
   const dpr = window.devicePixelRatio || 1;
   const current = scale.value[activeImage.value] * dpr;
   const next = getZoomSteps(dpr).find(step => step > current * 1.005);
@@ -3565,6 +3607,7 @@ const zoomIn = (explicitAnchor?: { x: number; y: number }) => {
 };
 
 const zoomOut = (explicitAnchor?: { x: number; y: number }) => {
+  if (viewportLocked.value) return;
   minScale.value = 0.1;
   const dpr = window.devicePixelRatio || 1;
   const current = scale.value[activeImage.value] * dpr;
@@ -3575,6 +3618,7 @@ const zoomOut = (explicitAnchor?: { x: number; y: number }) => {
 };
 
 const zoomFitWidth = () => {
+  if (viewportLocked.value) return;
   const target = getFitWidthScale();
   if (!(target > 0)) return;
   const container = containerSize.value;
@@ -3583,6 +3627,7 @@ const zoomFitWidth = () => {
 };
 
 const zoomActual = () => {
+  if (viewportLocked.value) return;
   const container = containerSize.value;
   zoomImage(container.width / 2, container.height / 2, getActualSizeScale());
 };
@@ -3679,6 +3724,7 @@ function persistCurrentViewport(path: string) {
 // and, in follow mode, becomes the viewport of the images opened next.
 let viewportPersistTimer: ReturnType<typeof setTimeout> | null = null;
 function schedulePersistViewport() {
+  if (viewportLocked.value) return;
   if (!hasSavedViewport.value && !(props.allowViewportFollow && followViewport.value)) return;
   if (noTransition.value || loupeSaved || isLoading.value) return;
   if (viewportPersistTimer) clearTimeout(viewportPersistTimer);
@@ -3726,6 +3772,10 @@ function isAtFitScale(): boolean {
 
 function saveViewport(): boolean {
   if (standaloneViewer.value) return false;
+  if (viewportLocked.value) {
+    toast.info(t('image_viewer.viewport_locked_hint'));
+    return false;
+  }
   const path = imageFilePath.value[activeImage.value];
   const imgSize = imageSize.value[activeImage.value];
   if (!path || path !== props.filePath || !(imgSize.width > 0)) return false;
@@ -3754,6 +3804,10 @@ function saveViewport(): boolean {
 }
 
 function clearSavedViewport(): boolean {
+  if (viewportLocked.value) {
+    toast.info(t('image_viewer.viewport_locked_hint'));
+    return false;
+  }
   const path = imageFilePath.value[activeImage.value];
   if (followViewport.value) {
     followViewport.value = null;
@@ -3767,6 +3821,35 @@ function clearSavedViewport(): boolean {
   }
   setHasSavedViewport(false);
   toast.success(t('image_viewer.viewport_cleared'));
+  return true;
+}
+
+// Lock / unlock the viewport. A locked viewport cannot be changed by zoom or pan input and the
+// lock is remembered with the saved viewport (also after closing the viewer / the app).
+function toggleViewportLock(): boolean {
+  if (props.isSlideShow) return false;
+  if (viewportLocked.value) {
+    viewportLocked.value = false;
+    if (!standaloneViewer.value) setViewportLocked(imageFilePath.value[activeImage.value], false);
+    toast.info(t('image_viewer.viewport_lock_off'));
+    return false;
+  }
+  const path = imageFilePath.value[activeImage.value];
+  if (!path || path !== props.filePath || !(imageSize.value[activeImage.value].width > 0)) return false;
+  if (!standaloneViewer.value) {
+    if (!hasSavedViewport.value) {
+      toast.info(t('image_viewer.viewport_lock_need_saved'));
+      return false;
+    }
+    // Make sure the stored viewport is the one that is shown right now.
+    if (!isAtFitScale()) persistCurrentViewport(path);
+    if (!setViewportLocked(path, true)) return false;
+  } else if (isAtFitScale()) {
+    toast.info(t('image_viewer.viewport_fit_hint'));
+    return false;
+  }
+  viewportLocked.value = true;
+  toast.success(t('image_viewer.viewport_lock_on'));
   return true;
 }
 
@@ -3914,6 +3997,8 @@ defineExpose({
   saveViewport,
   clearSavedViewport,
   toggleSavedViewport,
+  toggleViewportLock,
+  isViewportLocked: () => viewportLocked.value,
   setZoomPercent,
   typeZoomDigit,
   toggleZoomLock,

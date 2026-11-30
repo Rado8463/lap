@@ -203,6 +203,15 @@
           :shortcut="shortcut('view.toggleFullscreen')"
           @click="toggleFullScreen"
         />
+        <TButton
+          v-if="file?.file_type !== 2"
+          :icon="hasViewportLock ? IconLock : IconUnlock"
+          :disabled="fileIndex < 0 || isSlideShow || !canInteract"
+          :selected="hasViewportLock && !isSlideShow"
+          :tooltip="hasViewportLock ? $t('image_viewer.toolbar.viewport_unlock') : $t('image_viewer.toolbar.viewport_lock')"
+          :shortcut="shortcut('view.viewportLock')"
+          @click.stop="toggleViewportLock"
+        />
         <TButton v-if="isFullScreen"
           :icon="config.mediaViewer.fullScreenToolbarPinned ? IconPin : IconUnPin"
           :selected="config.mediaViewer.fullScreenToolbarPinned === true"
@@ -396,6 +405,7 @@
           @scale="(e) => $emit('scale', e)"
           @viewport-change="(e) => $emit('viewport-change', e)"
           @saved-viewport-change="(v: boolean) => hasSavedViewport = v"
+          @viewport-lock-change="(v: boolean) => hasViewportLock = v"
           @message-from-image-viewer="handleMessageFromImageViewer"
           @context-menu="handleContextMenu"
           @pointerdown.capture="handleOverlayPointerDown"
@@ -492,6 +502,8 @@ import {
   IconRestoreScreen,
   IconPin,
   IconUnPin,
+  IconLock,
+  IconUnlock,
   IconSeparator,
   IconClose,
   IconMore,
@@ -644,6 +656,7 @@ const livePhotoVideoPath = computed(() =>
   isLivePhoto.value ? props.file?.live_photo_video_path : motionPhotoVideoPath.value,
 );
 const livePhotoViewport = ref<Record<string, number | boolean> | null>(null);
+const hasViewportLock = ref(false);   // the viewport of the current image is locked
 const hasSavedViewport = ref(false);   // current image has a saved viewport (zoom + position)
 let motionPhotoVideoRequestSeq = 0;
 
@@ -1289,6 +1302,7 @@ const applyViewportState = (viewport: any, silent = false) => mediaRef.value?.ap
 const saveViewport = () => mediaRef.value?.saveViewport?.();
 const clearSavedViewport = () => mediaRef.value?.clearSavedViewport?.();
 const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
+const toggleViewportLock = () => mediaRef.value?.toggleViewportLock?.();
 const typeZoomDigit = (digit: string) => mediaRef.value?.typeZoomDigit?.(digit);
 const toggleZoomLock = () => mediaRef.value?.toggleZoomLock?.();
 const getCurrentImageSrc = () => mediaRef.value?.getCurrentImageSrc?.() || '';
@@ -1432,6 +1446,7 @@ defineExpose({
   saveViewport,
   clearSavedViewport,
   toggleSavedViewport,
+  toggleViewportLock,
   typeZoomDigit,
   toggleZoomLock,
   navigateImage: (point: { normX: number; normY: number }) => mediaRef.value?.navigateImage?.(point),

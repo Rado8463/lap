@@ -6365,6 +6365,13 @@ function handleLocalKeyDown(event: KeyboardEvent) {
     return;
   }
 
+  if (getActivePreviewMode() !== 'none' && matchesShortcut('view.viewportLock', event, shortcutPlatform)) {
+    if (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+    event.preventDefault();
+    if (!event.repeat) getActivePreviewMediaRef()?.toggleViewportLock?.();
+    return;
+  }
+
   // Typed zoom: digits on the numpad (or the plain top row) set that zoom in percent,
   // e.g. 5 then 5 -> 55 %. Shift+digit stays reserved for ratings.
   if (getActivePreviewMode() !== 'none' && !event.ctrlKey && !event.altKey && !event.metaKey

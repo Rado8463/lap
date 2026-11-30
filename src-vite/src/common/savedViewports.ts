@@ -16,6 +16,8 @@ export interface SavedViewport {
   /** Layout width of the image the viewport was captured on (guards against dimension changes). */
   sourceWidth: number;
   savedAt: number;
+  /** Viewport lock: the viewport is protected against accidental zoom / pan changes. */
+  locked?: boolean;
 }
 
 type Store = Record<string, SavedViewport>;
@@ -63,10 +65,27 @@ export function getSavedViewport(filePath?: string | null): SavedViewport | null
   return entry;
 }
 
-export function setSavedViewport(filePath: string, viewport: Omit<SavedViewport, 'savedAt'>) {
+export function setSavedViewport(filePath: string, viewport: Omit<SavedViewport, 'savedAt' | 'locked'>) {
   const store = load();
-  store[filePath] = { ...viewport, savedAt: Date.now() };
+  // Re-saving keeps the lock flag of the entry.
+  const locked = store[filePath]?.locked === true ? true : undefined;
+  store[filePath] = { ...viewport, savedAt: Date.now(), ...(locked ? { locked } : {}) };
   persist(store);
+}
+
+export function isViewportLocked(filePath?: string | null): boolean {
+  return getSavedViewport(filePath)?.locked === true;
+}
+
+/** Sets or clears the lock of an existing saved viewport. Returns false when the file has none. */
+export function setViewportLocked(filePath: string | null | undefined, locked: boolean): boolean {
+  if (!filePath) return false;
+  const store = load();
+  const entry = store[filePath];
+  if (!entry) return false;
+  if (locked) entry.locked = true; else delete entry.locked;
+  persist(store);
+  return true;
 }
 
 export function removeSavedViewport(filePath?: string | null): boolean {
