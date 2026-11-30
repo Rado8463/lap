@@ -141,6 +141,7 @@ async fn main() {
         .manage(t_similar::SimilarState::default())
         .setup(|_app| {
             t_startup::mark(&_app.handle(), "setup-started");
+            t_standalone::mark("rust: setup started");
             t_video::init_ffmpeg_path(&_app.handle());
             t_config::set_app_identifier(&_app.config().identifier);
             t_menu::install_app_menu(&_app.handle())?;
@@ -161,7 +162,10 @@ async fn main() {
             t_startup::mark(&_app.handle(), "database-started");
             // Create the database on startup
             match t_sqlite::create_db() {
-                Ok(()) => t_startup::mark(&_app.handle(), "database-ready"),
+                Ok(()) => {
+                    t_startup::mark(&_app.handle(), "database-ready");
+                    t_standalone::mark("rust: database ready");
+                }
                 Err(error) => {
                     t_startup::mark(&_app.handle(), "database-failed");
                     eprintln!("Failed to initialize database: {}", error);
@@ -171,7 +175,8 @@ async fn main() {
             // Cleanup video cache
             t_video::init_video_cache(&_app.handle());
 
-            if !t_sqlite::is_database_corrupted() {
+            // The standalone viewer starts with an empty throw-away DB: no album scopes to restore.
+            if !t_standalone::is_active() && !t_sqlite::is_database_corrupted() {
                 if let Err(e) = t_utils::restore_album_scopes(&_app.handle()) {
                     eprintln!("Failed to restore asset scopes: {}", e);
                 }
@@ -181,6 +186,7 @@ async fn main() {
             }
 
             t_startup::mark(&_app.handle(), "setup-ready");
+            t_standalone::mark("rust: setup ready (window and WebView2 are created next)");
 
             // Open devtools in development mode
             // #[cfg(debug_assertions)] // only include this block in debug builds
@@ -236,6 +242,7 @@ async fn main() {
         .invoke_handler(tauri::generate_handler![
             t_startup::record_startup_stage,
             t_standalone::get_standalone_launch,
+            t_standalone::standalone_mark,
             t_standalone::standalone_list,
             t_standalone::standalone_register,
             t_startup::finish_startup,

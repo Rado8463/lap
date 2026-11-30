@@ -10686,7 +10686,9 @@ fn setup_conn(conn: &Connection) -> Result<(), String> {
         row.get::<_, String>(0)
     })
     .map_err(|e| format!("Failed to enable WAL mode: {}", e))?;
-    conn.execute("PRAGMA synchronous = NORMAL", [])
+    // The standalone viewer's DB is thrown away on exit: no need to ever wait for the disk.
+    let synchronous = if crate::t_standalone::is_active() { "OFF" } else { "NORMAL" };
+    conn.execute(&format!("PRAGMA synchronous = {synchronous}"), [])
         .map_err(|e| format!("Failed to set SQLite synchronous mode: {}", e))?;
     conn.execute("PRAGMA foreign_keys = ON", [])
         .map_err(|e| format!("Failed to enable foreign keys: {}", e))?;

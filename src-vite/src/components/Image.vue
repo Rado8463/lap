@@ -252,7 +252,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useUIStore } from '@/stores/uiStore';
 import { config, libConfig } from '@/common/config';
 import { zoomLocked } from '@/common/zoomLock';
-import { standaloneViewer } from '@/common/standalone';
+import { standaloneViewer, standaloneMark } from '@/common/standalone';
 import { normalizePanMode, PAN_FREE, PAN_VERTICAL } from '@/common/panBeyondEdges';
 import { followViewport } from '@/common/viewportFollow';
 import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
@@ -552,12 +552,14 @@ const transitionName = computed(() => {
 // A slot shows the transparency colour only once its pixels are decoded; before
 // that it shows the "unloaded photo" colour so the two are never confused.
 const slotDecoded = ref<boolean[]>([false, false]);
+let firstImageMarked = false;
 function handleSlotLoad(index: number, event: Event) {
   const el = event.target as HTMLImageElement | null;
   if (!el) return;
   const key = imageFilePath.value[index];
   const done = () => {
     if (imageFilePath.value[index] === key) slotDecoded.value[index] = true;
+    if (!firstImageMarked) { firstImageMarked = true; standaloneMark('first image decoded'); }
   };
   el.decode().then(done, done);
 }
@@ -2868,7 +2870,9 @@ watch(() => imageSize.value, () => {
 });
 
 // Called when the new image is fully loaded and ready to be shown
+let firstImageReadyMarked = false;
 const onImageReady = (nextIndex: number, preserveLoading: boolean = false) => {
+  if (!firstImageReadyMarked) { firstImageReadyMarked = true; standaloneMark('first image ready to show'); }
   // A placeholder is ready before the full image. It needs the same viewport
   // initialization, but must not dismiss the full-image loading indicator.
   if (!preserveLoading) {

@@ -237,7 +237,7 @@ import { ref, watch, computed, onMounted, onUnmounted, reactive } from 'vue';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { standaloneViewer } from '@/common/standalone';
+import { standaloneViewer, standaloneLaunchFile, standaloneMark } from '@/common/standalone';
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
 import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
 import { useI18n } from 'vue-i18n';
@@ -459,9 +459,13 @@ async function standaloneShow(index: number) {
   fileId.value = id;
   nextFilePath.value = '';
   neighborFilePaths.value = standaloneNeighbors(index);
+  standaloneMark(`file registered, shown (index ${index})`);
+  standalonePreload(index, request);
+}
 
-  // Register and read the nearest files in the background so the following navigation can
-  // preload them (the window must not wait for this).
+// Register and read the nearest files in the background so the following navigation can
+// preload them (the window must not wait for this).
+function standalonePreload(index: number, request: number) {
   void (async () => {
     for (const i of [index + 1, index - 1, index + 2, index - 2].map(standaloneWrap)) {
       if (i === index || standaloneInfo.has(i)) continue;
@@ -494,10 +498,48 @@ async function initStandalone() {
       void standaloneShow(Number(event.payload.index));
     }
   });
-  const result: any = await invoke('standalone_list');
-  standaloneFiles = result.files || [];
-  fileCount.value = standaloneFiles.length;
-  await standaloneShow(Number(result.index) || 0);
+  // The opened photo is shown first, as the only file; the folder listing (read + natural sort of
+  // the whole folder, slow for big folders) follows in the background.
+  const listing = invoke('standalone_list');   // runs next to the registration of the opened photo
+  const opened = standaloneLaunchFile.value || String(await invoke('get_standalone_launch').catch(() => '') || '');
+  if (opened) {
+    standaloneFiles = [opened];
+    await standaloneShow(0);
+  }
+  void standaloneLoadFolder(opened, listing);
+}
+
+// Replace the single-file list with the whole folder, keeping the opened photo on screen.
+async function standaloneLoadFolder(opened: string, listing: Promise<unknown>) {
+  let result: any;
+  try {
+    result = await listing;
+  } catch (error) {
+    console.error(error);
+    return;
+  }
+  const files: string[] = result.files || [];
+  if (files.length === 0) return;
+  standaloneMark(`folder listed (${files.length} files)`);
+  if (!opened) {
+    // Could not read the launch file earlier: fall back to showing it after the listing.
+    standaloneFiles = files;
+    fileCount.value = files.length;
+    await standaloneShow(Number(result.index) || 0);
+    return;
+  }
+  const newIndex = Number(result.index) || 0;
+  const id = standaloneIds.get(0);
+  const info = standaloneInfo.get(0);
+  standaloneFiles = files;
+  standaloneIds.clear();
+  standaloneInfo.clear();
+  if (id) standaloneIds.set(newIndex, id);
+  if (info) standaloneInfo.set(newIndex, info);
+  fileCount.value = files.length;
+  fileIndex.value = newIndex;
+  neighborFilePaths.value = standaloneNeighbors(newIndex);
+  standalonePreload(newIndex, standaloneRequest);
 }
 
 onMounted(async() => {

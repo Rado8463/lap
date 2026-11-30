@@ -8,7 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { message } from '@tauri-apps/plugin-dialog'
 import { initializeOriginalMedia } from '@/common/utils'
-import { standaloneViewer } from '@/common/standalone'
+import { standaloneViewer, standaloneLaunchFile, standaloneMark } from '@/common/standalone'
 import { setShortcutOverrides } from '@/common/shortcuts'
 import { getSystemRegionLocale } from '@/common/api'
 import 'cally'
@@ -31,14 +31,23 @@ app.use(pinia) // Use Pinia
 const config = useConfigStore() // Use the config store
 const currentWindowLabel = getCurrentWebviewWindow().label
 // Lap started with an image path (Explorer "Open with"): the 'main' window only hosts the viewer.
-standaloneViewer.value = currentWindowLabel === 'main' && !!(await invoke('get_standalone_launch').catch(() => null))
-const isMainWindow = currentWindowLabel === 'main' && !standaloneViewer.value
-const isSettingsWindow = currentWindowLabel === 'settings'
-let settingsSyncRequest = 0
+// The independent startup requests are sent together (they used to run one after another):
+// original media server address, system regional format, system language, standalone launch file.
 const originalMediaReady = initializeOriginalMedia().then(() => true, error => {
   console.error(error)
   return false
 })
+const regionLocaleReady = getSystemRegionLocale().then((loc) => config.setSystemLocale(loc)).catch(() => {})
+const systemLanguageReady = config.settings.languageInitialized
+  ? Promise.resolve(null)
+  : getSystemLanguage().catch(() => null)
+const launchFile = currentWindowLabel === 'main' ? await invoke('get_standalone_launch').catch(() => null) : null
+standaloneViewer.value = !!launchFile
+standaloneLaunchFile.value = launchFile || ''
+standaloneMark('frontend started')
+const isMainWindow = currentWindowLabel === 'main' && !standaloneViewer.value
+const isSettingsWindow = currentWindowLabel === 'settings'
+let settingsSyncRequest = 0
 
 listen('status-bar-fields-changed', ({ payload }) => {
   const fields = normalizeStatusBarFields(payload)
@@ -100,7 +109,7 @@ if (standaloneViewer.value && config.settings.clickToZoomStandaloneInit !== true
 config.search.fileType = 5
 
 // Resolve Regional Format before components first render dates.
-await getSystemRegionLocale().then((loc) => config.setSystemLocale(loc)).catch(() => {})
+await regionLocaleReady
 
 if (isMainWindow) {
   config.$subscribe((_mutation, state) => {
@@ -129,10 +138,11 @@ if (isMainWindow) {
 
 // Load only the active language and English before components read messages.
 if (!config.settings.languageInitialized) {
-  const systemLanguage = await getSystemLanguage().catch(() => null)
+  const systemLanguage = await systemLanguageReady
   if (!config.settings.languageInitialized) config.settings.language = resolveSystemLanguage(systemLanguage)
 }
 const initialLanguage = config.settings.language
+// English (fallback) and the active language are loaded together.
 const loadedLanguage = await initializeLanguage(initialLanguage)
 if (config.settings.language === initialLanguage) {
   config.settings.language = loadedLanguage
@@ -141,6 +151,7 @@ if (config.settings.language === initialLanguage) {
 else i18n.global.locale.value = config.settings.language
 setShortcutOverrides(config.settings.shortcutOverrides)
 performance.mark('startup-language-ready')
+standaloneMark('language ready')
 if (isMainWindow) void invoke('record_startup_stage', { stage: 'language-ready' }).catch(console.error)
 
 // Set up global properties
@@ -157,6 +168,7 @@ if (!originalMediaAvailable && isMainWindow) {
   void message(i18n.global.t('image_viewer.media_server_unavailable'), { title: 'Lap', kind: 'error' }).catch(console.error)
 }
 performance.mark('startup-app-mounted')
+standaloneMark('app mounted')
 if (isMainWindow) void invoke('record_startup_stage', { stage: 'app-mounted' }).catch(console.error)
 
 // Listen for events

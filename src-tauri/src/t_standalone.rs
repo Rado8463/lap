@@ -9,7 +9,9 @@ use crate::t_sqlite::{AFile, AFolder, Album};
 use crate::t_utils;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::io::Write;
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 #[derive(Clone)]
 struct Launch {
@@ -20,11 +22,14 @@ struct Launch {
 
 static LAUNCH: OnceLock<Launch> = OnceLock::new();
 static FOLDER_ID: Mutex<Option<i64>> = Mutex::new(None);
+/// Start of main(): the common time base of all startup marks (Rust and frontend).
+static START: OnceLock<Instant> = OnceLock::new();
 
 const TEMP_PREFIX: &str = "lap-standalone-";
 
 /// Call first thing in main(): detects the launch argument and redirects all app data.
 pub fn init_from_args() {
+    let _ = START.set(Instant::now());
     let Some(arg) = std::env::args_os().skip(1).find_map(|a| {
         let path = PathBuf::from(a);
         path.is_file().then_some(path)
@@ -55,6 +60,33 @@ pub fn init_from_args() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir.join("webview"));
     }
     let _ = LAUNCH.set(Launch { file: file_str, dir, data_dir });
+    // New log for every launch (read it after closing the viewer).
+    let _ = std::fs::write(log_path(), "");
+    mark("rust: args parsed, temp profile created");
+}
+
+/// `%TEMP%\lap-standalone-startup.log`: one line per startup stage, in ms since main() started.
+fn log_path() -> PathBuf {
+    std::env::temp_dir().join("lap-standalone-startup.log")
+}
+
+/// Startup timestamp (standalone viewer only): printed and appended to the log file.
+pub fn mark(stage: &str) {
+    if !is_active() {
+        return;
+    }
+    let ms = START.get().map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
+    let line = format!("{ms:8.1} ms  {stage}");
+    println!("[standalone] {line}");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log_path()) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// The frontend reports its own startup stages here, so they share the Rust time base.
+#[tauri::command]
+pub fn standalone_mark(stage: String) {
+    mark(&format!("js:   {stage}"));
 }
 
 pub fn is_active() -> bool {
@@ -139,7 +171,8 @@ pub fn get_standalone_launch() -> Option<String> {
 }
 
 /// Supported files of the opened file's folder (no subfolders) and the opened file's position.
-#[tauri::command]
+// `async`: the command runs on a worker thread, so reading a big folder does not block the window.
+#[tauri::command(async)]
 pub fn standalone_list() -> Result<StandaloneFiles, String> {
     let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
     let mut files: Vec<String> = std::fs::read_dir(&launch.dir)
@@ -170,7 +203,7 @@ pub fn standalone_list() -> Result<StandaloneFiles, String> {
 
 /// Register one file in the throw-away DB (on demand, so a big folder is not indexed at once)
 /// and return its id for the regular viewer commands.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> Result<i64, String> {
     let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
     let file_type = t_utils::get_file_type(&file_path)

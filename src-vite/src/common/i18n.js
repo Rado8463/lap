@@ -30,9 +30,11 @@ export async function loadLanguage(language) {
 }
 
 export async function initializeLanguage(language) {
-  await loadLanguage('en');
+  // English (fallback) and the requested language are loaded at the same time.
+  const [english, requested] = await Promise.allSettled([loadLanguage('en'), loadLanguage(language)]);
+  if (english.status === 'rejected') throw english.reason;
   try {
-    await loadLanguage(language);
+    if (requested.status === 'rejected') throw requested.reason;
     i18n.global.locale.value = language;
     return language;
   } catch (error) {
