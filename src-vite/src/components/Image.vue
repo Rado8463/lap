@@ -587,8 +587,22 @@ const getImageStyle = (index: number) => {
   const k = layoutShrink(index);
   // Box of size/k scaled about its centre by s*k; the translation compensates the moved centre.
   const comp = 1 - 1 / k;
-  const tx = position.value[index].x + (size.width / 2) * comp;
-  const ty = position.value[index].y + (size.height / 2) * comp;
+  let tx = position.value[index].x + (size.width / 2) * comp;
+  let ty = position.value[index].y + (size.height / 2) * comp;
+  // At 1:1 (one photo pixel = one screen pixel) the picture must sit on whole screen pixels: a half-pixel
+  // position (e.g. an odd-sized photo centred in a window of odd leftover size) makes the browser blend
+  // every pixel with its neighbours and the photo looks blurred. Snap the top-left corner to the pixel grid.
+  const dpr = window.devicePixelRatio || 1;
+  const turn = ((imageRotate.value[index] % 360) + 360) % 360;
+  if (k === 1 && turn % 90 === 0 && Math.abs(scale.value[index] * dpr - 1) < 0.001) {
+    const sideways = turn % 180 !== 0;
+    const halfW = (sideways ? size.height : size.width) * scale.value[index] / 2;
+    const halfH = (sideways ? size.width : size.height) * scale.value[index] / 2;
+    const left = containerPos.value.x + tx + size.width / 2 - halfW;   // screen position of the visible top-left corner
+    const top = containerPos.value.y + ty + size.height / 2 - halfH;
+    tx += Math.round(left * dpr) / dpr - left;
+    ty += Math.round(top * dpr) / dpr - top;
+  }
   return {
   position: 'absolute',
   // RAW placeholders and full previews can have different intrinsic sizes.
