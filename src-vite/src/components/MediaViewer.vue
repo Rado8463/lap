@@ -214,6 +214,14 @@
         />
         <TButton
           v-if="file?.file_type !== 2"
+          :icon="IconHandLock"
+          :disabled="!canInteract"
+          :selected="config.settings.viewportLockMode === 1"
+          :tooltip="config.settings.viewportLockMode === 1 ? $t('image_viewer.toolbar.viewport_lock_mode_free') : $t('image_viewer.toolbar.viewport_lock_mode_block')"
+          @click.stop="toast.info($t(toggleViewportLockMode(config) === 1 ? 'image_viewer.viewport_lock_mode_free' : 'image_viewer.viewport_lock_mode_block'))"
+        />
+        <TButton
+          v-if="file?.file_type !== 2"
           :icon="IconLockCarry"
           :disabled="!canInteract"
           :selected="config.settings.viewportLockCarry === true"
@@ -496,7 +504,7 @@ import { runPreviewWindowOperation, recoverPreviewWindowFocus } from '@/common/p
 import { config, libConfig } from '@/common/config';
 import { useToast } from '@/common/toast';
 import { cyclePanMode, normalizePanMode, PAN_MODE_LABEL_KEYS, PAN_FREE, PAN_OFF } from '@/common/panBeyondEdges';
-import { toggleViewportLockCarry } from '@/common/viewportLock';
+import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
 import { isWin, isMac, isLinux, getSlideShowInterval } from '@/common/utils';
 import { getShortcutLabel, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
 import { isOriginalUnavailable, setFileAccessibility } from '@/common/availability';
@@ -525,6 +533,7 @@ import {
   IconLock,
   IconUnlock,
   IconLockCarry,
+  IconHandLock,
   IconArrowsCross,
   IconArrowsCrossFilled,
   IconSeparator,

@@ -1423,6 +1423,8 @@
     "viewport_lock_on": "Viewport locked",
     "viewport_lock_carry_on": "Viewport lock is kept when changing photos",
     "viewport_lock_carry_off": "Viewport lock is not kept when changing photos",
+    "viewport_lock_mode_free": "Viewport lock mode: free input (saved viewport stays untouched)",
+    "viewport_lock_mode_block": "Viewport lock mode: zoom and pan blocked",
     "viewport_lock_off": "Viewport unlocked",
     "viewport_lock_need_saved": "Save the viewport first, then lock it",
     "viewport_locked_hint": "The viewport is locked – unlock it first",
@@ -1453,7 +1455,9 @@
       "viewport_lock": "Lock the viewport (protect zoom and position)",
       "viewport_unlock": "Unlock the viewport",
       "viewport_lock_carry_on": "Keep the viewport lock when changing photos",
-      "viewport_lock_carry_off": "Do not keep the viewport lock when changing photos"
+      "viewport_lock_carry_off": "Do not keep the viewport lock when changing photos",
+      "viewport_lock_mode_free": "Viewport lock mode: free input – click to block zoom and pan",
+      "viewport_lock_mode_block": "Viewport lock mode: zoom and pan blocked – click to allow free input"
     }
   },
   "video": {

@@ -1422,6 +1422,8 @@
     "viewport_lock_on": "Zobrazení zamknuto",
     "viewport_lock_carry_on": "Zámek zobrazení se při změně fotky zachovává",
     "viewport_lock_carry_off": "Zámek zobrazení se při změně fotky nezachovává",
+    "viewport_lock_mode_free": "Režim zámku zobrazení: volný vstup (uložené zobrazení zůstane beze změny)",
+    "viewport_lock_mode_block": "Režim zámku zobrazení: přiblížení a posun blokovány",
     "viewport_lock_off": "Zobrazení odemknuto",
     "viewport_lock_need_saved": "Nejprve uložte zobrazení, poté ho zamkněte",
     "viewport_locked_hint": "Zobrazení je zamknuto – nejprve ho odemkněte",
@@ -1452,7 +1454,9 @@
       "viewport_lock": "Zamknout zobrazení (ochrana přiblížení a polohy)",
       "viewport_unlock": "Odemknout zobrazení",
       "viewport_lock_carry_on": "Zachovat zámek zobrazení při změně fotky",
-      "viewport_lock_carry_off": "Nezachovávat zámek zobrazení při změně fotky"
+      "viewport_lock_carry_off": "Nezachovávat zámek zobrazení při změně fotky",
+      "viewport_lock_mode_free": "Režim zámku zobrazení: volný vstup – kliknutím zablokujete přiblížení a posun",
+      "viewport_lock_mode_block": "Režim zámku zobrazení: přiblížení a posun blokovány – kliknutím povolíte volný vstup"
     }
   },
   "video": {

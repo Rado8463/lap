@@ -62,6 +62,7 @@ export { default as IconJustified } from '@/assets/icons/layout-justified.svg';
 export { default as IconLeftPaneOff } from '@/assets/icons/left-pane-off.svg';
 export { default as IconLeftPaneOn } from '@/assets/icons/left-pane-on.svg';
 export { default as IconLock } from '@/assets/icons/lock.svg';
+export { default as IconHandLock } from '@/assets/icons/hand-lock.svg';
 export { default as IconLockCarry } from '@/assets/icons/lock-carry.svg';
 export { default as IconArrowsCross } from '@/assets/icons/arrows-cross.svg';
 export { default as IconArrowsCrossFilled } from '@/assets/icons/arrows-cross-filled.svg';
