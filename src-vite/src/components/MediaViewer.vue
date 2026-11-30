@@ -92,6 +92,13 @@
           @click="$emit('update:isZoomFit', !isZoomFit)"
         />
         <TButton
+          :icon="IconInformation"
+          :disabled="fileIndex < 0 || !canInteract"
+          :tooltip="$t('image_viewer.toolbar.info_tip')"
+          :shortcut="shortcut('view.infoTip')"
+          @click="toggleInfoTip()"
+        />
+        <TButton
           v-if="file?.file_type !== 2 && !standaloneViewer"
           :icon="IconBookmark"
           :disabled="fileIndex < 0 || isSlideShow || !canInteract"
@@ -110,7 +117,6 @@
           @click="$emit('item-action', { action: 'rotate', index: fileIndex })"
         />
         <template v-if="showExtraIcons">
-          <IconSeparator class="t-icon-size-sm text-base-content/30" />
           <TButton
             :icon="file?.is_favorite ? IconHeartFilled : IconHeart"
             :disabled="fileIndex < 0 || isSlideShow || !canInteract"
@@ -506,6 +512,7 @@ import { config, libConfig } from '@/common/config';
 import { useToast } from '@/common/toast';
 import { cyclePanMode, normalizePanMode, PAN_MODE_LABEL_KEYS, PAN_FREE, PAN_OFF } from '@/common/panBeyondEdges';
 import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
+import { toggleInfoTip } from '@/common/infoTip';
 import { isWin, isMac, isLinux, getSlideShowInterval } from '@/common/utils';
 import { getShortcutLabel, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
 import { isOriginalUnavailable, setFileAccessibility } from '@/common/availability';
@@ -552,6 +559,7 @@ import {
   IconComment,
   IconRotate,
   IconFileInfo,
+  IconInformation,
   IconDot,
   IconWinMinus,
   IconWinMaximize,
