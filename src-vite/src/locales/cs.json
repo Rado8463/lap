@@ -1912,6 +1912,7 @@
         "zoom_in": "Přiblížit",
         "zoom_out": "Oddálit",
         "zoom_fit_screen": "Přizpůsobit obrazovce",
+        "zoom_fit_width": "Přizpůsobit šířce",
         "zoom_actual": "Skutečná velikost (1:1)",
         "zoom_fit": "Přepnout mezi skutečnou velikostí a přizpůsobením oknu",
         "info_tip": "Informační tooltip (název souboru a detaily)",

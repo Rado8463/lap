@@ -1914,6 +1914,7 @@
         "zoom_out": "Zoom out",
         "zoom_fit": "Toggle actual size / fit to window",
         "zoom_fit_screen": "Fit to screen",
+        "zoom_fit_width": "Fit to width",
         "zoom_actual": "Actual size (1:1)",
         "info_tip": "Info tooltip (file name and details)",
         "load_timing": "Load timings tooltip (debug)",
