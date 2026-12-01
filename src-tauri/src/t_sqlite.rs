@@ -2563,11 +2563,13 @@ impl AFile {
             }
         }
 
+        crate::t_standalone::mark("rust: register: header read");
         match file_type {
             1 => {
                 let (w, h) = t_image::get_image_dimensions(file_path)?;
                 width = w;
                 height = h;
+                crate::t_standalone::mark("rust: register: dimensions read");
             }
             2 => {
                 let video_metadata = t_video::get_video_metadata(file_path)?;
@@ -2822,6 +2824,7 @@ impl AFile {
                 .or(file_info.modified);
         }
 
+        crate::t_standalone::mark("rust: register: EXIF read");
         // Deep metadata supplements missing fields without replacing values
         // already supplied by EXIF, video probing, or LibRaw.
         if matches!(file_type, 1 | 2 | 3) && !is_lite_register() {
@@ -2903,7 +2906,8 @@ impl AFile {
             rating: Some(0),
             culling_flag: Some(0),
             rotate: None,
-            comments: t_ai_png::extract_comment(file_path),
+            // Walks every chunk of a PNG (slow for a big one); `standalone_complete` fills it in later.
+            comments: if is_lite_register() { None } else { t_ai_png::extract_comment(file_path) },
             has_tags: Some(false),
             has_faces: Some(0),
 

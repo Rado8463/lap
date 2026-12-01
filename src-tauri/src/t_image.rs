@@ -1549,10 +1549,14 @@ fn png_decode_shared(file_path: &str) -> Result<std::sync::Arc<RgbImage>, String
             .with_guessed_format()
             .map_err(|e| format!("Failed to read image: {}", e))?;
         reader.no_limits();
+        crate::t_standalone::mark("rust: preview: PNG opened");
         let decoded = reader
             .decode()
             .map_err(|e| format!("Failed to decode image: {}", e))?;
-        flatten_for_viewer(decoded)
+        crate::t_standalone::mark("rust: preview: PNG decoded");
+        let flattened = flatten_for_viewer(decoded);
+        crate::t_standalone::mark("rust: preview: flattened to RGB");
+        flattened
     })
 }
 
@@ -1843,8 +1847,10 @@ fn fit_resize_encode(rgb: RgbImage, max_edge: u32, opts: FitOpts) -> Result<Vec<
         }));
     fir_resize(&src_image, &mut dst_image, &options)
         .map_err(|e| format!("Failed to resize preview: {}", e))?;
+    crate::t_standalone::mark("rust: preview: resized");
     let mut buffer = dst_image.into_vec();
     unsharp_rgb8(&mut buffer, dst_w as usize, dst_h as usize, opts.sharp);
+    crate::t_standalone::mark("rust: preview: sharpened");
     let resized = RgbImage::from_raw(dst_w, dst_h, buffer)
         .ok_or_else(|| "Failed to build resized image".to_string())?;
     crate::t_jpeg::encode_rgb8_ex(&resized, FIT_PREVIEW_JPEG_QUALITY, true)
@@ -2547,7 +2553,9 @@ static REGION_CACHE: Lazy<std::sync::Mutex<Vec<(String, std::sync::Arc<Vec<u8>>)
 
 fn png_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let rgb = png_decode_shared(file_path)?;
-    fit_resize_encode((*rgb).clone(), max_edge, opts)
+    let copy = (*rgb).clone();
+    crate::t_standalone::mark("rust: preview: pixels copied");
+    fit_resize_encode(copy, max_edge, opts)
 }
 
 /// Screen-sized preview (long side `max_edge`) of a big JPEG or PNG for the viewer's hybrid
