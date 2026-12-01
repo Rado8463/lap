@@ -1560,9 +1560,21 @@ fn png_decode_shared(file_path: &str) -> Result<std::sync::Arc<RgbImage>, String
     })
 }
 
-/// Standalone viewer: decode a big PNG/BMP right at process start, while the window is created.
-/// The preview that is requested later waits for this decode and reuses the result.
-pub fn prewarm_png_decode(file_path: &str) -> bool {
+/// Standalone viewer: decode the opened picture right at process start, while the window is
+/// created. A big PNG/BMP/TIFF is decoded into the shared RGB cache and a small TIFF is turned into
+/// its viewer JPEG; the preview that is requested later reuses the result. True when something ran.
+pub fn prewarm_decode(file_path: &str) -> bool {
+    let ext = Path::new(file_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext == "tif" || ext == "tiff" {
+        if is_big_by_header(file_path) {
+            return tiff_decode_shared(file_path).is_ok();
+        }
+        return tauri::async_runtime::block_on(tiff_viewer_preview(file_path)).is_some();
+    }
     if is_large_opaque_png(file_path) || is_large_bmp(file_path) {
         let _ = png_decode_shared(file_path);
         return true;
@@ -1658,8 +1670,113 @@ fn tiff_decode_rgb(file_path: &str) -> Result<RgbImage, String> {
 }
 
 /// Full-resolution, orientation-applied RGB decode of any format the `image` crate reads.
+/// Big TIFF stored in strips (chunky RGB, 8 or 16 bit, no alpha, not rotated): the strips are
+/// decompressed on all cores, which `image`'s decoder does one after the other (a 147-megapixel
+/// TIFF took ~3 s). None = not applicable or any problem: the caller then uses the usual decoder.
+fn tiff_parallel_rgb(file_path: &str) -> Option<RgbImage> {
+    use image::buffer::ConvertBuffer;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tiff::decoder::{Decoder, DecodingResult};
+    use tiff::tags::Tag;
+    use tiff::ColorType;
+
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let open = || -> Option<Decoder<std::io::BufReader<File>>> {
+            Decoder::new(std::io::BufReader::new(File::open(file_path).ok()?)).ok()
+        };
+        let mut head = open()?;
+        let (w, h) = head.dimensions().ok()?;
+        if (w as u64) * (h as u64) < 4_000_000 {
+            return None;
+        }
+        let bits = match head.colortype().ok()? {
+            ColorType::RGB(8) => 8u8,
+            ColorType::RGB(16) => 16u8,
+            _ => return None,
+        };
+        if head.find_tag_unsigned::<u16>(Tag::PlanarConfiguration).ok()?.unwrap_or(1) != 1 {
+            return None;
+        }
+        if head.find_tag_unsigned::<u32>(Tag::TileWidth).ok()?.is_some() {
+            return None;
+        }
+        if head.find_tag_unsigned::<u16>(Tag::Orientation).ok()?.unwrap_or(1) != 1 {
+            return None;
+        }
+        let rows_per_strip = head
+            .find_tag_unsigned::<u32>(Tag::RowsPerStrip)
+            .ok()?
+            .unwrap_or(h)
+            .clamp(1, h);
+        drop(head);
+        let strips = h.div_ceil(rows_per_strip);
+        if strips < 4 {
+            return None;
+        }
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 16);
+        let strips_per_thread = (strips as usize).div_ceil(threads).max(1);
+        let row_len = w as usize * 3;
+        let mut out = vec![0u8; row_len * h as usize];
+        let failed = AtomicBool::new(false);
+        let failed_ref = &failed;
+        let open_ref = &open;
+        std::thread::scope(|scope| {
+            for (t, block) in out
+                .chunks_mut(strips_per_thread * rows_per_strip as usize * row_len)
+                .enumerate()
+            {
+                scope.spawn(move || {
+                    let Some(mut decoder) = open_ref() else {
+                        failed_ref.store(true, Ordering::Relaxed);
+                        return;
+                    };
+                    let mut strip = (t * strips_per_thread) as u32;
+                    let mut filled = 0usize;
+                    while filled < block.len() {
+                        let first_row = strip * rows_per_strip;
+                        let rows = rows_per_strip.min(h - first_row) as usize;
+                        let want = rows * row_len;
+                        let dst = &mut block[filled..filled + want];
+                        match decoder.read_chunk(strip) {
+                            Ok(DecodingResult::U8(data)) if bits == 8 && data.len() == want => {
+                                dst.copy_from_slice(&data);
+                            }
+                            Ok(DecodingResult::U16(data)) if bits == 16 && data.len() == want => {
+                                let Some(picture) =
+                                    image::ImageBuffer::<image::Rgb<u16>, Vec<u16>>::from_raw(w, rows as u32, data)
+                                else {
+                                    failed_ref.store(true, Ordering::Relaxed);
+                                    return;
+                                };
+                                let converted: RgbImage = picture.convert();
+                                dst.copy_from_slice(converted.as_raw());
+                            }
+                            _ => {
+                                failed_ref.store(true, Ordering::Relaxed);
+                                return;
+                            }
+                        }
+                        filled += want;
+                        strip += 1;
+                    }
+                });
+            }
+        });
+        if failed.load(Ordering::Relaxed) {
+            return None;
+        }
+        crate::t_standalone::mark(&format!("rust: preview: TIFF decoded in parallel ({strips} strips, {threads} threads)"));
+        RgbImage::from_raw(w, h, out)
+    }))
+    .ok()
+    .flatten()
+}
+
 fn tiff_decode_rgb_with_background(file_path: &str, bg: u32) -> Result<RgbImage, String> {
     use image::ImageDecoder;
+    if let Some(rgb) = tiff_parallel_rgb(file_path) {
+        return Ok(rgb);
+    }
     let mut reader = ImageReader::open(file_path)
         .map_err(|e| format!("Failed to open TIFF: {}", e))?
         .with_guessed_format()
