@@ -1560,6 +1560,14 @@ fn png_decode_shared(file_path: &str) -> Result<std::sync::Arc<RgbImage>, String
     })
 }
 
+/// Standalone viewer: decode a big PNG/BMP right at process start, while the window is created.
+/// The preview that is requested later waits for this decode and reuses the result.
+pub fn prewarm_png_decode(file_path: &str) {
+    if is_large_opaque_png(file_path) || is_large_bmp(file_path) {
+        let _ = png_decode_shared(file_path);
+    }
+}
+
 fn png_viewer_jpeg(file_path: &str) -> Result<Vec<u8>, String> {
     let rgb = png_decode_shared(file_path)?;
     crate::t_jpeg::encode_rgb8_ex(&rgb, PNG_VIEWER_JPEG_QUALITY, true)
@@ -1577,17 +1585,68 @@ fn flatten_with_background(decoded: DynamicImage, bg: u32) -> Result<RgbImage, S
         let rgba = decoded.into_rgba8();
         let (w, h) = rgba.dimensions();
         let mut out = vec![0u8; (w as usize) * (h as usize) * 3];
-        for (src, dst) in rgba.as_raw().chunks_exact(4).zip(out.chunks_exact_mut(3)) {
-            let a = src[3] as u32;
-            dst[0] = ((src[0] as u32 * a + br * (255 - a) + 127) / 255) as u8;
-            dst[1] = ((src[1] as u32 * a + bgc * (255 - a) + 127) / 255) as u8;
-            dst[2] = ((src[2] as u32 * a + bb * (255 - a) + 127) / 255) as u8;
-        }
+        // Rows are blended on all cores (a 50-megapixel picture took ~0.25 s on one).
+        let row_in = w as usize * 4;
+        let row_out = w as usize * 3;
+        let rows_per = rows_per_thread(h);
+        std::thread::scope(|scope| {
+            for (src_rows, dst_rows) in rgba
+                .as_raw()
+                .chunks(rows_per * row_in)
+                .zip(out.chunks_mut(rows_per * row_out))
+            {
+                scope.spawn(move || {
+                    for (src, dst) in src_rows.chunks_exact(4).zip(dst_rows.chunks_exact_mut(3)) {
+                        let a = src[3] as u32;
+                        dst[0] = ((src[0] as u32 * a + br * (255 - a) + 127) / 255) as u8;
+                        dst[1] = ((src[1] as u32 * a + bgc * (255 - a) + 127) / 255) as u8;
+                        dst[2] = ((src[2] as u32 * a + bb * (255 - a) + 127) / 255) as u8;
+                    }
+                });
+            }
+        });
         RgbImage::from_raw(w, h, out).ok_or_else(|| "Failed to build RGB image".to_string())?
     } else {
-        decoded.into_rgb8()
+        decoded_to_rgb8(decoded)
     };
     Ok(rgb)
+}
+
+/// Rows per worker thread when a picture is processed in horizontal strips.
+fn rows_per_thread(height: u32) -> usize {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    (height as usize).div_ceil(threads).max(1)
+}
+
+/// `into_rgb8()`; a 16-bit RGB picture is converted in strips on all cores (same result, but
+/// ~0.25 s faster for a 50-megapixel picture).
+fn decoded_to_rgb8(decoded: DynamicImage) -> RgbImage {
+    use image::buffer::ConvertBuffer;
+    match decoded {
+        DynamicImage::ImageRgb16(src) if src.height() >= 64 => {
+            let (w, h) = src.dimensions();
+            let row_in = w as usize * 3;
+            let rows_per = rows_per_thread(h);
+            let mut out = vec![0u8; row_in * h as usize];
+            std::thread::scope(|scope| {
+                for (src_rows, dst_rows) in src
+                    .as_raw()
+                    .chunks(rows_per * row_in)
+                    .zip(out.chunks_mut(rows_per * row_in))
+                {
+                    scope.spawn(move || {
+                        let rows = (src_rows.len() / row_in) as u32;
+                        let strip = image::ImageBuffer::<image::Rgb<u16>, &[u16]>::from_raw(w, rows, src_rows)
+                            .expect("strip size matches");
+                        let converted: RgbImage = strip.convert();
+                        dst_rows.copy_from_slice(converted.as_raw());
+                    });
+                }
+            });
+            RgbImage::from_raw(w, h, out).expect("picture size matches")
+        }
+        other => other.into_rgb8(),
+    }
 }
 
 /// Native full-resolution decode of a TIFF (any size) as a high-quality JPEG; fails for

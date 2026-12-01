@@ -66,6 +66,14 @@ pub fn init_from_args() {
         mark(&format!("rust: (process was created {age:.0} ms before main() started - not counted in the times below)"));
     }
     mark("rust: args parsed, temp profile created");
+    // A big PNG takes ~0.7 s to decode: start now, while the window and WebView2 are created.
+    if let Some(launch) = LAUNCH.get() {
+        let file = launch.file.clone();
+        std::thread::spawn(move || {
+            crate::t_image::prewarm_png_decode(&file);
+            mark("rust: early PNG decode finished");
+        });
+    }
 }
 
 /// Time between the creation of this process and now (loader, DLLs, antivirus scan of the exe).
