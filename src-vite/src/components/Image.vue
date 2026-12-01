@@ -3890,6 +3890,8 @@ function toggleViewportLock(): boolean {
   const state = getViewportState();
   lockedSnapshot = { scale: state.scale, normX: state.normX, normY: state.normY };
   viewportLocked.value = true;
+  // Standalone viewer: locking the viewport also keeps it locked while changing photos.
+  if (standaloneViewer.value) config.settings.viewportLockCarry = true;
   toast.success(t('image_viewer.viewport_lock_on'));
   return true;
 }

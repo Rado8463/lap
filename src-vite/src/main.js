@@ -105,6 +105,13 @@ if (standaloneViewer.value && config.settings.clickToZoomStandaloneInit !== true
   config.settings.panBeyondEdges = 2
   config.settings.clickToZoomStandaloneInit = true
 }
+// Standalone info tooltip: every line in its own box, the TILES/PREVIEW/VIEWPORT/LOCK flags on the third line.
+if (standaloneViewer.value && config.settings.infoTipStandaloneInit !== true) {
+  config.settings.infoTipSeparateBoxes = true
+  config.settings.infoTipLine2 = 'dimensions,bitDepth,size,zoom'
+  config.settings.infoTipLine3 = 'flags'
+  config.settings.infoTipStandaloneInit = true
+}
 // The file type menu (All / Images / RAW / Videos) was removed: always list images (bit 1) and RAW (bit 4), no video.
 config.search.fileType = 5
 
