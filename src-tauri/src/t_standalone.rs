@@ -251,12 +251,37 @@ pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> R
         match *guard {
             Some(id) => id,
             None => {
-                t_utils::authorize_directory_scope(&app_handle, &launch.dir)?;
-                mark("rust: register: folder scope authorized");
-                let album = Album::add_album_to_db(&launch.dir)?;
-                let album_id = album.id.ok_or("New album has no id")?;
-                let folder = AFolder::add_to_db(album_id, &launch.dir)?;
-                let id = folder.id.ok_or("New folder has no id")?;
+                // Retried: one failed attempt (e.g. a transient database error) used to leave the
+                // album behind, so every later attempt failed too and the viewer stayed black.
+                let mut last_error = String::new();
+                let mut found = None;
+                for attempt in 0..4 {
+                    if attempt > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                    }
+                    let result = (|| -> Result<i64, String> {
+                        t_utils::authorize_directory_scope(&app_handle, &launch.dir)?;
+                        mark("rust: register: folder scope authorized");
+                        let album = match Album::fetch(&launch.dir) {
+                            Ok(Some(existing)) => existing,
+                            _ => Album::add_album_to_db(&launch.dir)?,
+                        };
+                        let album_id = album.id.ok_or("New album has no id")?;
+                        let folder = AFolder::add_to_db(album_id, &launch.dir)?;
+                        folder.id.ok_or_else(|| "New folder has no id".to_string())
+                    })();
+                    match result {
+                        Ok(id) => {
+                            found = Some(id);
+                            break;
+                        }
+                        Err(e) => {
+                            mark(&format!("rust: register: folder setup failed (attempt {}): {e}", attempt + 1));
+                            last_error = e;
+                        }
+                    }
+                }
+                let id = found.ok_or(last_error)?;
                 *guard = Some(id);
                 mark("rust: register: album and folder added");
                 id
@@ -265,7 +290,10 @@ pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> R
     };
 
     let now = chrono::Utc::now().timestamp_millis();
-    let (file, _) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &file_path, file_type, now))?;
+    let (file, _) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &file_path, file_type, now)).map_err(|e| {
+        mark(&format!("rust: register: file add failed: {e}"));
+        e
+    })?;
     mark("rust: register: file added");
     file.id.ok_or_else(|| "Registered file has no id".to_string())
 }

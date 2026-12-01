@@ -447,13 +447,19 @@ function standaloneNeighbors(index: number) {
 async function standaloneShow(index: number) {
   if (index < 0 || index >= standaloneFiles.length) return;
   const request = ++standaloneRequest;
-  let id: number;
-  try {
-    id = await standaloneEnsure(index);
-  } catch (error) {
-    console.error(error);
-    return;
+  let id = 0;
+  // A failed registration is retried: the viewer would otherwise stay on the black screen.
+  for (let attempt = 0; attempt < 4 && !id; attempt++) {
+    try {
+      id = await standaloneEnsure(index);
+    } catch (error) {
+      console.error(error);
+      standaloneMark(`register failed (attempt ${attempt + 1}): ${error}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (request !== standaloneRequest) return;
+    }
   }
+  if (!id) return;
   if (request !== standaloneRequest) return;
   fileCount.value = standaloneFiles.length;
   fileIndex.value = index;

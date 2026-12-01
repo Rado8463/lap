@@ -354,7 +354,7 @@ impl Album {
     }
 
     /// fetch an album from db by path
-    fn fetch(path: &str) -> Result<Option<Self>, String> {
+    pub(crate) fn fetch(path: &str) -> Result<Option<Self>, String> {
         let conn = open_conn()?;
         let result = conn.query_row(
             "SELECT id, name, path, created_at, modified_at, display_order_id, cover_file_id, description, indexed, total, skipped_count, skipped_size, failed_count, failed_size, merged_count, merged_size, last_scan_time, file_types, small_image_filter, excluded_folders
