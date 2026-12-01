@@ -62,7 +62,34 @@ pub fn init_from_args() {
     let _ = LAUNCH.set(Launch { file: file_str, dir, data_dir });
     // New log for every launch (read it after closing the viewer).
     let _ = std::fs::write(log_path(), "");
+    if let Some(age) = process_age_ms() {
+        mark(&format!("rust: (process was created {age:.0} ms before main() started - not counted in the times below)"));
+    }
     mark("rust: args parsed, temp profile created");
+}
+
+/// Time between the creation of this process and now (loader, DLLs, antivirus scan of the exe).
+#[cfg(windows)]
+fn process_age_ms() -> Option<f64> {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let mut created = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    unsafe {
+        GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user).ok()?;
+        let now = GetSystemTimeAsFileTime();
+        let to_u64 = |t: FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;
+        // FILETIME counts 100 ns steps.
+        Some(to_u64(now).saturating_sub(to_u64(created)) as f64 / 10_000.0)
+    }
+}
+
+#[cfg(not(windows))]
+fn process_age_ms() -> Option<f64> {
+    None
 }
 
 /// `%TEMP%\lap-standalone-startup.log`: one line per startup stage, in ms since main() started.

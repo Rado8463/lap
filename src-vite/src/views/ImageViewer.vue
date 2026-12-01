@@ -233,7 +233,7 @@
 import { getVisibleEditableMetadataFields } from '@/common/fileInfoFields';
 import EditMetadataDialog from "@/components/EditMetadataDialog.vue";
 import { isOriginalStorageUnavailable, isOriginalUnavailable, setAlbumAccessibility, resetFileAccessibility } from '@/common/availability';
-import { ref, watch, computed, onMounted, onUnmounted, reactive } from 'vue';
+import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick } from 'vue';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -521,6 +521,12 @@ async function initStandalone() {
   isFullScreen.value = true;
   fileIndex.value = -1;
   fileId.value = 0;
+  // Show the (black) window now: it used to appear only after the first photo was registered.
+  await nextTick();
+  try {
+    await appWindow.show();
+    standaloneMark('window shown');
+  } catch { /* the window may already be visible */ }
   unlistenStandalone = await listen('message-from-image-viewer', (event: any) => {
     if (event.payload?.message === 'request-file-at-index') {
       void standaloneShow(Number(event.payload.index));
