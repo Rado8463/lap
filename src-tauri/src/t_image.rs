@@ -1562,10 +1562,12 @@ fn png_decode_shared(file_path: &str) -> Result<std::sync::Arc<RgbImage>, String
 
 /// Standalone viewer: decode a big PNG/BMP right at process start, while the window is created.
 /// The preview that is requested later waits for this decode and reuses the result.
-pub fn prewarm_png_decode(file_path: &str) {
+pub fn prewarm_png_decode(file_path: &str) -> bool {
     if is_large_opaque_png(file_path) || is_large_bmp(file_path) {
         let _ = png_decode_shared(file_path);
+        return true;
     }
+    false
 }
 
 fn png_viewer_jpeg(file_path: &str) -> Result<Vec<u8>, String> {

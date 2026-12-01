@@ -2698,7 +2698,10 @@ impl AFile {
             // was saved as a new image. Only use the same reader when
             // kamadak-exif found none of the capture settings, so a record
             // never combines partial values from two parsers.
+            // (Skipped by the standalone viewer's lite registration: it reads the whole file, which
+            // took ~0.45 s for a 66 MB JPEG; `standalone_complete` fills the values in afterwards.)
             if t_image::is_jpeg_path(file_path)
+                && !is_lite_register()
                 && e_exposure_time.is_none()
                 && e_f_number.is_none()
                 && e_focal_length.is_none()

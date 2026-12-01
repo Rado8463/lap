@@ -70,8 +70,9 @@ pub fn init_from_args() {
     if let Some(launch) = LAUNCH.get() {
         let file = launch.file.clone();
         std::thread::spawn(move || {
-            crate::t_image::prewarm_png_decode(&file);
-            mark("rust: early PNG decode finished");
+            if crate::t_image::prewarm_png_decode(&file) {
+                mark("rust: early PNG decode finished");
+            }
         });
     }
 }
