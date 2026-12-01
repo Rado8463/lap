@@ -5,6 +5,7 @@
       'relative w-screen h-screen flex flex-col overflow-hidden bg-base-300 text-base-content/70',
       isFullScreen ? 'fixed top-0 left-0 z-50' : '',
     ]"
+    :style="standaloneViewer ? { backgroundColor: '#000000' } : undefined"
     @mousemove="handleRootMouseMove"
     @mouseleave="handleRootMouseLeave"
   >
@@ -159,7 +160,7 @@
       </template>
 
       <!-- no image selected -->
-      <div v-else class="flex flex-col items-center justify-center w-full h-full text-base-content/30">
+      <div v-else-if="!standaloneViewer" class="flex flex-col items-center justify-center w-full h-full text-base-content/30">
         <IconSearch class="w-8 h-8" />
         <span>{{ $t('tooltip.not_found.files') }}</span>
       </div>
