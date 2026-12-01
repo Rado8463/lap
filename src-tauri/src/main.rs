@@ -186,7 +186,8 @@ async fn main() {
             }
 
             t_startup::mark(&_app.handle(), "setup-ready");
-            t_standalone::mark("rust: setup ready (window and WebView2 are created next)");
+            t_standalone::mark("rust: setup ready");
+            t_standalone::prewarm_preview(&_app.handle());
 
             // Open devtools in development mode
             // #[cfg(debug_assertions)] // only include this block in debug builds
@@ -243,6 +244,7 @@ async fn main() {
             t_startup::record_startup_stage,
             t_standalone::get_standalone_launch,
             t_standalone::standalone_mark,
+            t_standalone::standalone_complete,
             t_standalone::standalone_list,
             t_standalone::standalone_register,
             t_startup::finish_startup,

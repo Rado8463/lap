@@ -2655,12 +2655,38 @@ fn prune_fit_disk_cache() {
     }
 }
 
+static VIEWER_IN_FLIGHT: Lazy<std::sync::Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> =
+    Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// Drops the in-flight entry once nobody else waits for it.
+struct InFlightCleanup(String);
+
+impl Drop for InFlightCleanup {
+    fn drop(&mut self) {
+        let mut map = VIEWER_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = map.get(&self.0) {
+            // map + the running guard's clone: nobody else holds it
+            if std::sync::Arc::strong_count(entry) <= 2 {
+                map.remove(&self.0);
+            }
+        }
+    }
+}
+
 async fn cached_viewer_jpeg<F>(file_path: &str, tag: String, produce: F) -> Option<Vec<u8>>
 where
     F: FnOnce(&str) -> Result<Vec<u8>, String> + Send + 'static,
 {
     // The tag (e.g. the transparency colour) is part of the cache identity.
     let cache_path = format!("{}\u{0}{}", file_path, tag);
+    // The same preview requested twice at once (standalone viewer: early warm-up + the viewer's own
+    // request) is produced only once: the second caller waits and then finds it in the cache.
+    let in_flight = {
+        let mut map = VIEWER_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        map.entry(cache_path.clone()).or_default().clone()
+    };
+    let _in_flight_guard = in_flight.lock().await;
+    let _cleanup = InFlightCleanup(cache_path.clone());
     let file_path_orig = file_path;
     let file_path = cache_path.as_str();
     let key = psd_cache_key(file_path_orig);

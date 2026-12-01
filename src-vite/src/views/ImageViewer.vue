@@ -460,7 +460,35 @@ async function standaloneShow(index: number) {
   nextFilePath.value = '';
   neighborFilePaths.value = standaloneNeighbors(index);
   standaloneMark(`file registered, shown (index ${index})`);
+  standaloneComplete(id);
   standalonePreload(index, request);
+}
+
+// Files are registered without their deep metadata (EXIF extras, XMP, ICC ...) so the first photo
+// appears sooner: read it now for the shown file and update the info that is displayed.
+const standaloneCompleted = new Set<number>();
+function standaloneComplete(id: number) {
+  if (standaloneCompleted.has(id)) return;
+  standaloneCompleted.add(id);
+  void (async () => {
+    try {
+      await invoke('standalone_complete', { fileId: id });
+      const updated: any = await getFileInfo(id);
+      if (!updated) return;
+      // The info of the shown file may still be loading: try again shortly.
+      for (let attempt = 0; attempt < 8; attempt++) {
+        if (fileId.value !== id) return;
+        if (fileInfo.value && fileInfo.value.id === id) {
+          Object.assign(fileInfo.value, updated);
+          standaloneMark('metadata completed and applied');
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  })();
 }
 
 // Register and read the nearest files in the background so the following navigation can

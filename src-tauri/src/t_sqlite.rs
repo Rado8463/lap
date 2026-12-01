@@ -2377,6 +2377,23 @@ pub(crate) struct MetadataRefresh {
     pub warning: Option<String>,
 }
 
+thread_local! {
+    /// Standalone viewer: register a file without the slow deep metadata read (done afterwards).
+    static LITE_REGISTER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with the lite registration on this thread (see `standalone_register`).
+pub(crate) fn with_lite_register<T>(f: impl FnOnce() -> T) -> T {
+    let previous = LITE_REGISTER.with(|flag| flag.replace(true));
+    let result = f();
+    LITE_REGISTER.with(|flag| flag.set(previous));
+    result
+}
+
+fn is_lite_register() -> bool {
+    LITE_REGISTER.with(|flag| flag.get())
+}
+
 impl AFile {
     pub fn get_library_visible_counts(id: Option<&str>) -> Result<LibraryVisibleCounts, String> {
         if let Some(id) = id {
@@ -2807,7 +2824,7 @@ impl AFile {
 
         // Deep metadata supplements missing fields without replacing values
         // already supplied by EXIF, video probing, or LibRaw.
-        if matches!(file_type, 1 | 2 | 3) {
+        if matches!(file_type, 1 | 2 | 3) && !is_lite_register() {
             let deep = crate::metadata::embedded::read(Path::new(file_path));
             icc_profile = deep.icc_profile;
             color_space = deep.color_space;
@@ -4293,6 +4310,12 @@ impl AFile {
         }
 
         let new_file = Self::fetch(folder_id, file_path)?;
+        if is_lite_register() {
+            // Standalone viewer: the XMP / deep metadata import follows in `standalone_complete`.
+            return new_file
+                .map(|f| (f, 1))
+                .ok_or_else(|| format!("Inserted file missing from DB: {}", file_path));
+        }
         if let Some(ref file) = new_file {
             if let Some(file_id) = file.id {
                 if Self::import_scanned_xmp(

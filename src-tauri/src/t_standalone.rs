@@ -202,7 +202,8 @@ pub fn standalone_list() -> Result<StandaloneFiles, String> {
 }
 
 /// Register one file in the throw-away DB (on demand, so a big folder is not indexed at once)
-/// and return its id for the regular viewer commands.
+/// and return its id for the regular viewer commands. The slow deep metadata read (a 40 MB PNG
+/// took ~0.7 s) is left out here: the viewer calls `standalone_complete` for the shown file.
 #[tauri::command(async)]
 pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> Result<i64, String> {
     let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
@@ -215,17 +216,48 @@ pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> R
             Some(id) => id,
             None => {
                 t_utils::authorize_directory_scope(&app_handle, &launch.dir)?;
+                mark("rust: register: folder scope authorized");
                 let album = Album::add_album_to_db(&launch.dir)?;
                 let album_id = album.id.ok_or("New album has no id")?;
                 let folder = AFolder::add_to_db(album_id, &launch.dir)?;
                 let id = folder.id.ok_or("New folder has no id")?;
                 *guard = Some(id);
+                mark("rust: register: album and folder added");
                 id
             }
         }
     };
 
     let now = chrono::Utc::now().timestamp_millis();
-    let (file, _) = AFile::add_to_db(folder_id, &file_path, file_type, now)?;
+    let (file, _) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &file_path, file_type, now))?;
+    mark("rust: register: file added");
     file.id.ok_or_else(|| "Registered file has no id".to_string())
+}
+
+/// Reads the deep metadata (EXIF extras, XMP, ICC...) of a file registered by `standalone_register`.
+#[tauri::command(async)]
+pub fn standalone_complete(file_id: i64) -> Result<(), String> {
+    LAUNCH.get().ok_or("Not a standalone viewer")?;
+    crate::t_sqlite::AThumb::with_generation_guard(file_id, 0, || AFile::refresh_metadata(file_id, true))?;
+    mark("rust: metadata completed");
+    Ok(())
+}
+
+/// Starts producing the screen-sized preview of the opened photo while the window and the frontend
+/// are still starting (the viewer asks for the same preview later and gets it from the cache).
+/// The size follows the viewer's rule: longest screen side in device pixels, 256 steps, 2048..8192.
+pub fn prewarm_preview(app: &tauri::AppHandle) {
+    let Some(launch) = LAUNCH.get() else { return };
+    let Ok(Some(monitor)) = app.primary_monitor() else { return };
+    let size = monitor.size();
+    let longest = size.width.max(size.height);
+    let edge = (longest.div_ceil(256) * 256).clamp(2048, 8192);
+    let file = launch.file.clone();
+    mark(&format!("rust: preview warm-up started ({edge} px)"));
+    tauri::async_runtime::spawn(async move {
+        // Same options as the viewer's defaults (sharpness 40, Lanczos, kept on disk).
+        let opts = crate::t_image::FitOpts { sharp: 40, filter: 0, disk: true, hq: false };
+        let produced = crate::t_image::get_fit_preview(&file, edge, opts).await.is_some();
+        mark(&format!("rust: preview warm-up finished (produced: {produced})"));
+    });
 }
