@@ -118,7 +118,7 @@
         <!-- The layer stays mounted while the photo is tiled: a layer inserted in the middle of the
              0.3 s zoom transition would appear at its final transform while the preview is still moving. -->
         <div v-if="index === activeImage && tileLayerMounted(index)"
-          :style="{ ...getImageStyle(index), pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" aria-hidden="true">
+          :style="{ ...getImageStyle(index), willChange: 'auto', backfaceVisibility: 'visible', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" aria-hidden="true">
           <!-- One <img> per tile (keyed by src): a new tile is decoded invisibly on top, and the previous one stays
                in its own geometry until it is ready, so a src swap never shows an old bitmap in a new box. -->
           <img v-for="t in tileRenderList" :key="t.src" :src="t.src" draggable="false"
@@ -1046,6 +1046,9 @@ function tileLayerMounted(index: number): boolean {
   return !!info && imageFilePath.value[index] === info.path && usesTiles(info.path, info.meta);
 }
 
+// The tile layer has no will-change: transform on purpose. Such a layer keeps the raster scale it got when it
+// was mounted, and a viewport restored without animation (saved viewport, lock) left the tile bitmap stretched
+// from that old raster scale (blocky, nearest-neighbour look) until a zoom animation refreshed it.
 // Tile <img> elements: the one on screen (ready) plus the one being decoded.
 const tileReadySrc = ref('');
 const tileShownPrev = ref<TileOverlay | null>(null);
@@ -1284,7 +1287,9 @@ function onTileHover(event: MouseEvent) {
 // Duration of the last tile region, shown with the load timings.
 function noteTileTiming(kind: string, startedAt: number, w: number, h: number) {
   if (!config.settings.showLoadTiming) return;
-  const part = `TILE ${kind} ${Math.round(performance.now() - startedAt)} ms ${w}x${h}`;
+  const o = tileOverlay.value;
+  const geom = o ? ` ${Math.round((scale.value[activeImage.value] || 0) * (window.devicePixelRatio || 1) * 100)}% dpr ${window.devicePixelRatio || 1} tile ${o.outW}px/${o.x1 - o.x0}src` : '';
+  const part = `TILE ${kind} ${Math.round(performance.now() - startedAt)} ms ${w}x${h}${geom}`;
   const base = loadTimingText.value.replace(/ ?\| TILE .*$|^TILE .*$/, '');
   loadTimingText.value = base ? `${base} | ${part}` : part;
   void appendJpegRamStatus(part);
