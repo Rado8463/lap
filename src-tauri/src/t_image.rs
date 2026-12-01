@@ -1560,10 +1560,37 @@ fn png_decode_shared(file_path: &str) -> Result<std::sync::Arc<RgbImage>, String
     })
 }
 
+/// True while the standalone viewer's start-up decode runs: its threads then yield the processor
+/// to the window and WebView2 that are being created (they used to be delayed by ~0.35 s).
+static EARLY_DECODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Lowers the priority of the calling thread by one step during the start-up decode (Windows).
+fn yield_to_startup() {
+    #[cfg(windows)]
+    {
+        if EARLY_DECODE.load(std::sync::atomic::Ordering::Relaxed) {
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+            };
+            unsafe {
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            }
+        }
+    }
+}
+
 /// Standalone viewer: decode the opened picture right at process start, while the window is
 /// created. A big PNG/BMP/TIFF is decoded into the shared RGB cache and a small TIFF is turned into
 /// its viewer JPEG; the preview that is requested later reuses the result. True when something ran.
 pub fn prewarm_decode(file_path: &str) -> bool {
+    EARLY_DECODE.store(true, std::sync::atomic::Ordering::Relaxed);
+    yield_to_startup();
+    let done = prewarm_decode_inner(file_path);
+    EARLY_DECODE.store(false, std::sync::atomic::Ordering::Relaxed);
+    done
+}
+
+fn prewarm_decode_inner(file_path: &str) -> bool {
     let ext = Path::new(file_path)
         .extension()
         .and_then(|e| e.to_str())
@@ -1610,6 +1637,7 @@ fn flatten_with_background(decoded: DynamicImage, bg: u32) -> Result<RgbImage, S
                 .zip(out.chunks_mut(rows_per * row_out))
             {
                 scope.spawn(move || {
+                    yield_to_startup();
                     for (src, dst) in src_rows.chunks_exact(4).zip(dst_rows.chunks_exact_mut(3)) {
                         let a = src[3] as u32;
                         dst[0] = ((src[0] as u32 * a + br * (255 - a) + 127) / 255) as u8;
@@ -1649,6 +1677,7 @@ fn decoded_to_rgb8(decoded: DynamicImage) -> RgbImage {
                     .zip(out.chunks_mut(rows_per * row_in))
                 {
                     scope.spawn(move || {
+                        yield_to_startup();
                         let rows = (src_rows.len() / row_in) as u32;
                         let strip = image::ImageBuffer::<image::Rgb<u16>, &[u16]>::from_raw(w, rows, src_rows)
                             .expect("strip size matches");
@@ -1726,6 +1755,7 @@ fn tiff_parallel_rgb(file_path: &str) -> Option<RgbImage> {
                 .enumerate()
             {
                 scope.spawn(move || {
+                    yield_to_startup();
                     let Some(mut decoder) = open_ref() else {
                         failed_ref.store(true, Ordering::Relaxed);
                         return;
