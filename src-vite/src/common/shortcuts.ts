@@ -66,6 +66,7 @@ export type ShortcutActionId =
   | 'view.zoomInDirectional'
   | 'view.zoomOutDirectional'
   | 'view.zoomFit'
+  | 'view.zoomSet'
   | 'view.zoomFitWidth'
   | 'view.zoomFitScreen'
   | 'view.zoomActual'
@@ -532,6 +533,11 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   {
     id: 'view.zoomFit',
     contexts: ['content', 'media-viewer', 'image-viewer'],
+    defaultBindings: [],
+  },
+  {
+    id: 'view.zoomSet',
+    contexts: ['image-viewer'],
     defaultBindings: [{ code: 'KeyZ', label: 'Z' }],
   },
   {

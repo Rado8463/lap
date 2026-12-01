@@ -2053,6 +2053,7 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'view.zoomIn', labelKey: 'zoom_in' },
       { actionId: 'view.zoomOut', labelKey: 'zoom_out' },
       { actionId: 'view.zoomFit', labelKey: 'zoom_fit' },
+      { actionId: 'view.zoomSet', labelKey: 'zoom_set' },
       { actionId: 'view.zoomFitWidth', labelKey: 'zoom_fit_width' },
       { actionId: 'view.zoomFitScreen', labelKey: 'zoom_fit_screen' },
       { actionId: 'view.zoomActual', labelKey: 'zoom_actual' },

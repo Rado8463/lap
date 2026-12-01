@@ -9,6 +9,11 @@ export const INFO_TIP_DEFAULT_LINE1 = 'name';
 export const INFO_TIP_DEFAULT_LINE2 = 'dimensions,bitDepth,size,zoom,flags';
 export const INFO_TIP_DEFAULT_LINE3 = '';
 
+// Zoom in percent with at most one decimal (40.5, 41), in the number format of the system.
+export function formatZoomPercent(percent: number): string {
+  return (Math.round(percent * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
 export function parseInfoTipFields(value: unknown, fallback: string): InfoTipField[] {
   const raw = typeof value === 'string' ? value : fallback;
   const wanted = new Set(raw.split(',').map((s) => s.trim()));

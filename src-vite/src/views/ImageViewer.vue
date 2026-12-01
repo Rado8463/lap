@@ -179,6 +179,26 @@
       />
     </div>
 
+    <!-- Exact zoom: shows the current value and takes a new one (decimals allowed, e.g. 40,5). -->
+    <div v-if="zoomDialogOpen" class="absolute inset-0 z-[80] flex items-start justify-center pt-24" @mousedown.self="closeZoomDialog">
+      <div class="flex items-center gap-2 px-3 py-2 rounded-box bg-base-200 border border-base-content/20 shadow-xl text-base-content" @keydown.stop>
+        <span class="text-sm">{{ $t('image_viewer.zoom_dialog_label') }}</span>
+        <input
+          ref="zoomInputRef"
+          v-model="zoomInput"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          spellcheck="false"
+          class="input input-sm input-bordered w-24 text-right"
+          @keydown.enter.prevent="applyZoomDialog"
+          @keydown.esc.prevent="closeZoomDialog"
+          @blur="closeZoomDialog"
+        />
+        <span class="text-sm">%</span>
+      </div>
+    </div>
+
     <TaggingDialog
       v-if="showTaggingDialog"
       :fileIds="taggingFileIds"
@@ -246,7 +266,7 @@ import { useToast } from '@/common/toast';
 import { useUIStore } from '@/stores/uiStore';
 import { config, libConfig } from '@/common/config';
 import { extractFileName, combineFileName, isWin, isMac, isLinux, copyFilePaths, getClipboardItemPaths, getMediaItemSize, getSlideShowInterval, SCALE_VALUES } from '@/common/utils';
-import { toggleInfoTip, toggleLoadTiming } from '@/common/infoTip';
+import { toggleInfoTip, toggleLoadTiming, formatZoomPercent } from '@/common/infoTip';
 import { followViewport } from '@/common/viewportFollow';
 import { matchesShortcut, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
 import { handleVideoPlaybackShortcut, handleVideoEscapeShortcut } from '@/common/video';
@@ -1237,6 +1257,34 @@ function getMatchedViewBackground(event: KeyboardEvent): number | null {
   return match?.value ?? null;
 }
 
+// Exact zoom dialog (Z): shows the current zoom and applies a typed one.
+const zoomDialogOpen = ref(false);
+const zoomInput = ref('');
+const zoomInputRef = ref<HTMLInputElement | null>(null);
+
+function openZoomDialog() {
+  const viewer = getViewerRef(getActivePane());
+  const current = Number(viewer?.getZoomPercent?.() ?? 0);
+  zoomInput.value = current > 0 ? formatZoomPercent(current) : '';
+  zoomDialogOpen.value = true;
+  void nextTick(() => {
+    zoomInputRef.value?.focus();
+    zoomInputRef.value?.select();
+  });
+}
+
+function closeZoomDialog() {
+  zoomDialogOpen.value = false;
+}
+
+function applyZoomDialog() {
+  const percent = Number(zoomInput.value.trim().replace(/\s/g, '').replace(',', '.').replace(/%$/, ''));
+  if (Number.isFinite(percent) && percent > 0) {
+    getViewerRef(getActivePane())?.setZoomPercent?.(percent);
+  }
+  closeZoomDialog();
+}
+
 const viewActions: Partial<Record<ShortcutActionId, () => void>> = {
   'view.previous': () => clickPrev(getActivePane()),
   'view.next': () => clickNext(getActivePane()),
@@ -1254,6 +1302,7 @@ const viewActions: Partial<Record<ShortcutActionId, () => void>> = {
   'view.zoomInDirectional': () => clickZoomIn(getActivePane()),
   'view.zoomOutDirectional': () => clickZoomOut(getActivePane()),
   'view.zoomFit': () => toggleZoomFit(getActivePane()),
+  'view.zoomSet': () => openZoomDialog(),
   'view.zoomFitWidth': () => getViewerRef(getActivePane())?.zoomFitWidth?.(),
   'view.zoomFitScreen': () => getViewerRef(getActivePane())?.zoomFitScreen?.(),
   'view.zoomActual': () => getViewerRef(getActivePane())?.zoomActualSize?.(),
@@ -1291,6 +1340,7 @@ const viewActionOrder: ShortcutActionId[] = [
   'view.zoomInDirectional',
   'view.zoomOutDirectional',
   'view.zoomFit',
+  'view.zoomSet',
   'view.zoomFitWidth',
   'view.zoomFitScreen',
   'view.zoomActual',

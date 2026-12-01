@@ -1352,6 +1352,8 @@ const clearSavedViewport = () => mediaRef.value?.clearSavedViewport?.();
 const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
 const toggleViewportLock = () => mediaRef.value?.toggleViewportLock?.();
 const typeZoomDigit = (digit: string) => mediaRef.value?.typeZoomDigit?.(digit);
+const getZoomPercent = () => mediaRef.value?.getZoomPercent?.() ?? 0;
+const setZoomPercent = (percent: number) => mediaRef.value?.setZoomPercent?.(percent) ?? false;
 const toggleZoomLock = () => mediaRef.value?.toggleZoomLock?.();
 const getCurrentImageSrc = () => mediaRef.value?.getCurrentImageSrc?.() || '';
 const clearPreloadCache = (filePath?: string) => mediaRef.value?.clearPreloadCache?.(filePath);
@@ -1496,6 +1498,8 @@ defineExpose({
   toggleSavedViewport,
   toggleViewportLock,
   typeZoomDigit,
+  getZoomPercent,
+  setZoomPercent,
   toggleZoomLock,
   navigateImage: (point: { normX: number; normY: number }) => mediaRef.value?.navigateImage?.(point),
   zoomNavigator: (factor: number) => mediaRef.value?.zoomNavigator?.(factor),

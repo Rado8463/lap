@@ -255,7 +255,7 @@ import { zoomLocked } from '@/common/zoomLock';
 import { standaloneViewer, standaloneMark } from '@/common/standalone';
 import { normalizePanMode, PAN_FREE, PAN_VERTICAL } from '@/common/panBeyondEdges';
 import { followViewport } from '@/common/viewportFollow';
-import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
+import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, formatZoomPercent, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
 import { SIDEBAR, GESTURE_LOCK_THRESHOLD, HORIZONTAL_NAV_THRESHOLD, MOUSE_DRAG_NAV_THRESHOLD } from '@/common/constants';
 import {
   getAssetSrc,
@@ -1632,7 +1632,7 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         break;
       }
       case 'zoom':
-        if (scale.value[index] > 0) segments.push(`${Math.round(scale.value[index] * (window.devicePixelRatio || 1) * 100)}%`);
+        if (scale.value[index] > 0) segments.push(`${formatZoomPercent(scale.value[index] * (window.devicePixelRatio || 1) * 100)}%`);
         break;
       case 'flags':
         // Hybrid mode: the screen-sized preview is shown (full resolution not swapped in yet).
@@ -3052,8 +3052,13 @@ function setZoomPercent(percent: number): boolean {
   const dpr = window.devicePixelRatio || 1;
   const target = Math.min(Math.max(percent / 100 / dpr, minScale.value), maxScale.value);
   zoomImage(container.width / 2, container.height / 2, target);
-  toast.info(t('image_viewer.zoom_set', { zoom: Math.round(target * dpr * 100) }));
+  toast.info(t('image_viewer.zoom_set', { zoom: formatZoomPercent(target * dpr * 100) }));
   return true;
+}
+
+// Current zoom in percent of the real pixels (not rounded).
+function getZoomPercent(): number {
+  return (scale.value[activeImage.value] || 0) * (window.devicePixelRatio || 1) * 100;
 }
 
 function commitZoomDigits() {
@@ -4048,6 +4053,7 @@ defineExpose({
   toggleViewportLock,
   isViewportLocked: () => viewportLocked.value,
   setZoomPercent,
+  getZoomPercent,
   typeZoomDigit,
   toggleZoomLock,
   zoomNavigator,
