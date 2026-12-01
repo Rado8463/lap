@@ -96,6 +96,15 @@ try {
 // so the models are never loaded and no embeddings are built.
 config.settings.aiSearchEnabled = false
 config.settings.face.enabled = false
+// Standalone viewer look, set before the first render: the window is shown full screen and must never flash the
+// default (dark blue) page or theme while the viewer is starting. (ImageViewer sets the same values again.)
+if (standaloneViewer.value) {
+  document.documentElement.style.backgroundColor = '#000000'
+  config.setAppearance(1)
+  config.setDarkTheme(8)
+  config.setViewBackground(1)
+  config.settings.accentColor = '#af854b'
+}
 // Standalone viewer: it starts from a throw-away config on every launch, so its preferred defaults are set here
 // (changes made in its Settings last only until it is closed): click to zoom on with a 30 ms double-click wait,
 // moving a zoomed photo past the screen edges in free mode.
