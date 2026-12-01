@@ -1540,10 +1540,98 @@ fn is_large_bmp(file_path: &str) -> bool {
     true
 }
 
+/// Uncompressed 24-bit BMP decoded on all cores: every worker thread reads its own band of rows
+/// from the file and turns BGR into RGB. None (-> the general decoder runs) for anything else.
+fn bmp_parallel_rgb(file_path: &str) -> Option<RgbImage> {
+    use std::io::{Read, Seek, SeekFrom};
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut file = File::open(file_path).ok()?;
+        let file_len = file.metadata().ok()?.len();
+        let mut head = [0u8; 54];
+        file.read_exact(&mut head).ok()?;
+        if &head[0..2] != b"BM" {
+            return None;
+        }
+        let u32_at = |o: usize| u32::from_le_bytes([head[o], head[o + 1], head[o + 2], head[o + 3]]);
+        let data_offset = u32_at(10) as u64;
+        let header_size = u32_at(14);
+        let raw_w = u32_at(18) as i32;
+        let raw_h = u32_at(22) as i32;
+        let planes = u16::from_le_bytes([head[26], head[27]]);
+        let bpp = u16::from_le_bytes([head[28], head[29]]);
+        let compression = u32_at(30);
+        if header_size < 40 || planes != 1 || bpp != 24 || compression != 0 || raw_w <= 0 || raw_h == 0 {
+            return None;
+        }
+        let bottom_up = raw_h > 0;
+        let w = raw_w as u64;
+        let h = (raw_h as i64).unsigned_abs();
+        let stride = (w * 3).div_ceil(4) * 4;
+        if h > u32::MAX as u64 || w > u32::MAX as u64 || data_offset + stride * h > file_len {
+            return None;
+        }
+        let row_bytes = (w * 3) as usize;
+        let total = row_bytes.checked_mul(h as usize)?;
+        let mut out = vec![0u8; total];
+        let rows_per = rows_per_thread(h as u32);
+        let failed = std::sync::atomic::AtomicBool::new(false);
+        let stride_us = stride as usize;
+        std::thread::scope(|scope| {
+            for (band, chunk) in out.chunks_mut(rows_per * row_bytes).enumerate() {
+                let failed = &failed;
+                scope.spawn(move || {
+                    yield_to_startup();
+                    let y0 = band * rows_per; // first output row (top-down) of this band
+                    let rows = chunk.len() / row_bytes;
+                    // Rows of the file that hold these output rows (a bottom-up file stores the last row first).
+                    let first_src = if bottom_up { h as usize - y0 - rows } else { y0 };
+                    let ok = (|| -> Option<()> {
+                        let mut f = File::open(file_path).ok()?;
+                        f.seek(SeekFrom::Start(data_offset + first_src as u64 * stride)).ok()?;
+                        let mut src = vec![0u8; rows * stride_us];
+                        f.read_exact(&mut src).ok()?;
+                        for r in 0..rows {
+                            let src_row = if bottom_up { rows - 1 - r } else { r };
+                            let line = &src[src_row * stride_us..src_row * stride_us + row_bytes];
+                            let dst = &mut chunk[r * row_bytes..(r + 1) * row_bytes];
+                            for (d, s) in dst.chunks_exact_mut(3).zip(line.chunks_exact(3)) {
+                                d[0] = s[2];
+                                d[1] = s[1];
+                                d[2] = s[0];
+                            }
+                        }
+                        Some(())
+                    })();
+                    if ok.is_none() {
+                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        if failed.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        crate::t_standalone::mark("rust: preview: BMP decoded in parallel");
+        RgbImage::from_raw(w as u32, h as u32, out)
+    }))
+    .ok()
+    .flatten()
+}
+
 /// PNG / BMP decoded to RGB (transparency flattened), shared between the fit and full previews.
 fn png_decode_shared(file_path: &str) -> Result<std::sync::Arc<RgbImage>, String> {
     let tag = format!("png-{}", PNG_ALPHA_BG.load(std::sync::atomic::Ordering::Relaxed));
     shared_rgb(file_path, &tag, || {
+        let is_bmp = Path::new(file_path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("bmp"));
+        if is_bmp {
+            if let Some(rgb) = bmp_parallel_rgb(file_path) {
+                crate::t_standalone::mark("rust: preview: flattened to RGB");
+                return Ok(rgb);
+            }
+        }
         let mut reader = ImageReader::open(file_path)
             .map_err(|e| format!("Failed to open image: {}", e))?
             .with_guessed_format()
