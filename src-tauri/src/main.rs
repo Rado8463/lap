@@ -84,6 +84,13 @@ async fn main() {
     // a generic icon in the classic Alt+Tab switcher, which reads the icon of the window itself.
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    // The standalone viewer is always full screen: create its window that way, so it never shows up
+    // small first and only then grows (the frontend used to switch to full screen after showing it).
+    if t_standalone::is_active() {
+        for window in context.config_mut().app.windows.iter_mut() {
+            window.fullscreen = true;
+        }
+    }
     #[cfg(not(target_os = "macos"))]
     if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/window-icon.png")) {
         context.set_default_window_icon(Some(icon));
