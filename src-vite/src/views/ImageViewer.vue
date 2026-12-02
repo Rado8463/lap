@@ -247,11 +247,15 @@
 
     <!-- standalone viewer: thumbnails of the folder (loaded only when asked for, the viewer stays mounted underneath) -->
     <StandaloneGrid
-      v-if="standaloneGridOpen"
+      v-if="standaloneGridMounted"
+      v-show="standaloneGridOpen"
+      :key="standaloneGridKey"
+      :active="standaloneGridOpen"
       :files="standaloneGridFiles"
       :current-index="fileIndex"
       @select="onStandaloneGridSelect"
       @close="closeStandaloneGrid"
+      @exit="closeWindow"
     />
 
   </div>
@@ -395,6 +399,7 @@ const collectionFileIds = ref<number[]>([]);
 let unlistenImg: () => void;
 let unlistenGridView: () => void;
 let unlistenStandalone: (() => void) | null = null;
+let unlistenCloseToGrid: (() => void) | null = null;
 let unlistenAlbumAccessChanged: (() => void) | null = null;
 let unlistenFilesDeleted: (() => void) | null = null;
 
@@ -446,13 +451,30 @@ const standaloneInfo = new Map<number, any>();     // index -> file info (for pr
 let standaloneRequest = 0;
 
 // Thumbnails of the opened folder (Enter / T): an overlay, loaded on first use.
+// Once loaded the grid stays in memory (hidden) so that coming back to it is instant; it is loaded again
+// only when the list of files has changed (a photo was deleted).
 const standaloneGridOpen = ref(false);
+const standaloneGridMounted = ref(false);
+const standaloneGridVisited = ref(false);
+const standaloneGridKey = ref(0);
 const standaloneGridFiles = ref<string[]>([]);
 function openStandaloneGrid() {
   if (!standaloneViewer.value || standaloneGridOpen.value || standaloneFiles.length === 0) return;
-  standaloneGridFiles.value = [...standaloneFiles];
+  const same = standaloneGridFiles.value.length === standaloneFiles.length
+    && standaloneGridFiles.value.every((path, i) => path === standaloneFiles[i]);
+  if (!same) {
+    standaloneGridFiles.value = [...standaloneFiles];
+    standaloneGridKey.value++;
+  }
+  standaloneGridMounted.value = true;
+  standaloneGridVisited.value = true;
   standaloneGridOpen.value = true;
 }
+// After the thumbnails were visited, closing the window from a photo (Esc, the close gesture, Alt+F4 ...) goes back to
+// them instead; closing from the thumbnails quits. The backend decides on the close request, so it is told here.
+watch(() => standaloneViewer.value && standaloneGridVisited.value && !standaloneGridOpen.value, (enabled) => {
+  void invoke('standalone_set_close_to_grid', { enabled }).catch(() => {});
+});
 // The grid stays over the viewer until the chosen photo is on screen (otherwise the previous photo
 // would flash for a moment); a timeout covers photos that fail to load and videos.
 let standaloneGridTarget = '';
@@ -609,6 +631,8 @@ async function initStandalone() {
       void standaloneShow(Number(event.payload.index));
     }
   });
+  // The backend turned a close request into "show the thumbnails" (see standalone_set_close_to_grid).
+  unlistenCloseToGrid = await listen('standalone-close-to-grid', () => openStandaloneGrid());
   // The opened photo is shown first, as the only file; the folder listing (read + natural sort of
   // the whole folder, slow for big folders) follows in the background.
   const listing = invoke('standalone_list');   // runs next to the registration of the opened photo
@@ -918,6 +942,7 @@ onUnmounted(() => {
   unlistenImg();
   unlistenGridView();
   unlistenStandalone?.();
+  unlistenCloseToGrid?.();
   if (unlistenFilesDeleted) unlistenFilesDeleted();
   unlistenAlbumAccessChanged?.();
 });
@@ -1001,6 +1026,7 @@ async function standaloneDeleteFile(target: { id: number; name: string }, perman
     standaloneInfo.clear(); info.forEach((v, k) => standaloneInfo.set(k, v));
     toast.success(t(permanently ? 'msgbox.permanent_delete.file_success' : 'msgbox.move_to_trash.file_success', { file: target.name }));
     if (standaloneFiles.length === 0) {
+      await invoke('standalone_set_close_to_grid', { enabled: false }).catch(() => {});
       await appWindow.close();
       return;
     }

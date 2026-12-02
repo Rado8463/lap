@@ -10,6 +10,7 @@ use crate::t_utils;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -139,6 +140,25 @@ pub fn standalone_mark(stage: String) {
 
 pub fn is_active() -> bool {
     LAUNCH.get().is_some()
+}
+
+/// While true, closing the viewer window does not quit: the frontend is told (event `standalone-close-to-grid`)
+/// and shows the thumbnails instead. The frontend sets it when a photo is shown after the thumbnails were visited.
+static CLOSE_TO_GRID: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn standalone_set_close_to_grid(enabled: bool) {
+    CLOSE_TO_GRID.store(enabled, Ordering::SeqCst);
+}
+
+/// Called when the main window is asked to close: true when the close was turned into "show the thumbnails".
+pub fn intercept_close<R: tauri::Runtime>(window: &tauri::Window<R>) -> bool {
+    if !CLOSE_TO_GRID.load(Ordering::SeqCst) {
+        return false;
+    }
+    use tauri::Emitter;
+    let _ = window.emit("standalone-close-to-grid", ());
+    true
 }
 
 /// Remove the throw-away folder on exit (best effort).

@@ -1,5 +1,5 @@
 <template>
-  <!-- Thumbnails of the folder of the opened photo (standalone viewer): Enter / T opens it, Esc / T goes back. -->
+  <!-- Thumbnails of the folder of the opened photo (standalone viewer): Enter / T opens it, T goes back to the photo, Esc quits. -->
   <div
     class="fixed inset-0 z-[200] flex flex-col select-none text-base-content/70"
     style="background-color: #000000;"
@@ -54,10 +54,13 @@ import { useUIStore } from '@/stores/uiStore';
 const props = defineProps<{
   files: string[];
   currentIndex: number;
+  /** The grid stays loaded when hidden (v-show); only the visible one reacts to keys. */
+  active: boolean;
 }>();
 const emit = defineEmits<{
   (e: 'select', index: number): void;
   (e: 'close'): void;
+  (e: 'exit'): void;
 }>();
 
 const uiStore = useUIStore();
@@ -239,6 +242,7 @@ function onContextMenu(event: MouseEvent) {
 }
 
 function handleKeyDown(event: KeyboardEvent) {
+  if (!props.active) return;
   // A dialog (status bar fields) is open over the grid: it handles the keys itself.
   if (uiStore.inputStack.length > 0) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -260,7 +264,7 @@ function handleKeyDown(event: KeyboardEvent) {
     case 'Home': move(0); break;
     case 'End': move(fileList.value.length - 1); break;
     case 'Enter': if (!event.repeat) onOpen(selectedIndex.value); break;
-    case 'Escape': if (!event.repeat) emit('close'); break;
+    case 'Escape': if (!event.repeat) emit('exit'); break;   // Esc in the thumbnails quits the viewer (T goes back to the photo)
     case 't': case 'T': if (!event.repeat) emit('close'); break;
     default: handled = false;
   }
@@ -268,6 +272,20 @@ function handleKeyDown(event: KeyboardEvent) {
   // Every plain key stays here: the viewer underneath (hidden) must not act on it (Delete, zoom keys ...).
   event.stopImmediatePropagation();
 }
+
+// Shown again after a photo: the cursor goes to the photo that is open now and the loading ahead resumes.
+watch(() => props.active, async (active) => {
+  if (!active || !ready.value) return;
+  const position = fileList.value.findIndex(item => item.viewerIndex === props.currentIndex);
+  if (position >= 0) { selectedIndex.value = position; infoIndex.value = position; }
+  prefetchStopped = false;
+  await nextTick();
+  await nextTick();
+  gridRef.value?.refreshLayout?.();
+  await nextTick();
+  gridRef.value?.scrollToItem?.(selectedIndex.value, true);
+  setPrefetchCenter(selectedIndex.value);
+});
 
 onMounted(async () => {
   // Capture phase: the viewer underneath must not see these keys (Esc would close the whole viewer).

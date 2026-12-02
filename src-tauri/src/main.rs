@@ -217,6 +217,11 @@ async fn main() {
                 // Prevent the default close so we can decide what to do per platform.
                 api.prevent_close();
 
+                // Standalone viewer: from a photo opened out of the thumbnails, closing goes back to them.
+                if t_standalone::intercept_close(window) {
+                    return;
+                }
+
                 // macOS convention: closing the window hides it; the app stays
                 // alive and can be reopened via the Dock icon (handled by
                 // RunEvent::Reopen). Real quit keeps using the native Quit menu.
@@ -251,6 +256,7 @@ async fn main() {
             t_startup::record_startup_stage,
             t_standalone::get_standalone_launch,
             t_standalone::standalone_boot,
+            t_standalone::standalone_set_close_to_grid,
             t_standalone::standalone_save_settings,
             t_standalone::standalone_mark,
             t_standalone::standalone_complete,
