@@ -24,6 +24,7 @@
         @item-clicked="onClicked"
         @item-dblclicked="onOpen"
         @grid-size-change="onGridSize"
+        @scroll="onGridScroll"
       />
     </div>
     <!-- Info of the thumbnail under the keyboard cursor / the mouse (the same status bar as in the viewer). -->
@@ -106,6 +107,63 @@ watch(infoIndex, () => {
   }, 150);
 });
 
+// Thumbnails near the visible ones are made ahead (like the main grid of Lap, which keeps a buffer of a few
+// screens loaded): a few requests at a time, the nearest to the visible area first, so scrolling and moving the
+// cursor meet thumbnails that are already cached. It stops as soon as a photo is chosen, so it never competes
+// with the decoding of that photo. The responses are cacheable, so the tiles take them from the browser cache.
+const PREFETCH_CONCURRENCY = 3;
+const PREFETCH_LIMIT = 600;
+const prefetched = new Set<number>();
+let prefetchActive = 0;
+let prefetchStopped = false;
+let prefetchCenter = 0;
+let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+
+function nextPrefetchIndex(): number {
+  const count = fileList.value.length;
+  for (let distance = 0; distance <= PREFETCH_LIMIT; distance++) {
+    for (const index of distance === 0 ? [prefetchCenter] : [prefetchCenter + distance, prefetchCenter - distance]) {
+      if (index >= 0 && index < count && !prefetched.has(index)) return index;
+    }
+  }
+  return -1;
+}
+
+function pumpPrefetch() {
+  while (!prefetchStopped && prefetchActive < PREFETCH_CONCURRENCY) {
+    const index = nextPrefetchIndex();
+    if (index < 0) return;
+    prefetched.add(index);
+    const url = String(fileList.value[index]?.thumbnail || '');
+    if (!url || url.startsWith('data:')) continue;
+    prefetchActive++;
+    fetch(url).then(response => response.arrayBuffer()).catch(() => {}).finally(() => {
+      prefetchActive--;
+      pumpPrefetch();
+    });
+  }
+}
+
+function setPrefetchCenter(index: number) {
+  prefetchCenter = Math.max(0, index);
+  pumpPrefetch();
+}
+
+// After scrolling: the middle of the tiles that are on screen (the grid renders only those and a small margin).
+function onGridScroll() {
+  if (scrollTimer) clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => {
+    const tiles = document.querySelectorAll('[id^="item-"]');
+    let low = Infinity;
+    let high = -1;
+    tiles.forEach((tile) => {
+      const index = Number(tile.id.slice(5));
+      if (Number.isInteger(index)) { low = Math.min(low, index); high = Math.max(high, index); }
+    });
+    if (high >= 0) setPrefetchCenter(Math.round((low + high) / 2));
+  }, 120);
+}
+
 // Real mouse movement only: tiles sliding under a resting mouse (keyboard scrolling) must not take over.
 function onPointerMove(event: PointerEvent) {
   if (!event.movementX && !event.movementY) return;
@@ -147,7 +205,9 @@ function onClicked(index: number) {
 // Opens the photo in the viewer: `select` carries the index of the file in the viewer's list.
 function onOpen(index: number) {
   const item = fileList.value[index];
-  if (item) emit('select', Number(item.viewerIndex));
+  if (!item) return;
+  prefetchStopped = true;
+  emit('select', Number(item.viewerIndex));
 }
 
 function move(next: number) {
@@ -155,6 +215,7 @@ function move(next: number) {
   if (count === 0) return;
   selectedIndex.value = Math.min(count - 1, Math.max(0, next));
   infoIndex.value = selectedIndex.value;
+  setPrefetchCenter(selectedIndex.value);
   void nextTick(() => gridRef.value?.scrollToItem?.(selectedIndex.value, false));
 }
 
@@ -220,6 +281,7 @@ onMounted(async () => {
     if (currentPosition >= 0) selectedIndex.value = currentPosition;
     infoIndex.value = selectedIndex.value;
     ready.value = true;
+    setPrefetchCenter(selectedIndex.value);
     await nextTick();
     gridRef.value?.refreshLayout?.();
     await nextTick();
@@ -232,6 +294,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  prefetchStopped = true;
+  if (scrollTimer) clearTimeout(scrollTimer);
   window.removeEventListener('keydown', handleKeyDown, true);
 });
 </script>
