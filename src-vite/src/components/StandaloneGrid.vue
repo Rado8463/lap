@@ -219,6 +219,18 @@ function move(next: number) {
   void nextTick(() => gridRef.value?.scrollToItem?.(selectedIndex.value, false));
 }
 
+// Up / down (and page up / down): the grid knows where the thumbnails are, so in the Justified view (rows of
+// different lengths) the cursor goes to the thumbnail right above / below, not a fixed number of places away.
+function moveVertical(direction: 'up' | 'down', page: boolean, columns: number) {
+  const target = Number(gridRef.value?.getNextItemIndex?.(selectedIndex.value, direction, page));
+  if (Number.isInteger(target) && target >= 0) {
+    move(target);
+    return;
+  }
+  const step = columns * (page ? 4 : 1);
+  move(selectedIndex.value + (direction === 'down' ? step : -step));
+}
+
 // No context menu in the grid, except on the status bar (Customize Status Bar...).
 function onContextMenu(event: MouseEvent) {
   if ((event.target as HTMLElement | null)?.closest?.('[data-grid-statusbar]')) return;
@@ -241,10 +253,10 @@ function handleKeyDown(event: KeyboardEvent) {
   switch (event.key) {
     case 'ArrowLeft': move(selectedIndex.value - 1); break;
     case 'ArrowRight': move(selectedIndex.value + 1); break;
-    case 'ArrowUp': move(selectedIndex.value - columns); break;
-    case 'ArrowDown': move(selectedIndex.value + columns); break;
-    case 'PageUp': move(selectedIndex.value - columns * 4); break;
-    case 'PageDown': move(selectedIndex.value + columns * 4); break;
+    case 'ArrowUp': moveVertical('up', false, columns); break;
+    case 'ArrowDown': moveVertical('down', false, columns); break;
+    case 'PageUp': moveVertical('up', true, columns); break;
+    case 'PageDown': moveVertical('down', true, columns); break;
     case 'Home': move(0); break;
     case 'End': move(fileList.value.length - 1); break;
     case 'Enter': if (!event.repeat) onOpen(selectedIndex.value); break;
