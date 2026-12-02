@@ -215,6 +215,12 @@ export const useConfigStore = defineStore('configStore', {
       // image view settings
       flickPan: true,            // Image Viewer: releasing a quick swipe lets the dragged photo coast on
       flickStrengthPct: 100,     // ... how far it coasts (100 = default)
+      flickSpeedPct: 100,        // ... how fast it starts (100 = pen speed; higher = faster start, slows down sooner)
+      flickPower: 1.5,           // ... 1 = distance proportional to pen speed, larger = fast flicks go disproportionately far
+      flickWindowMs: 150,        // ... the pen speed is measured over the last this many ms of the drag
+      flickHalfLifeMs: 40,       // ... older parts of that window count half after this many ms
+      flickStaleMs: 100,         // ... pen paused this long before release = no flick
+      flickMinSpeed: 0.1,        // ... slowest pen speed (px/ms) that still flicks
       fitDragLoupe: true,        // dragging on a fit-to-window image zooms to 100% under the cursor (release to go back)
       clickToZoom: false,        // a click on the photo zooms one step in around the click point (Ctrl+click: out)
       viewportLockMode: 0,       // viewport lock: 0 = block zoom / pan input, 1 = input stays free but the locked viewport is not changed (changes are dropped when the photo changes)

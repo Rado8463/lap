@@ -3363,21 +3363,24 @@ const handleImageMouseUp = (event?: MouseEvent) => {
 };
 
 // ---- Flick: releasing the pen/mouse during a quick swipe lets the photo coast on (like LR3's FlickDrag).
-// The speed comes from the last FLICK_WINDOW ms of the drag (newer segments weigh more, half-life
-// FLICK_HALF_LIFE). The slide-out distance grows faster than linearly with speed (FLICK_POWER); the
+// The speed comes from the last flickWindowMs of the drag (newer segments weigh more, half-life
+// flickHalfLifeMs). The slide-out distance grows faster than linearly with speed (flickPower); the
 // coasting decays exponentially and stops at the photo's edges.
-const FLICK_WINDOW = 150;       // ms of the drag the speed is taken from
-const FLICK_HALF_LIFE = 40;     // ms after which an older segment counts half
-const FLICK_STALE = 100;        // ms: pointer stopped this long before release -> no flick
-const FLICK_MIN_SPEED = 0.1;    // px/ms
+// All tunables are in Settings (flickWindowMs, flickHalfLifeMs, flickStaleMs, flickMinSpeed, flickPower,
+// flickSpeedPct, flickStrengthPct); these are the fixed ones.
 const FLICK_TIME = 400;         // ms: slide-out distance = speed x this, at the reference speed
-const FLICK_POWER = 1.5;        // 1 = distance proportional to speed; larger = fast flicks go disproportionately far
 const FLICK_REF_SPEED = 1.5;    // px/ms
+const FLICK_MIN_SPEED = 0.1;    // px/ms: slowest coasting that still starts
 const FLICK_MIN_TRAVEL = 8;     // px moved within the window, otherwise it is a click / jitter
 const FLICK_STOP_SPEED = 0.02;  // px/ms
 const flickSamples: { x: number; y: number; t: number }[] = [];
 let flickFrame: number | null = null;
 let flickVx = 0, flickVy = 0, flickTau = 400, flickLast = 0;
+
+function flickSetting(key: string, fallback: number, min: number, max: number): number {
+  const value = Number((config.settings as any)[key]);
+  return Number.isFinite(value) && (config.settings as any)[key] !== '' ? Math.min(Math.max(value, min), max) : fallback;
+}
 
 function recordFlickSample(event: MouseEvent) {
   if (config.settings.flickPan === false) return;
@@ -3390,12 +3393,15 @@ function computeFlick(releaseT: number): { vx: number; vy: number; tau: number }
   const n = flickSamples.length;
   if (n < 2) return null;
   const last = flickSamples[n - 1];
-  if (releaseT - last.t > FLICK_STALE) return null;
+  const windowMs = flickSetting('flickWindowMs', 150, 30, 500);
+  const halfLife = flickSetting('flickHalfLifeMs', 40, 5, 500);
+  const minSpeed = flickSetting('flickMinSpeed', 0.1, 0.01, 5);
+  if (releaseT - last.t > flickSetting('flickStaleMs', 100, 10, 1000)) return null;
   let sumX = 0, sumY = 0, sumT = 0, k = n - 1;
-  while (k > 0 && last.t - flickSamples[k - 1].t <= FLICK_WINDOW) {
+  while (k > 0 && last.t - flickSamples[k - 1].t <= windowMs) {
     const dt = flickSamples[k].t - flickSamples[k - 1].t;
     if (dt > 0) {
-      const w = Math.pow(0.5, (last.t - flickSamples[k].t) / FLICK_HALF_LIFE);
+      const w = Math.pow(0.5, (last.t - flickSamples[k].t) / halfLife);
       sumX += w * (flickSamples[k].x - flickSamples[k - 1].x);
       sumY += w * (flickSamples[k].y - flickSamples[k - 1].y);
       sumT += w * dt;
@@ -3407,15 +3413,17 @@ function computeFlick(releaseT: number): { vx: number; vy: number; tau: number }
   if (Math.hypot(last.x - first.x, last.y - first.y) < FLICK_MIN_TRAVEL) return null;
   const vx = sumX / sumT, vy = sumY / sumT;
   const speed = Math.hypot(vx, vy);
-  if (speed < FLICK_MIN_SPEED) return null;
+  if (speed < minSpeed) return null;
   // the pointer turned back at the very end: no flick
   const prev = flickSamples[n - 2];
   if ((last.x - prev.x) * vx + (last.y - prev.y) * vy < 0) return null;
-  const strength = (Number(config.settings.flickStrengthPct) || 100) / 100;
-  const gain = Math.pow(speed / FLICK_REF_SPEED, FLICK_POWER - 1);
-  // exponential coasting: distance = v0 * tau, so tau = FLICK_TIME * gain * strength
-  const tau = Math.max(60, FLICK_TIME * gain * strength);
-  return { vx, vy, tau };
+  const strength = flickSetting('flickStrengthPct', 100, 5, 500) / 100;   // how far it coasts
+  const speedFactor = flickSetting('flickSpeedPct', 100, 25, 400) / 100;  // how fast it starts
+  const gain = Math.pow(speed / FLICK_REF_SPEED, flickSetting('flickPower', 1.5, 1, 3) - 1);
+  // Exponential coasting: distance = v0 * tau. The distance depends on the pen speed and `strength` only, the
+  // start speed v0 = pen speed x speedFactor, so a higher start speed makes the photo slow down sooner.
+  const tau = Math.max(30, FLICK_TIME * gain * strength / speedFactor);
+  return { vx: vx * speedFactor, vy: vy * speedFactor, tau };
 }
 
 function startFlick(vx: number, vy: number, tau: number) {

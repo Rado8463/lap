@@ -448,8 +448,17 @@
                 <div>{{ $t('settings.image_view.flick_strength') }}</div>
               </div>
               <select class="select select-bordered select-sm min-w-32" v-model.number="config.settings.flickStrengthPct">
-                <option v-for="pct in [25, 50, 75, 100, 150, 200, 300]" :key="pct" :value="pct">{{ pct }} %</option>
+                <option v-for="pct in [25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 100]" :key="pct" :value="pct">{{ pct }} %</option>
               </select>
+            </div>
+            <div v-if="config.settings.flickPan !== false" class="flex flex-col gap-1 px-1">
+              <div v-for="row in flickParamRows" :key="row.key" class="flex items-center justify-between rounded-box hover:bg-base-100/10 transition-colors duration-200">
+                <div class="flex flex-col gap-0.5 text-sm leading-5">
+                  <div>{{ $t(`settings.image_view.flick_${row.label}`) }}</div>
+                  <div class="text-xs text-base-content/30">{{ $t(`settings.image_view.flick_${row.label}_hint`) }}</div>
+                </div>
+                <input type="number" class="input input-bordered input-sm w-24" :min="row.min" :max="row.max" :step="row.step" v-model.number="config.settings[row.key]" />
+              </div>
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
@@ -2601,6 +2610,19 @@ watch(() => config.settings.grid.style, (newValue) => {
 watch(() => config.settings.grid.scaling, (newValue) => {
   emit('settings-gridScaling-changed', newValue);
 });
+const flickParamRows = [
+  { key: 'flickSpeedPct', label: 'speed', min: 25, max: 400, step: 5 },
+  { key: 'flickPower', label: 'power', min: 1, max: 3, step: 0.1 },
+  { key: 'flickWindowMs', label: 'window', min: 30, max: 500, step: 10 },
+  { key: 'flickHalfLifeMs', label: 'half_life', min: 5, max: 500, step: 5 },
+  { key: 'flickStaleMs', label: 'stale', min: 10, max: 1000, step: 10 },
+  { key: 'flickMinSpeed', label: 'min_speed', min: 0.01, max: 5, step: 0.05 },
+] as const;
+for (const row of flickParamRows) {
+  watch(() => config.settings[row.key], (newValue) => {
+    emit(`settings-${row.key}-changed`, Number(newValue));
+  });
+}
 watch(() => config.settings.flickPan, (newValue) => {
   emit('settings-flickPan-changed', newValue !== false);
 });

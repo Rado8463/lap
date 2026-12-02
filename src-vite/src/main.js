@@ -112,6 +112,8 @@ if (standaloneViewer.value && config.settings.clickToZoomStandaloneInit !== true
   config.settings.clickToZoom = true
   config.settings.clickToZoomDelayMs = 30
   config.settings.panBeyondEdges = 2
+  config.settings.flickStrengthPct = 40   // flick: starts fast (like 75 %) but coasts a short way (like 40 %)
+  config.settings.flickSpeedPct = 125
   config.settings.clickToZoomStandaloneInit = true
 }
 // Standalone info tooltip: every line in its own box, the TILES/PREVIEW/VIEWPORT/LOCK flags on the third line.
@@ -379,7 +381,7 @@ if (isMainWindow) {
   listen('settings-autoRescanOnOpen-changed', (event) => {
     config.settings.autoRescanOnOpen = event.payload
   })
-  for (const key of ['accentColor', 'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'viewportLockCarry', 'viewportLockMode', 'infoTipSeparateBoxes', 'infoTipZoomDecimal', 'flickPan', 'flickStrengthPct', 'thumbInnerZoom', 'thumbEnlargePct', 'thumbHoverEnlargePct', 'aiSearchEnabled', 'detectMotionPhotos', 'focusGridAfterAlbumClick', 'showLibrarySidebar', 'showSmartAlbumSidebar', 'showLocationSidebar', 'showCameraSidebar']) {
+  for (const key of ['accentColor', 'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'viewportLockCarry', 'viewportLockMode', 'infoTipSeparateBoxes', 'infoTipZoomDecimal', 'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed', 'thumbInnerZoom', 'thumbEnlargePct', 'thumbHoverEnlargePct', 'aiSearchEnabled', 'detectMotionPhotos', 'focusGridAfterAlbumClick', 'showLibrarySidebar', 'showSmartAlbumSidebar', 'showLocationSidebar', 'showCameraSidebar']) {
     listen(`settings-${key}-changed`, (event) => {
       config.settings[key] = event.payload
     })
