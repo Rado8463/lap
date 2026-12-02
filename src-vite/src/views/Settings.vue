@@ -2114,6 +2114,7 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'view.cycleRawPreview', labelKey: 'cycle_raw_preview' },
       { actionId: 'view.toggleFullscreen', labelKey: 'fullscreen' },
       { actionId: 'view.openSettings', labelKey: 'open_settings' },
+      { actionId: 'view.openGrid', labelKey: 'open_grid' },
     ],
   },
   {

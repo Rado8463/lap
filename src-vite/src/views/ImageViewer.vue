@@ -245,6 +245,15 @@
     <EditMetadataDialog v-if="showCommentMsgbox && metadataFiles.length" :files="metadataFiles" :focus-field="metadataFocus"
     @saved="onMetadataSaved" @cancel="showCommentMsgbox = false" />
 
+    <!-- standalone viewer: thumbnails of the folder (loaded only when asked for, the viewer stays mounted underneath) -->
+    <StandaloneGrid
+      v-if="standaloneGridOpen"
+      :files="standaloneGridFiles"
+      :current-index="fileIndex"
+      @select="onStandaloneGridSelect"
+      @close="standaloneGridOpen = false"
+    />
+
   </div>
 
 </template>
@@ -254,12 +263,13 @@
 import { getVisibleEditableMetadataFields } from '@/common/fileInfoFields';
 import EditMetadataDialog from "@/components/EditMetadataDialog.vue";
 import { isOriginalStorageUnavailable, isOriginalUnavailable, setAlbumAccessibility, resetFileAccessibility } from '@/common/availability';
-import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick } from 'vue';
+import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick, defineAsyncComponent } from 'vue';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { standaloneViewer, standaloneLaunchFile, standaloneMark } from '@/common/standalone';
 import { openSettingsWindow } from '@/common/openSettings';
+const StandaloneGrid = defineAsyncComponent(() => import('@/components/StandaloneGrid.vue'));
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
 import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
 import { useI18n } from 'vue-i18n';
@@ -434,6 +444,19 @@ let standaloneFiles: string[] = [];
 const standaloneIds = new Map<number, number>();   // index -> file id
 const standaloneInfo = new Map<number, any>();     // index -> file info (for preloading)
 let standaloneRequest = 0;
+
+// Thumbnails of the opened folder (Enter / T): an overlay, loaded on first use.
+const standaloneGridOpen = ref(false);
+const standaloneGridFiles = ref<string[]>([]);
+function openStandaloneGrid() {
+  if (!standaloneViewer.value || standaloneGridOpen.value || standaloneFiles.length === 0) return;
+  standaloneGridFiles.value = [...standaloneFiles];
+  standaloneGridOpen.value = true;
+}
+function onStandaloneGridSelect(index: number) {
+  standaloneGridOpen.value = false;
+  if (index >= 0 && index !== fileIndex.value) void standaloneShow(index);
+}
 
 async function standaloneEnsure(index: number): Promise<number> {
   const cached = standaloneIds.get(index);
@@ -1058,6 +1081,7 @@ async function copyActiveFiles(pane = getActiveFilePane()) {
 
 // Handle keyboard shortcuts
 function handleVideoSpaceKeyDown(event: KeyboardEvent) {
+  if (standaloneGridOpen.value) return;
   if (uiStore.inputStack.length > 0 || getFileInfoByPane(getActivePane())?.file_type !== 2) return;
   handleVideoEscapeShortcut(event, shortcutPlatform, () => closeWindow());
   if (event.defaultPrevented) return;
@@ -1071,6 +1095,16 @@ function handleKeyDown(event: KeyboardEvent) {
 
   const isEditingText = event.target instanceof HTMLElement
     && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName));
+  // Standalone viewer: the thumbnails of the folder have their own keys (and Enter never closes this viewer).
+  if (standaloneViewer.value) {
+    if (standaloneGridOpen.value) return;
+    if (!isEditingText && !event.ctrlKey && !event.metaKey && !event.altKey
+      && (event.key === 'Enter' || matchesShortcut('view.openGrid', event, shortcutPlatform))) {
+      event.preventDefault();
+      if (!event.repeat) openStandaloneGrid();
+      return;
+    }
+  }
   if (!isEditingText && matchesShortcut('view.toggleFullscreen', event, shortcutPlatform)) {
     event.preventDefault();
     if (!event.repeat) toggleNativeFullScreen();

@@ -279,6 +279,50 @@ pub fn standalone_list() -> Result<StandaloneFiles, String> {
     Ok(StandaloneFiles { files, index })
 }
 
+/// The throw-away album + folder of the opened file's directory (created once, on first use).
+fn ensure_folder_id(app_handle: &tauri::AppHandle, launch: &Launch) -> Result<i64, String> {
+    let mut guard = FOLDER_ID.lock().map_err(|_| "Standalone lock poisoned".to_string())?;
+    match *guard {
+        Some(id) => Ok(id),
+        None => {
+            // Retried: one failed attempt (e.g. a transient database error) used to leave the
+            // album behind, so every later attempt failed too and the viewer stayed black.
+            let mut last_error = String::new();
+            let mut found = None;
+            for attempt in 0..4 {
+                if attempt > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+                let result = (|| -> Result<i64, String> {
+                    t_utils::authorize_directory_scope(app_handle, &launch.dir)?;
+                    mark("rust: register: folder scope authorized");
+                    let album = match Album::fetch(&launch.dir) {
+                        Ok(Some(existing)) => existing,
+                        _ => Album::add_album_to_db(&launch.dir)?,
+                    };
+                    let album_id = album.id.ok_or("New album has no id")?;
+                    let folder = AFolder::add_to_db(album_id, &launch.dir)?;
+                    folder.id.ok_or_else(|| "New folder has no id".to_string())
+                })();
+                match result {
+                    Ok(id) => {
+                        found = Some(id);
+                        break;
+                    }
+                    Err(e) => {
+                        mark(&format!("rust: register: folder setup failed (attempt {}): {e}", attempt + 1));
+                        last_error = e;
+                    }
+                }
+            }
+            let id = found.ok_or(last_error)?;
+            *guard = Some(id);
+            mark("rust: register: album and folder added");
+            Ok(id)
+        }
+    }
+}
+
 /// Register one file in the throw-away DB (on demand, so a big folder is not indexed at once)
 /// and return its id for the regular viewer commands. The slow deep metadata read (a 40 MB PNG
 /// took ~0.7 s) is left out here: the viewer calls `standalone_complete` for the shown file.
@@ -288,48 +332,7 @@ pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> R
     let file_type = t_utils::get_file_type(&file_path)
         .ok_or_else(|| format!("Unsupported file type: {file_path}"))?;
 
-    let folder_id = {
-        let mut guard = FOLDER_ID.lock().map_err(|_| "Standalone lock poisoned".to_string())?;
-        match *guard {
-            Some(id) => id,
-            None => {
-                // Retried: one failed attempt (e.g. a transient database error) used to leave the
-                // album behind, so every later attempt failed too and the viewer stayed black.
-                let mut last_error = String::new();
-                let mut found = None;
-                for attempt in 0..4 {
-                    if attempt > 0 {
-                        std::thread::sleep(std::time::Duration::from_millis(40));
-                    }
-                    let result = (|| -> Result<i64, String> {
-                        t_utils::authorize_directory_scope(&app_handle, &launch.dir)?;
-                        mark("rust: register: folder scope authorized");
-                        let album = match Album::fetch(&launch.dir) {
-                            Ok(Some(existing)) => existing,
-                            _ => Album::add_album_to_db(&launch.dir)?,
-                        };
-                        let album_id = album.id.ok_or("New album has no id")?;
-                        let folder = AFolder::add_to_db(album_id, &launch.dir)?;
-                        folder.id.ok_or_else(|| "New folder has no id".to_string())
-                    })();
-                    match result {
-                        Ok(id) => {
-                            found = Some(id);
-                            break;
-                        }
-                        Err(e) => {
-                            mark(&format!("rust: register: folder setup failed (attempt {}): {e}", attempt + 1));
-                            last_error = e;
-                        }
-                    }
-                }
-                let id = found.ok_or(last_error)?;
-                *guard = Some(id);
-                mark("rust: register: album and folder added");
-                id
-            }
-        }
-    };
+    let folder_id = ensure_folder_id(&app_handle, launch)?;
 
     let now = chrono::Utc::now().timestamp_millis();
     let (file, _) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &file_path, file_type, now)).map_err(|e| {
@@ -338,6 +341,45 @@ pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> R
     })?;
     mark("rust: register: file added");
     file.id.ok_or_else(|| "Registered file has no id".to_string())
+}
+
+#[derive(Serialize)]
+pub struct StandaloneGridItem {
+    pub id: i64,
+    pub file_path: String,
+    pub name: String,
+    pub file_type: i64,
+    pub modified_at: i64,
+    pub size: i64,
+}
+
+/// Register all given files at once (the thumbnail grid of the opened folder) and return what the grid shows.
+/// Same lite registration as `standalone_register` (no deep metadata); files that fail are left out.
+#[tauri::command(async)]
+pub fn standalone_register_many(app_handle: tauri::AppHandle, file_paths: Vec<String>) -> Result<Vec<StandaloneGridItem>, String> {
+    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
+    let folder_id = ensure_folder_id(&app_handle, launch)?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut items = Vec::with_capacity(file_paths.len());
+    for path in file_paths {
+        let Some(file_type) = t_utils::get_file_type(&path) else { continue };
+        let Ok((file, _)) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &path, file_type, now)) else { continue };
+        let Some(id) = file.id else { continue };
+        let name = Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.clone());
+        items.push(StandaloneGridItem {
+            id,
+            file_path: path,
+            name,
+            file_type: file.file_type.unwrap_or(file_type as i64),
+            modified_at: file.modified_at.unwrap_or(0),
+            size: file.size,
+        });
+    }
+    mark(&format!("rust: grid: {} files registered", items.len()));
+    Ok(items)
 }
 
 /// Reads the deep metadata (EXIF extras, XMP, ICC...) of a file registered by `standalone_register`.

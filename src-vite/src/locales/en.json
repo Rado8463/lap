@@ -1921,6 +1921,7 @@
       "actions": {
         "toggle_sidebar": "Toggle sidebar",
         "open_settings": "Open settings",
+        "open_grid": "Thumbnails of the folder (standalone viewer)",
         "font_increase": "Increase font size",
         "font_decrease": "Decrease font size",
         "font_reset": "Reset font size",

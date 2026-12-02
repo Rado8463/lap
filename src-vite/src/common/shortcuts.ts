@@ -5,6 +5,7 @@ export type ShortcutContext =
   | 'content'
   | 'media-viewer'
   | 'image-viewer'
+  | 'standalone'
   | 'settings'
   | 'album-list'
   | 'album-folder'
@@ -54,6 +55,7 @@ export type ShortcutActionId =
   | 'view.quickPreview'
   | 'view.togglePlayback'
   | 'view.openSettings'
+  | 'view.openGrid'
   | 'view.close'
   | 'view.closeEnter'
   | 'view.next'
@@ -459,6 +461,12 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
       { key: ' ', label: 'Space' },
       { key: 'Space', label: 'Space' },
     ],
+  },
+  {
+    // Standalone viewer only: thumbnails of the opened folder (Enter opens them as well; handled in ImageViewer).
+    id: 'view.openGrid',
+    contexts: ['standalone'],
+    defaultBindings: [{ code: 'KeyT', allowShift: true, label: 'T' }],
   },
   {
     // Image viewer windows (the standalone viewer has no other way to reach Settings).

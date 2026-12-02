@@ -256,6 +256,7 @@ async fn main() {
             t_standalone::standalone_complete,
             t_standalone::standalone_list,
             t_standalone::standalone_register,
+            t_standalone::standalone_register_many,
             t_startup::finish_startup,
             t_startup::get_ai_initialization_status,
             t_drag::start_file_drag,

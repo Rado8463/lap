@@ -1,0 +1,141 @@
+<template>
+  <!-- Thumbnails of the folder of the opened photo (standalone viewer): Enter / T opens it, Esc / T goes back. -->
+  <div
+    class="fixed inset-0 z-[200] flex flex-col select-none text-base-content/70"
+    style="background-color: #000000;"
+    @contextmenu.capture.prevent.stop
+  >
+    <div v-if="!config.settings.autoHideBars" class="absolute top-0 left-0 right-0 h-[2.375rem] z-10 px-3 flex items-center gap-3 text-sm pointer-events-none">
+      <span class="truncate text-base-content/80">{{ folderName }}</span>
+      <span class="ml-auto shrink-0 text-base-content/40">{{ position }}</span>
+    </div>
+    <div class="flex-1 min-h-0">
+      <GridView
+        ref="gridRef"
+        :selected-item-index="selectedIndex"
+        :fileList="fileList"
+        :content-ready="ready"
+        :empty-message="emptyMessage"
+        :empty-hint="''"
+        :grid-size="gridSize"
+        @item-clicked="onClicked"
+        @item-dblclicked="onOpen"
+        @grid-size-change="onGridSize"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
+import { config } from '@/common/config';
+import { getThumbUrl } from '@/common/utils';
+import GridView from '@/components/GridView.vue';
+
+const props = defineProps<{
+  files: string[];
+  currentIndex: number;
+}>();
+const emit = defineEmits<{
+  (e: 'select', index: number): void;
+  (e: 'close'): void;
+}>();
+
+const gridRef = ref<any>(null);
+const fileList = ref<any[]>([]);
+const ready = ref(false);
+const selectedIndex = ref(Math.max(0, props.currentIndex));
+const gridSize = ref(180);
+const emptyMessage = ref('');
+
+const folderName = computed(() => {
+  const first = props.files[0] || '';
+  const parts = first.split(/[\\/]/);
+  parts.pop();
+  return parts.join('\\') || first;
+});
+const position = computed(() => (fileList.value.length > 0 ? `${selectedIndex.value + 1} / ${fileList.value.length}` : ''));
+
+function onGridSize(value: unknown) {
+  gridSize.value = Math.min(400, Math.max(80, Number(value) || 180));
+}
+
+function onClicked(index: number) {
+  if (index >= 0 && index < fileList.value.length) selectedIndex.value = index;
+}
+
+// Opens the photo in the viewer: `select` carries the index of the file in the viewer's list.
+function onOpen(index: number) {
+  const item = fileList.value[index];
+  if (item) emit('select', Number(item.viewerIndex));
+}
+
+function move(next: number) {
+  const count = fileList.value.length;
+  if (count === 0) return;
+  selectedIndex.value = Math.min(count - 1, Math.max(0, next));
+  void nextTick(() => gridRef.value?.scrollToItem?.(selectedIndex.value, false));
+}
+
+function handleKeyDown(event: KeyboardEvent) {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const columns = Math.max(1, Number(gridRef.value?.getColumnCount?.() || 1));
+  let handled = true;
+  switch (event.key) {
+    case 'ArrowLeft': move(selectedIndex.value - 1); break;
+    case 'ArrowRight': move(selectedIndex.value + 1); break;
+    case 'ArrowUp': move(selectedIndex.value - columns); break;
+    case 'ArrowDown': move(selectedIndex.value + columns); break;
+    case 'PageUp': move(selectedIndex.value - columns * 4); break;
+    case 'PageDown': move(selectedIndex.value + columns * 4); break;
+    case 'Home': move(0); break;
+    case 'End': move(fileList.value.length - 1); break;
+    case 'Enter': if (!event.repeat) onOpen(selectedIndex.value); break;
+    case 'Escape': if (!event.repeat) emit('close'); break;
+    case 't': case 'T': if (!event.repeat) emit('close'); break;
+    default: handled = false;
+  }
+  if (handled) event.preventDefault();
+  // Every plain key stays here: the viewer underneath (hidden) must not act on it (Delete, zoom keys ...).
+  event.stopImmediatePropagation();
+}
+
+onMounted(async () => {
+  // Capture phase: the viewer underneath must not see these keys (Esc would close the whole viewer).
+  window.addEventListener('keydown', handleKeyDown, true);
+  try {
+    const items: any[] = await invoke('standalone_register_many', { filePaths: props.files });
+    const thumbnailSize = Number(config.settings.thumbnailSize) || 0;
+    // The grid shows the files in the order of the viewer: the position of every file is looked up by path.
+    const byPath = new Map<string, any>(items.map(item => [String(item.file_path).toLowerCase(), item]));
+    const list: any[] = [];
+    let currentPosition = -1;
+    props.files.forEach((path, viewerIndex) => {
+      const item = byPath.get(path.toLowerCase());
+      if (!item) return;
+      if (viewerIndex === props.currentIndex) currentPosition = list.length;
+      list.push({
+        ...item,
+        thumbnail: getThumbUrl(item.id, false, thumbnailSize, Number(item.modified_at || 0)),
+        viewerIndex,
+      });
+    });
+    fileList.value = list;
+    if (currentPosition >= 0) selectedIndex.value = currentPosition;
+    ready.value = true;
+    await nextTick();
+    gridRef.value?.refreshLayout?.();
+    await nextTick();
+    gridRef.value?.scrollToItem?.(selectedIndex.value, true);
+  } catch (error) {
+    console.error(error);
+    emptyMessage.value = String(error);
+    ready.value = true;
+  }
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeyDown, true);
+});
+</script>

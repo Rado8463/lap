@@ -202,7 +202,7 @@
       </div>
 
       <!-- per-file menu; multi-select uses the shared context menu -->
-      <div v-if="!selectMode" class="absolute right-0.5 top-0.5">
+      <div v-if="!selectMode && !standaloneViewer" class="absolute right-0.5 top-0.5">
         <ContextMenu
           ref="contextMenuRef"
           :class="[
@@ -253,6 +253,7 @@ import { isMac, shortenFilename, formatFileSize, getMediaItemSize, formatDimensi
 import { isWebViewVideoPlaybackDisabled, getGStreamerAvailability } from '@/common/video';
 import { claimHoverPreview, releaseHoverPreview } from '@/common/hoverPreview';
 import { claimTileHover, releaseTileHover } from '@/common/tileHover';
+import { standaloneViewer } from '@/common/standalone';
 import ContextMenu from '@/components/ContextMenu.vue';
 import { isOriginalUnavailable } from '@/common/availability';
 import { useFileMenuItems } from '@/common/fileMenu';
