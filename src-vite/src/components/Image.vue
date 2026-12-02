@@ -1632,7 +1632,7 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         break;
       }
       case 'zoom':
-        if (scale.value[index] > 0) segments.push(`${formatZoomPercent(scale.value[index] * (window.devicePixelRatio || 1) * 100)}%`);
+        if (scale.value[index] > 0) segments.push(`${formatZoomPercent(scale.value[index] * (window.devicePixelRatio || 1) * 100, config.settings.infoTipZoomDecimal === true)}%`);
         break;
       case 'flags':
         // Hybrid mode: the screen-sized preview is shown (full resolution not swapped in yet).
@@ -3583,15 +3583,23 @@ function wheelZoom(event: WheelEvent, zoomFactor: number) {
     delta *= 800;
   }
   
-  // Convert to notches (standard mice report ~100 per notch)
-  // Use sign for direction, clamp magnitude for consistency
-  const notches = Math.sign(delta) * (Math.abs(delta) / 100);
-  
-  // Fixed 20% zoom per notch
-  const ZOOM_FACTOR = 0.2;
-  const multiplier = Math.pow(1 + ZOOM_FACTOR, -notches);
-  
-  let newScale = currentScale * multiplier;
+  let newScale: number;
+  if (!isTouchpadDevice && delta !== 0) {
+    // Mouse wheel (also scripted wheel events): every event changes the zoom by exactly 1 percentage
+    // point of real zoom (40 % -> 41 %), regardless of how large the reported delta is.
+    const dpr = window.devicePixelRatio || 1;
+    const percent = currentScale * dpr * 100;
+    const events = Math.max(1, Math.round(Math.abs(delta) / 100));
+    const targetPercent = delta < 0
+      ? Math.floor(percent + 1e-6) + events
+      : Math.max(1, Math.ceil(percent - 1e-6) - events);
+    newScale = targetPercent / 100 / dpr;
+  } else {
+    // Touchpad: smooth multiplicative zoom, 20 % per 100 delta units.
+    const notches = Math.sign(delta) * (Math.abs(delta) / 100);
+    const ZOOM_FACTOR = 0.2;
+    newScale = currentScale * Math.pow(1 + ZOOM_FACTOR, -notches);
+  }
   newScale = Math.min(Math.max(newScale, minScale.value), maxScale.value);
 
   // Zoom at cursor position in container layout coordinates.

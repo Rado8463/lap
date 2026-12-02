@@ -1770,6 +1770,8 @@
       "viewport_lock_mode_free": "Allow input, keep the saved viewport",
       "viewport_lock_carry": "Keep the viewport lock when changing photos",
       "viewport_lock_carry_hint": "A locked viewport is carried over to a photo that has no saved viewport of its own (the photo is locked too). Off: the lock holds only for the photo it was set on.",
+      "info_tip_zoom_decimal": "Zoom with one decimal place",
+      "info_tip_zoom_decimal_hint": "Info tooltip shows the zoom as 40.5 % instead of a whole number (41 %).",
       "info_tip_separate_boxes": "Separate box for every line",
       "info_tip_separate_boxes_hint": "Every line of the info tooltip gets its own background sized to its text (a long file name no longer stretches the other lines). Off: one block.",
       "info_tip_line1": "First line",

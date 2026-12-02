@@ -10,7 +10,8 @@ export const INFO_TIP_DEFAULT_LINE2 = 'dimensions,bitDepth,size,zoom,flags';
 export const INFO_TIP_DEFAULT_LINE3 = '';
 
 // Zoom in percent with at most one decimal (40.5, 41), in the number format of the system.
-export function formatZoomPercent(percent: number): string {
+export function formatZoomPercent(percent: number, decimal = true): string {
+  if (!decimal) return Math.round(percent).toLocaleString(undefined, { maximumFractionDigits: 0 });
   return (Math.round(percent * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 

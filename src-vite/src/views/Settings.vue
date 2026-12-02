@@ -604,6 +604,15 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.infoTipSeparateBoxes" />
             </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.info_tip_zoom_decimal') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.info_tip_zoom_decimal_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.infoTipZoomDecimal" />
+            </div>
             <div v-for="line in [1, 2, 3]" :key="`infotip-${line}`" class="flex flex-col gap-1 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="text-sm leading-5">{{ $t(`settings.image_view.info_tip_line${line}`) }}</div>
               <div class="flex flex-wrap gap-x-4 gap-y-1">
@@ -2589,6 +2598,9 @@ watch(() => config.settings.viewportLockMode, (newValue) => {
 });
 watch(() => config.settings.viewportLockCarry, (newValue) => {
   emit('settings-viewportLockCarry-changed', newValue === true);
+});
+watch(() => config.settings.infoTipZoomDecimal, (newValue) => {
+  emit('settings-infoTipZoomDecimal-changed', newValue === true);
 });
 watch(() => config.settings.infoTipSeparateBoxes, (newValue) => {
   emit('settings-infoTipSeparateBoxes-changed', newValue === true);
