@@ -251,7 +251,7 @@
       :files="standaloneGridFiles"
       :current-index="fileIndex"
       @select="onStandaloneGridSelect"
-      @close="standaloneGridOpen = false"
+      @close="closeStandaloneGrid"
     />
 
   </div>
@@ -267,7 +267,7 @@ import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick, defin
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { standaloneViewer, standaloneLaunchFile, standaloneMark } from '@/common/standalone';
+import { standaloneViewer, standaloneLaunchFile, standaloneMark, standaloneImageShown } from '@/common/standalone';
 import { openSettingsWindow } from '@/common/openSettings';
 const StandaloneGrid = defineAsyncComponent(() => import('@/components/StandaloneGrid.vue'));
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
@@ -453,10 +453,36 @@ function openStandaloneGrid() {
   standaloneGridFiles.value = [...standaloneFiles];
   standaloneGridOpen.value = true;
 }
-function onStandaloneGridSelect(index: number) {
+// The grid stays over the viewer until the chosen photo is on screen (otherwise the previous photo
+// would flash for a moment); a timeout covers photos that fail to load and videos.
+let standaloneGridTarget = '';
+let standaloneGridTimer: ReturnType<typeof setTimeout> | null = null;
+function closeStandaloneGrid() {
+  if (standaloneGridTimer) { clearTimeout(standaloneGridTimer); standaloneGridTimer = null; }
+  standaloneGridTarget = '';
   standaloneGridOpen.value = false;
-  if (index >= 0 && index !== fileIndex.value) void standaloneShow(index);
 }
+function onStandaloneGridSelect(index: number) {
+  if (index < 0 || index >= standaloneFiles.length || index === fileIndex.value) {
+    closeStandaloneGrid();
+    return;
+  }
+  standaloneGridTarget = standaloneFiles[index];
+  if (standaloneGridTimer) clearTimeout(standaloneGridTimer);
+  standaloneGridTimer = setTimeout(closeStandaloneGrid, 4000);
+  void standaloneShow(index);
+}
+watch(standaloneImageShown, (shown) => {
+  if (!standaloneGridOpen.value || !standaloneGridTarget) return;
+  const info = fileInfo.value;
+  if (info && info.file_path === shown && info.file_path === standaloneGridTarget) closeStandaloneGrid();
+});
+// A video has no image to wait for.
+watch(fileInfo, (info) => {
+  if (standaloneGridOpen.value && standaloneGridTarget && info && info.file_path === standaloneGridTarget && info.file_type !== 1) {
+    closeStandaloneGrid();
+  }
+});
 
 async function standaloneEnsure(index: number): Promise<number> {
   const cached = standaloneIds.get(index);
@@ -1603,6 +1629,8 @@ const windowTitleInfo = computed(() => {
   const file = fileInfo.value;
   // A dialog (rename, delete confirmation...) is open: mark it so external tools can tell.
   const dialogSuffix = uiStore.inputStack.length > 0 ? ' | Dialog' : '';
+  // Thumbnails of the folder (standalone): a fixed title so external tools can tell the two modes apart.
+  if (standaloneViewer.value && standaloneGridOpen.value) return 'Lap Image Viewer | Thumbnails';
   if (!file || !config.settings.viewerTitleInfo) return `Lap Image Viewer${dialogSuffix}`;
   const zoom = Math.round(imageScale.value * (window.devicePixelRatio || 1) * 100);
   const resolution = file.width && file.height ? `${file.width}x${file.height}` : '-';

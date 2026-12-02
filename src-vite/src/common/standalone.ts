@@ -11,6 +11,10 @@ export const standaloneProcess = ref(false);
 // Path of the file the viewer was started with (set at startup, so the viewer need not ask again).
 export const standaloneLaunchFile = ref('');
 
+// Path of the photo whose pixels are on screen now (set by Image.vue once a photo is switched in).
+// The thumbnail grid stays over the viewer until the chosen photo is shown, so the previous photo never flashes.
+export const standaloneImageShown = ref('');
+
 // Startup timestamp: Rust writes it with its own clock to %TEMP%\lap-standalone-startup.log.
 export function standaloneMark(stage: string) {
   if (!standaloneViewer.value) return;

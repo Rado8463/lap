@@ -252,7 +252,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useUIStore } from '@/stores/uiStore';
 import { config, libConfig } from '@/common/config';
 import { zoomLocked } from '@/common/zoomLock';
-import { standaloneViewer, standaloneMark } from '@/common/standalone';
+import { standaloneViewer, standaloneMark, standaloneImageShown } from '@/common/standalone';
 import { normalizePanMode, PAN_FREE, PAN_VERTICAL } from '@/common/panBeyondEdges';
 import { followViewport } from '@/common/viewportFollow';
 import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, formatZoomPercent, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
@@ -2917,6 +2917,11 @@ const onImageReady = (nextIndex: number, preserveLoading: boolean = false) => {
   }
   // Transitioning active image
   activeImage.value = nextIndex;
+  if (standaloneViewer.value) {
+    // Let the thumbnail grid know which photo is on screen now (after the buffers have switched).
+    const shownPath = imageFilePath.value[nextIndex];
+    void nextTick(() => { standaloneImageShown.value = shownPath; });
+  }
 
   const applyZoom = () => {
     // A viewport saved for this file (zoom + position) wins over the current
