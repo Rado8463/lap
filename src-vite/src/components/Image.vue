@@ -1637,6 +1637,14 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
       case 'zoom':
         if (scale.value[index] > 0) segments.push(`${formatZoomPercent(scale.value[index] * (window.devicePixelRatio || 1) * 100, config.settings.infoTipZoomDecimal === true)}%`);
         break;
+      case 'jpeg': {
+        // The photo is shown as a full-resolution JPEG made by the app (big PNG / BMP, TIFF, PSD, HEIC ...), not as the file itself.
+        // (A scaled-down hybrid preview is the PREVIEW flag instead.)
+        const src = imageSrc.value[index] || '';
+        const ext = getFileExtension(imageFilePath.value[index] || '').toLowerCase();
+        if (/^(http:\/\/preview\.localhost|preview:\/\/localhost)\//.test(src) && !/[?&]fit=/.test(src) && !['jpg', 'jpeg', 'jpe'].includes(ext)) segments.push('JPEG');
+        break;
+      }
       case 'flags':
         // Hybrid mode: the screen-sized preview is shown (full resolution not swapped in yet).
         if (tileOverlay.value && tileOverlay.value.path === imageFilePath.value[index]) segments.push('TILES');

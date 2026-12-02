@@ -1784,6 +1784,7 @@
       "info_tip_field_size": "File size",
       "info_tip_field_created": "Created date",
       "info_tip_field_zoom": "Zoom",
+      "info_tip_field_jpeg": "JPEG (made by the app)",
       "info_tip_field_flags": "LOCK / VIEWPORT",
       "hybrid_disk_cache": "Keep hybrid previews on disk",
       "hybrid_disk_cache_hint": "Saves the screen-sized preview of big photos so they open fast the next time, even after a restart. Up to 400 small files in the app data folder.",
