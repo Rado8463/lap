@@ -213,6 +213,8 @@ export const useConfigStore = defineStore('configStore', {
       },
       
       // image view settings
+      flickPan: true,            // Image Viewer: releasing a quick swipe lets the dragged photo coast on
+      flickStrengthPct: 100,     // ... how far it coasts (100 = default)
       fitDragLoupe: true,        // dragging on a fit-to-window image zooms to 100% under the cursor (release to go back)
       clickToZoom: false,        // a click on the photo zooms one step in around the click point (Ctrl+click: out)
       viewportLockMode: 0,       // viewport lock: 0 = block zoom / pan input, 1 = input stays free but the locked viewport is not changed (changes are dropped when the photo changes)

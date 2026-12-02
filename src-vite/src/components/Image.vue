@@ -154,7 +154,7 @@
           transform: `translate(${position[activeImage].x}px, ${position[activeImage].y}px) 
                       scale(${scale[activeImage]}) 
                       rotate(${imageRotate[activeImage]}deg)`,
-          transition: (!isDraggingImage || loupeAnimating) && !noTransition && !isResizingContainer ? (isDraggingNavBox ? 'transform 0.2s ease-out' : (loupeAnimating ? 'transform 0.15s ease-out' : 'transform 0.3s ease-in-out')) : 'none',
+          transition: (!isDraggingImage || loupeAnimating) && !isFlicking && !noTransition && !isResizingContainer ? (isDraggingNavBox ? 'transform 0.2s ease-out' : (loupeAnimating ? 'transform 0.15s ease-out' : 'transform 0.3s ease-in-out')) : 'none',
         }"
       >
         <div
@@ -453,6 +453,7 @@ const imageSize = ref([{ width: 0, height: 0 }, { width: 0, height: 0 }]);      
 const imageSizeRotated = ref([{ width: 0, height: 0 }, { width: 0, height: 0 }]); // image size after rotation
 
 const isDraggingImage = ref(false);         // Dragging state
+const isFlicking = ref(false);              // Coasting after a quick flick of the dragged photo
 
 // Saved viewport (per-file zoom + position) state; see savedViewports.ts
 const hasSavedViewport = ref(false);
@@ -615,7 +616,7 @@ const getImageStyle = (index: number) => {
   transform: `translate3d(${tx}px, ${ty}px, 0)
               scale(${scale.value[index] * k})
               rotate(${imageRotate.value[index]}deg)`,
-  transition: !isSliding.value && (!isDraggingImage.value || loupeAnimating.value) && !noTransition.value && !isResizingContainer.value && !isWheelZooming.value
+  transition: !isSliding.value && (!isDraggingImage.value || loupeAnimating.value) && !isFlicking.value && !noTransition.value && !isResizingContainer.value && !isWheelZooming.value
     ? (isDraggingNavBox.value ? 'transform 0.2s ease-out' : (loupeAnimating.value ? 'transform 0.15s ease-out' : 'transform 0.3s ease-in-out'))
     : 'none',
   willChange: isHugeLayout(index) ? 'auto' : 'transform',
@@ -730,6 +731,7 @@ watch([() => props.filePath, () => props.fileVersion], () => {
   failedRawModes.value.clear();
 }, { flush: 'sync' });
 watch(() => props.filePath, () => {
+  stopFlick();
   rawOverride.value = null;
   rawSource.value = '';
   resolvedRawPairLabel.value = null;
@@ -2238,6 +2240,7 @@ function applyZoomFromWheel(event: WheelEvent) {
 
 function handlePinchPointerDown(event: PointerEvent) {
   if (event.pointerType !== 'touch') return;
+  stopFlick();
   activeTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   isTouchActive.value = true;
   if (activeTouchPointers.size === 1) {
@@ -3280,6 +3283,8 @@ function releaseNoTransition() {
 const handleImageMouseDown = (event: MouseEvent) => {
   if (isTouchActive.value) return; // touch path owns this gesture
   event.preventDefault();
+  stopFlick();
+  flickSamples.length = 0;
   updatePosition();
 
   if (event.button === 0) {     // left click: drag image
@@ -3329,6 +3334,7 @@ const handleImageMouseMove = (event: MouseEvent) => {
     clickCandidate = null;
   }
   latestMouseEvent.value = event;
+  recordFlickSample(event);
 
   if (animationFrameId) {
     cancelAnimationFrame(animationFrameId);
@@ -3341,13 +3347,120 @@ const handleImageMouseMove = (event: MouseEvent) => {
 const handleImageMouseUp = (event?: MouseEvent) => {
   const candidate = mouseDragNavTriggered.value ? null : clickCandidate;
   clickCandidate = null;
+  // Flick = a quick swipe released while the photo was being panned (not a click, loupe or swipe navigation).
+  const flick = (isDraggingImage.value && !loupeSaved && !mouseDragNavTriggered.value && !candidate)
+    ? computeFlick(event ? event.timeStamp : performance.now())
+    : null;
+  flickSamples.length = 0;
   finishImageMouseDrag(true);
   if (candidate && event && event.button === 0
       && Math.hypot(event.clientX - candidate.x, event.clientY - candidate.y) <= CLICK_ZOOM_MAX_MOVE
       && performance.now() - candidate.time < LOUPE_HOLD_MS) {
     handleClickZoom(candidate);
+  } else if (flick) {
+    startFlick(flick.vx, flick.vy, flick.tau);
   }
 };
+
+// ---- Flick: releasing the pen/mouse during a quick swipe lets the photo coast on (like LR3's FlickDrag).
+// The speed comes from the last FLICK_WINDOW ms of the drag (newer segments weigh more, half-life
+// FLICK_HALF_LIFE). The slide-out distance grows faster than linearly with speed (FLICK_POWER); the
+// coasting decays exponentially and stops at the photo's edges.
+const FLICK_WINDOW = 150;       // ms of the drag the speed is taken from
+const FLICK_HALF_LIFE = 40;     // ms after which an older segment counts half
+const FLICK_STALE = 100;        // ms: pointer stopped this long before release -> no flick
+const FLICK_MIN_SPEED = 0.1;    // px/ms
+const FLICK_TIME = 400;         // ms: slide-out distance = speed x this, at the reference speed
+const FLICK_POWER = 1.5;        // 1 = distance proportional to speed; larger = fast flicks go disproportionately far
+const FLICK_REF_SPEED = 1.5;    // px/ms
+const FLICK_MIN_TRAVEL = 8;     // px moved within the window, otherwise it is a click / jitter
+const FLICK_STOP_SPEED = 0.02;  // px/ms
+const flickSamples: { x: number; y: number; t: number }[] = [];
+let flickFrame: number | null = null;
+let flickVx = 0, flickVy = 0, flickTau = 400, flickLast = 0;
+
+function recordFlickSample(event: MouseEvent) {
+  if (config.settings.flickPan === false) return;
+  flickSamples.push({ x: event.clientX, y: event.clientY, t: event.timeStamp });
+  if (flickSamples.length > 16) flickSamples.shift();
+}
+
+function computeFlick(releaseT: number): { vx: number; vy: number; tau: number } | null {
+  if (config.settings.flickPan === false) return null;
+  const n = flickSamples.length;
+  if (n < 2) return null;
+  const last = flickSamples[n - 1];
+  if (releaseT - last.t > FLICK_STALE) return null;
+  let sumX = 0, sumY = 0, sumT = 0, k = n - 1;
+  while (k > 0 && last.t - flickSamples[k - 1].t <= FLICK_WINDOW) {
+    const dt = flickSamples[k].t - flickSamples[k - 1].t;
+    if (dt > 0) {
+      const w = Math.pow(0.5, (last.t - flickSamples[k].t) / FLICK_HALF_LIFE);
+      sumX += w * (flickSamples[k].x - flickSamples[k - 1].x);
+      sumY += w * (flickSamples[k].y - flickSamples[k - 1].y);
+      sumT += w * dt;
+    }
+    k--;
+  }
+  if (sumT < 10) return null;
+  const first = flickSamples[Math.max(k, 0)];
+  if (Math.hypot(last.x - first.x, last.y - first.y) < FLICK_MIN_TRAVEL) return null;
+  const vx = sumX / sumT, vy = sumY / sumT;
+  const speed = Math.hypot(vx, vy);
+  if (speed < FLICK_MIN_SPEED) return null;
+  // the pointer turned back at the very end: no flick
+  const prev = flickSamples[n - 2];
+  if ((last.x - prev.x) * vx + (last.y - prev.y) * vy < 0) return null;
+  const strength = (Number(config.settings.flickStrengthPct) || 100) / 100;
+  const gain = Math.pow(speed / FLICK_REF_SPEED, FLICK_POWER - 1);
+  // exponential coasting: distance = v0 * tau, so tau = FLICK_TIME * gain * strength
+  const tau = Math.max(60, FLICK_TIME * gain * strength);
+  return { vx, vy, tau };
+}
+
+function startFlick(vx: number, vy: number, tau: number) {
+  stopFlick();
+  if (viewportInputBlocked.value) return;
+  const imgIndex = activeImage.value;
+  const size = imageSizeRotated.value[imgIndex];
+  const container = containerSize.value;
+  const freePan = normalizePanMode(config.settings.panBeyondEdges) === PAN_FREE;
+  // axes on which the photo does not overflow the window cannot be panned
+  if (size.width * scale.value[imgIndex] <= container.width && !freePan) vx = 0;
+  if (size.height * scale.value[imgIndex] <= container.height && !freePan) vy = 0;
+  if (Math.hypot(vx, vy) < FLICK_MIN_SPEED) return;
+  flickVx = vx; flickVy = vy; flickTau = tau;
+  flickLast = performance.now();
+  isFlicking.value = true;
+  flickFrame = requestAnimationFrame(flickStep);
+}
+
+function flickStep(ts: number) {
+  flickFrame = null;
+  if (!isFlicking.value) return;
+  if (viewportInputBlocked.value) { stopFlick(); return; }
+  const dt = Math.min(Math.max(ts - flickLast, 0), 50);
+  flickLast = ts;
+  const k = Math.exp(-dt / flickTau);
+  const dx = flickVx * flickTau * (1 - k);
+  const dy = flickVy * flickTau * (1 - k);
+  flickVx *= k; flickVy *= k;
+  const pos = position.value[activeImage.value];
+  const wantX = pos.x + dx, wantY = pos.y + dy;
+  pos.x = wantX; pos.y = wantY;
+  clampPosition();
+  // stopped by an edge of the photo: that axis stops
+  if (Math.abs(pos.x - wantX) > 0.5) flickVx = 0;
+  if (Math.abs(pos.y - wantY) > 0.5) flickVy = 0;
+  if (Math.hypot(flickVx, flickVy) < FLICK_STOP_SPEED) { stopFlick(); return; }
+  flickFrame = requestAnimationFrame(flickStep);
+}
+
+function stopFlick() {
+  if (flickFrame !== null) cancelAnimationFrame(flickFrame);
+  flickFrame = null;
+  isFlicking.value = false;
+}
 
 function finishImageMouseDrag(navigate: boolean) {
   if (animationFrameId) cancelAnimationFrame(animationFrameId);
@@ -3473,6 +3586,7 @@ function handleTransitionEnd() {
 function handleImageWheel(event: WheelEvent) {
   event.preventDefault();
   event.stopPropagation();
+  stopFlick();
   updatePosition();
 
   // Touchpad pinch (and Ctrl+wheel) arrives as a wheel event with ctrlKey=true.
@@ -3691,6 +3805,7 @@ const zoomActual = () => {
 
 // Zoom image at cursor position
 function zoomImage(cursorX: number, cursorY: number, newScale: number, force: boolean = false) {
+  stopFlick();
   const imgIndex = activeImage.value;
   const currentScale = scale.value[imgIndex];
   const pos = position.value[imgIndex];

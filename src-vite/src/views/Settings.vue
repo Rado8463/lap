@@ -436,6 +436,23 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.flick_pan') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.flick_pan_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" :checked="config.settings.flickPan !== false" @change="config.settings.flickPan = $event.target.checked" />
+            </div>
+            <div v-if="config.settings.flickPan !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.flick_strength') }}</div>
+              </div>
+              <select class="select select-bordered select-sm min-w-32" v-model.number="config.settings.flickStrengthPct">
+                <option v-for="pct in [25, 50, 75, 100, 150, 200, 300]" :key="pct" :value="pct">{{ pct }} %</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.loading_background') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.loading_background_hint') }}
@@ -2583,6 +2600,12 @@ watch(() => config.settings.grid.style, (newValue) => {
 });
 watch(() => config.settings.grid.scaling, (newValue) => {
   emit('settings-gridScaling-changed', newValue);
+});
+watch(() => config.settings.flickPan, (newValue) => {
+  emit('settings-flickPan-changed', newValue !== false);
+});
+watch(() => config.settings.flickStrengthPct, (newValue) => {
+  emit('settings-flickStrengthPct-changed', Number(newValue) || 100);
 });
 watch(() => config.settings.zoomStepAtCursor, (newValue) => {
   emit('settings-zoomStepAtCursor-changed', newValue !== false);
