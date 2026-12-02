@@ -401,7 +401,7 @@
             <div class="flex items-center gap-2 text-base-content/30">
               <span class="font-bold uppercase text-[10px] tracking-widest">{{ $t('settings.image_view.section_view') }}</span>
             </div>
-            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+            <div v-if="!standaloneProcess" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.view_background') }}</div>
                 <div class="text-xs text-base-content/30">
@@ -551,7 +551,7 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.viewportLockCarry" />
             </div>
-            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+            <div v-if="!standaloneProcess" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.shift_advance_metadata') }}</div>
                 <div class="text-xs text-base-content/30">
@@ -569,7 +569,7 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.viewerTitleInfo" />
             </div>
-            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+            <div v-if="!standaloneProcess" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.dbl_click_new_window') }}</div>
                 <div class="text-xs text-base-content/30">
@@ -665,7 +665,7 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" :checked="config.settings.hybridPreview !== false" @change="config.settings.hybridPreview = $event.target.checked" />
             </div>
-            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+            <div v-if="!standaloneProcess" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.hybrid_disk_cache') }}</div>
                 <div class="text-xs text-base-content/30">
@@ -674,7 +674,7 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" :checked="config.settings.hybridDiskCache !== false" @change="config.settings.hybridDiskCache = $event.target.checked" />
             </div>
-            <div v-if="config.settings.hybridDiskCache !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+            <div v-if="!standaloneProcess && config.settings.hybridDiskCache !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.hybrid_disk_cache_albums_only') }}</div>
                 <div class="text-xs text-base-content/30">

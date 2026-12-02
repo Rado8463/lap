@@ -125,6 +125,9 @@ if (standaloneViewer.value && config.settings.clickToZoomStandaloneInit !== true
   config.settings.panBeyondEdges = 2
   config.settings.flickStrengthPct = 40   // flick: starts fast (like 75 %) but coasts a short way (like 40 %)
   config.settings.flickSpeedPct = 125
+  config.settings.hybridTileHoverMs = 500       // prepare the region under a resting cursor after 0.5 s
+  config.settings.hybridTileHoverRadius = 100   // resting cursor tolerance
+  config.settings.hybridTileMegapixels = 24     // tiled display of large JPEG / PSD / TIFF from 24 MP
   config.settings.clickToZoomStandaloneInit = true
 }
 // Standalone info tooltip: every line in its own box, the TILES/PREVIEW/VIEWPORT/LOCK flags on the third line.
