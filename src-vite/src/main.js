@@ -157,6 +157,11 @@ config.search.fileType = 5
 await regionLocaleReady
 
 if (isMainWindow) {
+  // The backend starts with 8 parallel thumbnail generations; apply a different saved value.
+  const savedThumbLimit = Number(config.settings.thumbGenerationLimit)
+  if (Number.isInteger(savedThumbLimit) && savedThumbLimit !== 8) {
+    void invoke('set_thumb_generation_limit', { limit: savedThumbLimit }).catch(() => {})
+  }
   config.$subscribe((_mutation, state) => {
     void emit('config-settings-synced', JSON.parse(JSON.stringify(state.settings)))
   })
@@ -374,6 +379,9 @@ if (isMainWindow || standaloneViewer.value) {
   })
   listen('settings-shiftAdvanceMetadata-changed', (event) => {
     config.settings.shiftAdvanceMetadata = event.payload
+  })
+  listen('settings-thumbGenerationLimit-changed', (event) => {
+    config.settings.thumbGenerationLimit = event.payload
   })
   listen('settings-thumbnailBackgroundLoad-changed', (event) => {
     config.settings.thumbnailBackgroundLoad = event.payload

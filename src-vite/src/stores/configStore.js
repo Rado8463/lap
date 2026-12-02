@@ -289,6 +289,7 @@ export const useConfigStore = defineStore('configStore', {
       loadTimingFields: 'fetch,decode,stage,show,total,size,full,tile,ramMode,ramInfo,lastTile,phases,path',  // parts of the load-timing tooltip
       showLoadTiming: false,    // diagnostics: overlay with image load timings in the viewer
       shiftAdvanceMetadata: false, // Shift+rating/flag/favorite also advances to the next photo
+      thumbGenerationLimit: 8,       // thumbnails generated at the same time (1 - 16)
       thumbnailBackgroundLoad: true, // preload thumbnails of the rest of the album in the background after opening it
       diskKeepBrowseCache: false,    // keep data and thumbnails of folders browsed in the Disk tab (otherwise they are removed)
       fitNoUpscale: true,        // Fit to screen never enlarges photos smaller than the screen (stay at 100 %)

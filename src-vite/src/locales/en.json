@@ -2076,6 +2076,8 @@
         "rebuild_message": "The previous thumbnail cache location is unavailable. Continue without moving its files? Thumbnails will be regenerated as needed at the new location. Your library data and original photos will not be changed. Files on the previous drive will be left untouched.",
         "rebuild_confirm": "Continue and regenerate",
         "section_thumbnail_cache": "Thumbnail cache",
+        "generation_limit": "Thumbnails generated at the same time",
+        "generation_limit_hint": "1 - 16 (default 8). More is faster on a CPU with many cores, but loads the processor more while thumbnails are being made",
         "background_load": "Preload thumbnails in the background",
       "background_load_hint": "After opening an album, thumbnails of the rest of the album are loaded in the background (up to about 2,500 photos), so fast scrolling finds them ready",
       "disk_keep_cache": "Keep thumbnails of Disk tab folders",

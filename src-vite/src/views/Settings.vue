@@ -1183,6 +1183,13 @@
             </div>
             <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="min-w-0 flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.advanced.thumbnail_cache.generation_limit') }}</div>
+                <div class="text-xs text-base-content/30">{{ $t('settings.advanced.thumbnail_cache.generation_limit_hint') }}</div>
+              </div>
+              <input type="number" min="1" max="16" step="1" class="input input-bordered input-sm w-20 shrink-0 text-right" v-model.number="config.settings.thumbGenerationLimit" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="min-w-0 flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.advanced.thumbnail_cache.background_load') }}</div>
                 <div class="text-xs text-base-content/30">{{ $t('settings.advanced.thumbnail_cache.background_load_hint') }}</div>
               </div>
@@ -2713,6 +2720,12 @@ watch(() => [config.settings.hybridDiskCache, config.settings.hybridDiskCacheAlb
 });
 watch(() => config.settings.shiftAdvanceMetadata, (value) => {
   emit('settings-shiftAdvanceMetadata-changed', value === true);
+});
+watch(() => config.settings.thumbGenerationLimit, (value) => {
+  if (value === '' || value === null || !Number.isFinite(Number(value))) return; // field cleared while typing
+  const limit = Math.min(16, Math.max(1, Math.round(Number(value))));
+  void invoke('set_thumb_generation_limit', { limit }).catch(() => {});
+  emit('settings-thumbGenerationLimit-changed', limit);
 });
 watch(() => config.settings.thumbnailBackgroundLoad, (value) => {
   emit('settings-thumbnailBackgroundLoad-changed', value !== false);

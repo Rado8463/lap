@@ -404,6 +404,7 @@ async fn main() {
             t_cmds::get_file_thumb,
             t_cmds::get_file_thumb_by_id,
             t_cmds::get_file_thumbs,
+            t_cmds::set_thumb_generation_limit,
             t_cmds::get_file_info,
             t_cmds::get_file_metadata_details,
             t_cmds::cancel_file_metadata_requests,

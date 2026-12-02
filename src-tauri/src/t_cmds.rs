@@ -4008,6 +4008,12 @@ pub async fn get_file_thumb_by_id(
     Ok(None)
 }
 
+/// Number of thumbnails generated at the same time (Settings > Advanced).
+#[tauri::command]
+pub fn set_thumb_generation_limit(limit: usize) -> usize {
+    crate::t_sqlite::set_thumb_generation_limit(limit)
+}
+
 /// get multiple thumbnails in one IPC call; missing thumbnails are generated in background
 #[tauri::command]
 pub async fn get_file_thumbs(

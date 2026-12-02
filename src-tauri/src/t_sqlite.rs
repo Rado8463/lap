@@ -40,7 +40,10 @@ use walkdir::WalkDir;
 static THUMB_GENERATION_LOCKS: OnceLock<ThumbGenerationLocks> = OnceLock::new();
 static THUMB_BACKGROUND_TASKS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static THUMB_BACKGROUND_GENERATION_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
-const MAX_BACKGROUND_THUMB_GENERATIONS: usize = 4;
+/// How many thumbnails may be generated at the same time (Settings > Advanced changes it at run time).
+const DEFAULT_BACKGROUND_THUMB_GENERATIONS: usize = 8;
+const MAX_BACKGROUND_THUMB_GENERATIONS: usize = 16;
+static THUMB_GENERATION_LIMIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(DEFAULT_BACKGROUND_THUMB_GENERATIONS);
 
 fn subtree_like_pattern(path: &str) -> String {
     let separator = std::path::MAIN_SEPARATOR;
@@ -161,8 +164,27 @@ fn thumb_background_tasks() -> &'static Mutex<HashSet<String>> {
 
 pub(crate) fn thumb_background_generation_permits() -> Arc<Semaphore> {
     THUMB_BACKGROUND_GENERATION_PERMITS
-        .get_or_init(|| Arc::new(Semaphore::new(MAX_BACKGROUND_THUMB_GENERATIONS)))
+        .get_or_init(|| Arc::new(Semaphore::new(THUMB_GENERATION_LIMIT.load(std::sync::atomic::Ordering::SeqCst))))
         .clone()
+}
+
+/// Change the number of thumbnails generated at the same time (1 - 16). More permits are added at once;
+/// fewer are taken back as running generations finish.
+pub(crate) fn set_thumb_generation_limit(limit: usize) -> usize {
+    let limit = limit.clamp(1, MAX_BACKGROUND_THUMB_GENERATIONS);
+    let previous = THUMB_GENERATION_LIMIT.swap(limit, std::sync::atomic::Ordering::SeqCst);
+    let permits = thumb_background_generation_permits();
+    if limit > previous {
+        permits.add_permits(limit - previous);
+    } else if limit < previous {
+        let take = (previous - limit) as u32;
+        tauri::async_runtime::spawn(async move {
+            if let Ok(taken) = permits.acquire_many_owned(take).await {
+                taken.forget();
+            }
+        });
+    }
+    limit
 }
 
 pub fn has_active_thumb_background_tasks() -> bool {

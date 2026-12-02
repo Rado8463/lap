@@ -2045,6 +2045,8 @@
         "rebuild_message": "Předchozí umístění mezipaměti miniatur není dostupné. Chcete pokračovat bez přesunutí jejích souborů? Miniatury budou podle potřeby znovu vytvořeny v novém umístění. Data knihovny ani původní fotografie se nezmění. Soubory na předchozím disku zůstanou nedotčené.",
         "rebuild_confirm": "Pokračovat a znovu vygenerovat",
         "section_thumbnail_cache": "Mezipaměť miniatur",
+        "generation_limit": "Počet současně vytvářených náhledů",
+        "generation_limit_hint": "1 - 16 (výchozí 8). Víc je rychlejší na procesoru s mnoha jádry, ale při tvorbě náhledů více zatěžuje procesor",
         "background_load": "Předčítat náhledy na pozadí",
       "background_load_hint": "Po otevření alba se na pozadí načtou náhledy zbytku alba (asi do 2 500 fotek), takže rychlé rolování je najde připravené",
       "disk_keep_cache": "Ponechat náhledy složek z karty Disk",
