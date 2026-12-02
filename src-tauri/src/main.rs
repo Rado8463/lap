@@ -250,6 +250,8 @@ async fn main() {
         .invoke_handler(tauri::generate_handler![
             t_startup::record_startup_stage,
             t_standalone::get_standalone_launch,
+            t_standalone::standalone_boot,
+            t_standalone::standalone_save_settings,
             t_standalone::standalone_mark,
             t_standalone::standalone_complete,
             t_standalone::standalone_list,

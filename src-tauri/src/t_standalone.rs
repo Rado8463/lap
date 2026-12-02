@@ -18,14 +18,21 @@ struct Launch {
     file: String,
     dir: String,
     data_dir: PathBuf,
+    /// Persistent `standalone-settings.json` (in the real app-data folder, not in the throw-away one).
+    settings_path: Option<PathBuf>,
 }
 
 static LAUNCH: OnceLock<Launch> = OnceLock::new();
+/// Content of `standalone-settings.json` read at startup (one tiny file read, no extra IPC).
+static SAVED_SETTINGS: OnceLock<String> = OnceLock::new();
 static FOLDER_ID: Mutex<Option<i64>> = Mutex::new(None);
 /// Start of main(): the common time base of all startup marks (Rust and frontend).
 static START: OnceLock<Instant> = OnceLock::new();
 
 const TEMP_PREFIX: &str = "lap-standalone-";
+const SETTINGS_FILE: &str = "standalone-settings.json";
+/// Upper bound of the saved settings (a few hundred bytes are normal).
+const SETTINGS_MAX_BYTES: usize = 256 * 1024;
 
 /// Call first thing in main(): detects the launch argument and redirects all app data.
 pub fn init_from_args() {
@@ -46,6 +53,11 @@ pub fn init_from_args() {
         return;
     };
 
+    // Must be resolved before the data folder is redirected to the throw-away one.
+    let settings_path = t_config::get_app_data_dir().ok().map(|d| d.join(SETTINGS_FILE));
+    if let Some(text) = settings_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
+        let _ = SAVED_SETTINGS.set(text);
+    }
     cleanup_stale_dirs();
     let data_dir = std::env::temp_dir().join(format!("{TEMP_PREFIX}{}", std::process::id()));
     if std::fs::create_dir_all(&data_dir).is_err() {
@@ -59,7 +71,7 @@ pub fn init_from_args() {
     unsafe {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir.join("webview"));
     }
-    let _ = LAUNCH.set(Launch { file: file_str, dir, data_dir });
+    let _ = LAUNCH.set(Launch { file: file_str, dir, data_dir, settings_path });
     // New log for every launch (read it after closing the viewer).
     let _ = std::fs::write(log_path(), "");
     if let Some(age) = process_age_ms() {
@@ -204,6 +216,36 @@ fn natural_key(name: &str) -> Vec<(bool, String, u64)> {
 #[tauri::command]
 pub fn get_standalone_launch() -> Option<String> {
     LAUNCH.get().map(|l| l.file.clone())
+}
+
+#[derive(Serialize)]
+pub struct StandaloneBoot {
+    pub file: String,
+    /// JSON text of the saved settings (None on the first launch or when the file is unreadable).
+    pub settings: Option<String>,
+}
+
+/// Startup request of the frontend: the opened file and the saved settings in one round trip.
+/// None when this process is not a standalone viewer.
+#[tauri::command]
+pub fn standalone_boot() -> Option<StandaloneBoot> {
+    LAUNCH.get().map(|l| StandaloneBoot {
+        file: l.file.clone(),
+        settings: SAVED_SETTINGS.get().cloned(),
+    })
+}
+
+/// Save the chosen settings (called a moment after a change, never on the startup path).
+// `async`: the command runs on a worker thread, so the file write never blocks the window.
+#[tauri::command(async)]
+pub fn standalone_save_settings(json: String) -> Result<(), String> {
+    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
+    let path = launch.settings_path.as_ref().ok_or("No settings folder")?;
+    if json.len() > SETTINGS_MAX_BYTES {
+        return Err("Settings are too large".to_string());
+    }
+    serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
+    t_config::write_atomic(path, &json)
 }
 
 /// Supported files of the opened file's folder (no subfolders) and the opened file's position.

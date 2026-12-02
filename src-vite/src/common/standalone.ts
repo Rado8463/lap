@@ -5,6 +5,9 @@ import { invoke } from '@tauri-apps/api/core';
 // not in a library, and has no zoom lock and no saved viewports.
 export const standaloneViewer = ref(false);
 
+// True in every window of the standalone viewer process (also its Settings window, which hides the library sections).
+export const standaloneProcess = ref(false);
+
 // Path of the file the viewer was started with (set at startup, so the viewer need not ask again).
 export const standaloneLaunchFile = ref('');
 
@@ -12,4 +15,57 @@ export const standaloneLaunchFile = ref('');
 export function standaloneMark(stage: string) {
   if (!standaloneViewer.value) return;
   void invoke('standalone_mark', { stage }).catch(() => {});
+}
+
+// Settings the standalone viewer remembers between launches (`standalone-settings.json` in the Lap data folder).
+// Everything else starts from the defaults coded in main.js on every launch.
+export const STANDALONE_SAVED_KEYS = [
+  'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'panBeyondEdges', 'mouseWheelMode', 'fitNoUpscale',
+  'viewportLockCarry', 'viewportLockMode', 'hybridFilter', 'hybridSharpness',
+  'infoTipEnabled', 'infoTipLine1', 'infoTipLine2', 'infoTipLine3', 'infoTipSeparateBoxes', 'infoTipZoomDecimal',
+  'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed',
+  'transparencyChecker', 'transparencyCheckerA', 'transparencyCheckerB', 'transparencyCheckerSize', 'transparencyColor',
+  'viewerTitleInfo', 'shortcutOverrides',
+] as const;
+
+// Parse the saved JSON text: only known keys survive (a damaged or foreign file never breaks the start).
+export function parseStandaloneSettings(text: string | null | undefined): Record<string, unknown> {
+  if (!text) return {};
+  try {
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+    const out: Record<string, unknown> = {};
+    for (const key of STANDALONE_SAVED_KEYS) {
+      if (data[key] !== undefined && data[key] !== null) out[key] = data[key];
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+// Current values of the remembered settings, as JSON text (also used to detect a change).
+export function snapshotStandaloneSettings(settings: Record<string, any>): string {
+  const out: Record<string, unknown> = {};
+  for (const key of STANDALONE_SAVED_KEYS) {
+    if (settings[key] !== undefined) out[key] = settings[key];
+  }
+  return JSON.stringify(out);
+}
+
+// Save the settings a moment after the last change (one small atomic file write, off the startup path).
+export function watchStandaloneSettings(settings: Record<string, any>, initialJson: string) {
+  let lastSaved = initialJson;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    timer = null;
+    const json = snapshotStandaloneSettings(settings);
+    if (json === lastSaved) return;
+    lastSaved = json;
+    void invoke('standalone_save_settings', { json }).catch(console.error);
+  };
+  return () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(flush, 600);
+  };
 }

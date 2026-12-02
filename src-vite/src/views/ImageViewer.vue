@@ -259,6 +259,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { standaloneViewer, standaloneLaunchFile, standaloneMark } from '@/common/standalone';
+import { openSettingsWindow } from '@/common/openSettings';
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
 import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
 import { useI18n } from 'vue-i18n';
@@ -1319,6 +1320,7 @@ const viewActions: Partial<Record<ShortcutActionId, () => void>> = {
     else viewer?.toggleSavedViewport?.();
   },
   'view.clearViewport': () => getViewerRef(getActivePane())?.clearSavedViewport?.(),
+  'view.openSettings': () => void openSettingsWindow(),
   'view.close': () => closeWindow(),
   'view.closeEnter': () => closeWindow(),
 };
@@ -1348,6 +1350,7 @@ const viewActionOrder: ShortcutActionId[] = [
   'view.loadTiming',
   'view.saveViewport',
   'view.clearViewport',
+  'view.openSettings',
   'view.close',
   'view.closeEnter',
 ];

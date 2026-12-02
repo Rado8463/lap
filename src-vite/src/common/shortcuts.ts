@@ -53,6 +53,7 @@ export type ShortcutActionId =
   | 'meta.info'
   | 'view.quickPreview'
   | 'view.togglePlayback'
+  | 'view.openSettings'
   | 'view.close'
   | 'view.closeEnter'
   | 'view.next'
@@ -457,6 +458,15 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     defaultBindings: [
       { key: ' ', label: 'Space' },
       { key: 'Space', label: 'Space' },
+    ],
+  },
+  {
+    // Image viewer windows (the standalone viewer has no other way to reach Settings).
+    id: 'view.openSettings',
+    contexts: ['image-viewer'],
+    defaultBindings: [
+      { code: 'Comma', modifiers: ['cmdOrCtrl'], label: { mac: '⌘,', windows: 'Ctrl+,', linux: 'Ctrl+,' } },
+      { key: 'F10', platforms: ['windows', 'linux'], label: 'F10' },
     ],
   },
   {

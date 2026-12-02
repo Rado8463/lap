@@ -1526,6 +1526,7 @@ import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useI18n } from 'vue-i18n';
 import { config, libConfig } from '@/common/config';
 import { normalizeThumbnailSize } from '@/common/thumbnailProfiles';
+import { standaloneProcess } from '@/common/standalone';
 import { THUMBNAIL_BADGE, MAP_MARKER_SIZES, SETTINGS_TAB, SETTINGS_BASE_WIDTH, SETTINGS_BASE_HEIGHT } from '@/common/constants';
 import {
   getAppConfig,
@@ -1567,7 +1568,7 @@ const { locale, messages, t } = useI18n();
 const localeMsg = computed(() => messages.value[config.settings.language] as any);
 const toast = useToast();
 const shortcutPlatform: ShortcutPlatform = isMac ? 'mac' : (isLinux ? 'linux' : 'windows');
-const settingsTabs = [
+const allSettingsTabs = [
   { id: SETTINGS_TAB.GENERAL, label: 'settings.general.title' },
   { id: SETTINGS_TAB.GRID, label: 'settings.grid.title' },
   { id: SETTINGS_TAB.IMAGE_VIEW, label: 'settings.image_view.title' },
@@ -1579,6 +1580,10 @@ const settingsTabs = [
   { id: SETTINGS_TAB.TEST, label: 'settings.test.title' },
   { id: SETTINGS_TAB.ABOUT, label: 'settings.about.title' },
 ];
+// The standalone viewer has no library, albums, map or AI: its Settings window offers only these sections.
+const settingsTabs = computed(() => standaloneProcess.value
+  ? allSettingsTabs.filter(tab => tab.id === SETTINGS_TAB.IMAGE_VIEW || tab.id === SETTINGS_TAB.SHORTCUTS)
+  : allSettingsTabs);
 const testSwitches = ['testMtResize', 'testCropInResizer', 'testParSharpen', 'testHalfCopy', 'testRamWait', 'testParFit', 'testRamOnOpen'] as const;
 const testSwitchText: Record<string, string> = {
   testMtResize: 'mt_resize',
@@ -2108,6 +2113,7 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'view.cycleBackground', labelKey: 'cycle_background' },
       { actionId: 'view.cycleRawPreview', labelKey: 'cycle_raw_preview' },
       { actionId: 'view.toggleFullscreen', labelKey: 'fullscreen' },
+      { actionId: 'view.openSettings', labelKey: 'open_settings' },
     ],
   },
   {
@@ -2444,8 +2450,8 @@ const cancelMultilingualModelDownload = async () => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyDown);
-  if (!settingsTabs.some(tab => tab.id === config.settings.tabIndex)) {
-    config.settings.tabIndex = SETTINGS_TAB.GENERAL;
+  if (!settingsTabs.value.some(tab => tab.id === config.settings.tabIndex)) {
+    config.settings.tabIndex = standaloneProcess.value ? SETTINGS_TAB.IMAGE_VIEW : SETTINGS_TAB.GENERAL;
   }
   if (typeof config.settings.imageSearch.model !== 'number') {
     config.settings.imageSearch.model = 0;
@@ -2919,8 +2925,9 @@ function handleKeyDown(event: KeyboardEvent) {
 
   switch (event.key) {
     case 'Tab': {
-      const current = settingsTabs.findIndex(tab => tab.id === config.settings.tabIndex);
-      config.settings.tabIndex = settingsTabs[(current + 1) % settingsTabs.length].id;
+      const tabs = settingsTabs.value;
+      const current = tabs.findIndex(tab => tab.id === config.settings.tabIndex);
+      config.settings.tabIndex = tabs[(current + 1) % tabs.length].id;
       break;
     }
     case 'Escape':

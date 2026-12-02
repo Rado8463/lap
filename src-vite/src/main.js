@@ -8,8 +8,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { message } from '@tauri-apps/plugin-dialog'
 import { initializeOriginalMedia } from '@/common/utils'
-import { standaloneViewer, standaloneLaunchFile, standaloneMark } from '@/common/standalone'
+import { standaloneViewer, standaloneLaunchFile, standaloneMark, standaloneProcess, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
 import { setShortcutOverrides } from '@/common/shortcuts'
+import { SETTINGS_TAB } from '@/common/constants'
 import { getSystemRegionLocale } from '@/common/api'
 import 'cally'
 import router from '@/common/router'
@@ -41,12 +42,22 @@ const regionLocaleReady = getSystemRegionLocale().then((loc) => config.setSystem
 const systemLanguageReady = config.settings.languageInitialized
   ? Promise.resolve(null)
   : getSystemLanguage().catch(() => null)
-const launchFile = currentWindowLabel === 'main' ? await invoke('get_standalone_launch').catch(() => null) : null
+// One request for both: the opened file and the saved Standalone settings (read from disk by Rust at startup).
+const standaloneBoot = currentWindowLabel === 'main' ? await invoke('standalone_boot').catch(() => null) : null
+const launchFile = standaloneBoot?.file || null
 standaloneViewer.value = !!launchFile
 standaloneLaunchFile.value = launchFile || ''
 standaloneMark('frontend started')
 const isMainWindow = currentWindowLabel === 'main' && !standaloneViewer.value
 const isSettingsWindow = currentWindowLabel === 'settings'
+standaloneProcess.value = standaloneViewer.value
+if (isSettingsWindow) {
+  // The Settings window of the standalone viewer shows only the sections that make sense there (Image View, Shortcuts).
+  standaloneProcess.value = !!(await invoke('get_standalone_launch').catch(() => null))
+  if (standaloneProcess.value && config.settings.tabIndex !== SETTINGS_TAB.IMAGE_VIEW && config.settings.tabIndex !== SETTINGS_TAB.SHORTCUTS) {
+    config.settings.tabIndex = SETTINGS_TAB.IMAGE_VIEW
+  }
+}
 let settingsSyncRequest = 0
 
 listen('status-bar-fields-changed', ({ payload }) => {
@@ -123,6 +134,13 @@ if (standaloneViewer.value && config.settings.infoTipStandaloneInit !== true) {
   config.settings.infoTipLine3 = 'flags'
   config.settings.infoTipStandaloneInit = true
 }
+// Standalone viewer: the settings saved by the previous launches replace the defaults above (small file, read by Rust),
+// and every later change is saved a moment after it was made (never on the startup path).
+if (standaloneViewer.value) {
+  Object.assign(config.settings, parseStandaloneSettings(standaloneBoot?.settings))
+  const scheduleStandaloneSave = watchStandaloneSettings(config.settings, snapshotStandaloneSettings(config.settings))
+  watch(() => snapshotStandaloneSettings(config.settings), scheduleStandaloneSave)
+}
 // The file type menu (All / Images / RAW / Videos) was removed: always list images (bit 1) and RAW (bit 4), no video.
 config.search.fileType = 5
 
@@ -189,8 +207,8 @@ performance.mark('startup-app-mounted')
 standaloneMark('app mounted')
 if (isMainWindow) void invoke('record_startup_stage', { stage: 'app-mounted' }).catch(console.error)
 
-// Listen for events
-if (isMainWindow) {
+// Listen for events (the standalone viewer also receives the changes made in its Settings window)
+if (isMainWindow || standaloneViewer.value) {
   listen('settings-appearance-changed', (event) => {
     config.setAppearance(event.payload)
   })
