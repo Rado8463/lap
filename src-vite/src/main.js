@@ -128,6 +128,7 @@ if (standaloneViewer.value && config.settings.clickToZoomStandaloneInit !== true
   config.settings.hybridTileHoverMs = 500       // prepare the region under a resting cursor after 0.5 s
   config.settings.hybridTileHoverRadius = 100   // resting cursor tolerance
   config.settings.hybridTileMegapixels = 24     // tiled display of large JPEG / PSD / TIFF from 24 MP
+  config.settings.grid.style = 2                // thumbnails of the folder (Enter / T): justified view
   config.settings.clickToZoomStandaloneInit = true
 }
 // Standalone info tooltip: every line in its own box, the TILES/PREVIEW/VIEWPORT/LOCK flags on the third line.

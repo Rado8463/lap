@@ -351,6 +351,10 @@ pub struct StandaloneGridItem {
     pub file_type: i64,
     pub modified_at: i64,
     pub size: i64,
+    /// Dimensions as the viewer shows them (already turned by the EXIF orientation); the justified grid needs them.
+    pub width: u32,
+    pub height: u32,
+    pub rotate: i32,
 }
 
 /// Register all given files at once (the thumbnail grid of the opened folder) and return what the grid shows.
@@ -376,6 +380,9 @@ pub fn standalone_register_many(app_handle: tauri::AppHandle, file_paths: Vec<St
             file_type: file.file_type.unwrap_or(file_type as i64),
             modified_at: file.modified_at.unwrap_or(0),
             size: file.size,
+            width: file.width.unwrap_or(0),
+            height: file.height.unwrap_or(0),
+            rotate: file.rotate.unwrap_or(0),
         });
     }
     mark(&format!("rust: grid: {} files registered", items.len()));

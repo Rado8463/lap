@@ -4,10 +4,12 @@
     class="fixed inset-0 z-[200] flex flex-col select-none text-base-content/70"
     style="background-color: #000000;"
     @contextmenu.capture.prevent.stop
+    @wheel.capture="onCtrlWheel"
   >
     <div v-if="!config.settings.autoHideBars" class="absolute top-0 left-0 right-0 h-[2.375rem] z-10 px-3 flex items-center gap-3 text-sm pointer-events-none">
       <span class="truncate text-base-content/80">{{ folderName }}</span>
-      <span class="ml-auto shrink-0 text-base-content/40">{{ position }}</span>
+      <span class="ml-auto shrink-0 text-base-content/40" :title="sizeHint">{{ gridSize }} px</span>
+      <span class="shrink-0 text-base-content/40">{{ position }}</span>
     </div>
     <div class="flex-1 min-h-0">
       <GridView
@@ -31,6 +33,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { config } from '@/common/config';
 import { getThumbUrl } from '@/common/utils';
+import { thumbnailProfile } from '@/common/thumbnailProfiles';
 import GridView from '@/components/GridView.vue';
 
 const props = defineProps<{
@@ -46,7 +49,18 @@ const gridRef = ref<any>(null);
 const fileList = ref<any[]>([]);
 const ready = ref(false);
 const selectedIndex = ref(Math.max(0, props.currentIndex));
-const gridSize = ref(180);
+// Size of the thumbnails: the same range as the size slider of Lap (it depends on the thumbnail quality setting).
+const sizeRange = computed(() => thumbnailProfile(config.settings.thumbnailSize));
+const gridSize = computed({
+  get: () => Math.min(sizeRange.value.maxGridSize, Math.max(sizeRange.value.minGridSize, Number((config.settings as any).standaloneGridSize) || 240)),
+  set: (value: number) => { (config.settings as any).standaloneGridSize = value; },
+});
+// The slider of Lap runs 0 - 100 over this range: position = (size - min) / (max - min) * 100.
+const sizeHint = computed(() => {
+  const { minGridSize, maxGridSize } = sizeRange.value;
+  const position = Math.round((gridSize.value - minGridSize) / (maxGridSize - minGridSize) * 100);
+  return `Lap slider position ${position} (${minGridSize} - ${maxGridSize} px)`;
+});
 const emptyMessage = ref('');
 
 const folderName = computed(() => {
@@ -57,8 +71,21 @@ const folderName = computed(() => {
 });
 const position = computed(() => (fileList.value.length > 0 ? `${selectedIndex.value + 1} / ${fileList.value.length}` : ''));
 
+function setSize(value: number) {
+  const { minGridSize, maxGridSize } = sizeRange.value;
+  gridSize.value = Math.min(maxGridSize, Math.max(minGridSize, Math.round(value)));
+}
+
 function onGridSize(value: unknown) {
-  gridSize.value = Math.min(400, Math.max(80, Number(value) || 180));
+  setSize(Number(value) || gridSize.value);
+}
+
+// Ctrl + wheel: thumbnail size (10 px per notch).
+function onCtrlWheel(event: WheelEvent) {
+  if (!event.ctrlKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setSize(gridSize.value + (event.deltaY < 0 ? 10 : -10));
 }
 
 function onClicked(index: number) {
@@ -80,6 +107,12 @@ function move(next: number) {
 
 function handleKeyDown(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === '+' || event.key === '=' || event.key === '-') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    setSize(gridSize.value + (event.key === '-' ? -10 : 10));
+    return;
+  }
   const columns = Math.max(1, Number(gridRef.value?.getColumnCount?.() || 1));
   let handled = true;
   switch (event.key) {

@@ -213,6 +213,7 @@ export const useConfigStore = defineStore('configStore', {
       },
       
       // image view settings
+      standaloneGridSize: 240,   // standalone viewer: height of the thumbnails (px) in the folder grid (Enter / T)
       flickPan: true,            // Image Viewer: releasing a quick swipe lets the dragged photo coast on
       flickStrengthPct: 100,     // ... how far it coasts (100 = default)
       flickSpeedPct: 100,        // ... how fast it starts (100 = pen speed; higher = faster start, slows down sooner)
