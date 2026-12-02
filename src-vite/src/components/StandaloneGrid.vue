@@ -3,7 +3,7 @@
   <div
     class="fixed inset-0 z-[200] flex flex-col select-none text-base-content/70"
     style="background-color: #000000;"
-    @contextmenu.capture.prevent.stop
+    @contextmenu.capture="onContextMenu"
     @wheel.capture="onCtrlWheel"
     @pointermove="onPointerMove"
   >
@@ -27,7 +27,7 @@
       />
     </div>
     <!-- Info of the thumbnail under the keyboard cursor / the mouse (the same status bar as in the viewer). -->
-    <div class="shrink-0 h-8 bg-base-300/80">
+    <div class="shrink-0 h-8 bg-base-300/80" data-grid-statusbar>
       <StatusBar
         :selected-file="infoFile"
         :selected-item-index="infoIndex"
@@ -48,6 +48,7 @@ import { thumbnailProfile } from '@/common/thumbnailProfiles';
 import GridView from '@/components/GridView.vue';
 import StatusBar from '@/components/StatusBar.vue';
 import { getFileInfo } from '@/common/api';
+import { useUIStore } from '@/stores/uiStore';
 
 const props = defineProps<{
   files: string[];
@@ -58,6 +59,7 @@ const emit = defineEmits<{
   (e: 'close'): void;
 }>();
 
+const uiStore = useUIStore();
 const gridRef = ref<any>(null);
 const fileList = ref<any[]>([]);
 const ready = ref(false);
@@ -156,7 +158,16 @@ function move(next: number) {
   void nextTick(() => gridRef.value?.scrollToItem?.(selectedIndex.value, false));
 }
 
+// No context menu in the grid, except on the status bar (Customize Status Bar...).
+function onContextMenu(event: MouseEvent) {
+  if ((event.target as HTMLElement | null)?.closest?.('[data-grid-statusbar]')) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 function handleKeyDown(event: KeyboardEvent) {
+  // A dialog (status bar fields) is open over the grid: it handles the keys itself.
+  if (uiStore.inputStack.length > 0) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === '+' || event.key === '=' || event.key === '-') {
     event.preventDefault();

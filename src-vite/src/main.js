@@ -138,6 +138,11 @@ if (standaloneViewer.value && config.settings.infoTipStandaloneInit !== true) {
   config.settings.infoTipLine3 = 'flags'
   config.settings.infoTipStandaloneInit = true
 }
+// Standalone status bar (viewer and thumbnails): name, dimensions, colour info (incl. bit depth) and the creation date, no folder path.
+if (standaloneViewer.value) {
+  const shownFields = ['name', 'dimension', 'colorInfo', 'createdDate']
+  config.settings.statusBarFields = normalizeStatusBarFields(null).map(field => ({ key: field.key, visible: shownFields.includes(field.key) }))
+}
 // Standalone viewer: the settings saved by the previous launches replace the defaults above (small file, read by Rust),
 // and every later change is saved a moment after it was made (never on the startup path).
 if (standaloneViewer.value) {

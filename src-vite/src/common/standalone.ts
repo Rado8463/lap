@@ -29,7 +29,7 @@ export const STANDALONE_SAVED_KEYS = [
   'infoTipEnabled', 'infoTipLine1', 'infoTipLine2', 'infoTipLine3', 'infoTipSeparateBoxes', 'infoTipZoomDecimal',
   'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed',
   'transparencyChecker', 'transparencyCheckerA', 'transparencyCheckerB', 'transparencyCheckerSize', 'transparencyColor',
-  'viewerTitleInfo', 'shortcutOverrides', 'standaloneGridSize',
+  'viewerTitleInfo', 'shortcutOverrides', 'standaloneGridSize', 'statusBarFields',
   'navigatorViewMode', 'navigatorViewSize', 'navigatorSharpnessGrid', 'slideShowTransition', 'loadingBackgroundColor',
   'hybridPreview', 'hybridTileMegapixels', 'hybridTilePrefetch', 'hybridTileProgressive', 'hybridTileQuality', 'hybridTileCenter',
   'hybridTileHoverMs', 'hybridTileHoverRadius', 'jpegRam', 'jpegRamMaxMp', 'jpegRamBudgetMb',
