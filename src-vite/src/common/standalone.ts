@@ -33,7 +33,7 @@ export const STANDALONE_SAVED_KEYS = [
   'navigatorViewMode', 'navigatorViewSize', 'navigatorSharpnessGrid', 'slideShowTransition', 'loadingBackgroundColor',
   'hybridPreview', 'hybridTileMegapixels', 'hybridTilePrefetch', 'hybridTileProgressive', 'hybridTileQuality', 'hybridTileCenter',
   'hybridTileHoverMs', 'hybridTileHoverRadius', 'jpegRam', 'jpegRamMaxMp', 'jpegRamBudgetMb',
-  'pngBackendPreview', 'rasterWarm', 'stageBeforeShow', 'showLoadTiming', 'loadTimingFields', 'autoPlayVideo', 'loopVideo',
+  'pngBackendPreview', 'pngBackendMinMp', 'rasterWarm', 'stageBeforeShow', 'showLoadTiming', 'loadTimingFields', 'autoPlayVideo', 'loopVideo',
 ] as const;
 
 // Parse the saved JSON text: only known keys survive (a damaged or foreign file never breaks the start).

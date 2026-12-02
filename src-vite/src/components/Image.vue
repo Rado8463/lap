@@ -871,7 +871,8 @@ function waitForNextPaint() {
 
 // Big lossless PNGs are decoded by the backend (Rust) and served as a full-resolution JPEG,
 // which WebView2 displays far faster than a 50-megapixel PNG.
-const BACKEND_PNG_MIN_PIXELS = 12_000_000;
+// From how many megapixels (setting, 4 by default; the backend uses the same value).
+const backendPngMinPixels = () => Math.max(0.5, Number(config.settings.pngBackendMinMp) || 4) * 1_000_000;
 function usesBackendPreviewFor(filePath: string, fileType: number, meta?: { width?: number; height?: number }): boolean {
   if (shouldUseBackendPreview(filePath, fileType)) return true;
   if (config.settings.pngBackendPreview === false) return false;
@@ -880,7 +881,7 @@ function usesBackendPreviewFor(filePath: string, fileType: number, meta?: { widt
   const sameAsCurrent = filePath === props.filePath;
   const w = Number(sameAsCurrent ? props.imageWidth : meta?.width) || 0;
   const h = Number(sameAsCurrent ? props.imageHeight : meta?.height) || 0;
-  return w * h >= BACKEND_PNG_MIN_PIXELS;
+  return w * h >= backendPngMinPixels();
 }
 
 // Backend previews that are already full resolution (big PNG, TIFF): no blurry thumbnail placeholder.

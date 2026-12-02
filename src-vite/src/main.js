@@ -150,6 +150,13 @@ if (standaloneViewer.value) {
   const scheduleStandaloneSave = watchStandaloneSettings(config.settings, snapshotStandaloneSettings(config.settings))
   watch(() => snapshotStandaloneSettings(config.settings), scheduleStandaloneSave)
 }
+// The backend starts with 4 megapixels as the size from which a PNG / BMP is shown as a backend JPEG; apply a different saved value.
+if (isMainWindow || standaloneViewer.value) {
+  const savedPngMp = Number(config.settings.pngBackendMinMp)
+  if (Number.isFinite(savedPngMp) && savedPngMp > 0 && savedPngMp !== 4) {
+    void invoke('set_png_backend_min_pixels', { pixels: Math.round(savedPngMp * 1_000_000) }).catch(() => {})
+  }
+}
 // The file type menu (All / Images / RAW / Videos) was removed: always list images (bit 1) and RAW (bit 4), no video.
 config.search.fileType = 5
 
@@ -455,6 +462,9 @@ if (isMainWindow || standaloneViewer.value) {
   })
   listen('settings-hybridPreview-changed', (event) => {
     config.settings.hybridPreview = event.payload
+  })
+  listen('settings-pngBackendMinMp-changed', (event) => {
+    config.settings.pngBackendMinMp = event.payload
   })
   listen('settings-pngBackendPreview-changed', (event) => {
     config.settings.pngBackendPreview = event.payload

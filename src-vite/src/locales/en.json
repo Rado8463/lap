@@ -1822,6 +1822,8 @@
       "hybrid_tile_hover_radius_hint": "How far the cursor may move during that wait and still count as resting.",
       "hybrid_sharpness_soft": "soft",
       "hybrid_sharpness_sharp": "sharp",
+      "png_backend_min_mp": "Fast display of PNG / BMP from",
+      "png_backend_min_mp_hint": "From how many megapixels a PNG or BMP is decoded by the app and shown as a JPEG (default 4; 3840×2160 is 8.3). Lower is faster to open and switch for smaller files, but they are not bit-exact and transparency becomes your transparency colour.",
       "png_backend_preview": "Fast display of big PNG files",
       "png_backend_preview_hint": "Large lossless PNGs (12+ megapixels) are decoded by the app and shown as a full-resolution high-quality JPEG. Much faster to open and switch, but not bit-exact at 100% zoom. Transparent areas get your transparency colour. PNGs with a non-sRGB colour profile are always shown as-is.",
       "flick_pan": "Flick the photo",

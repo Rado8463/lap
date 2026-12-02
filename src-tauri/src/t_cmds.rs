@@ -269,6 +269,12 @@ fn gstreamer_element_missing(exit_code: Option<i32>, stderr: &[u8]) -> bool {
             line.trim() == "No such element or plugin 'autoaudiosink'")
 }
 
+/// Pixel count from which the viewer shows a PNG / BMP as a backend-made JPEG (setting "Fast display of big PNG files").
+#[tauri::command]
+pub fn set_png_backend_min_pixels(pixels: u64) {
+    crate::t_image::set_png_backend_min_pixels(pixels);
+}
+
 /// Colour (0xRRGGBB) that transparent PNG pixels get in the viewer's JPEG preview.
 #[tauri::command]
 pub fn set_png_alpha_background(rgb: u32) {

@@ -855,6 +855,16 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" :checked="config.settings.pngBackendPreview !== false" @change="config.settings.pngBackendPreview = $event.target.checked" />
             </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.png_backend_min_mp') }}</div>
+                <div class="text-xs text-base-content/30">{{ $t('settings.image_view.png_backend_min_mp_hint') }}</div>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <input type="number" min="0.5" max="100" step="0.5" class="input input-bordered input-sm w-20 text-right" :disabled="config.settings.pngBackendPreview === false" v-model.number="config.settings.pngBackendMinMp" />
+                <span class="text-sm text-base-content/50">MP</span>
+              </div>
+            </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.raster_warm') }}</div>
@@ -2846,6 +2856,12 @@ watch(() => config.settings.hybridSharpness, (newValue) => {
 });
 watch(() => config.settings.hybridPreview, (newValue) => {
   emit('settings-hybridPreview-changed', newValue !== false);
+});
+watch(() => config.settings.pngBackendMinMp, (value) => {
+  const mp = Number(value);
+  if (value === '' || value === null || !Number.isFinite(mp) || mp <= 0) return; // field cleared while typing
+  void invoke('set_png_backend_min_pixels', { pixels: Math.round(mp * 1_000_000) }).catch(() => {});
+  emit('settings-pngBackendMinMp-changed', mp);
 });
 watch(() => config.settings.pngBackendPreview, (newValue) => {
   emit('settings-pngBackendPreview-changed', newValue !== false);

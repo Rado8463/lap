@@ -1438,6 +1438,17 @@ async fn psd_viewer_preview(file_path: &str) -> Option<Vec<u8>> {
 
 /// PNGs at or above this many pixels are served to the viewer as a backend-made JPEG.
 const PNG_VIEWER_MIN_PIXELS: u64 = 12_000_000;
+/// The same for the "Fast display of big PNG files" preview (PNG / BMP): the viewer setting, 4 megapixels by default.
+/// (PNG_VIEWER_MIN_PIXELS above stays the size from which hybrid mode handles big files.)
+static PNG_BACKEND_MIN_PIXELS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(4_000_000);
+
+pub fn set_png_backend_min_pixels(pixels: u64) {
+    PNG_BACKEND_MIN_PIXELS.store(pixels.clamp(500_000, 200_000_000), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn png_backend_min_pixels() -> u64 {
+    PNG_BACKEND_MIN_PIXELS.load(std::sync::atomic::Ordering::Relaxed)
+}
 /// JPEG quality for those previews (4:4:4, so only barely distinguishable from the PNG).
 const PNG_VIEWER_JPEG_QUALITY: u8 = 97;
 /// JPEG quality of the screen-sized "fit" previews.
@@ -1475,7 +1486,7 @@ fn is_large_opaque_png(file_path: &str) -> bool {
     let height = u32::from_be_bytes([buf[20], buf[21], buf[22], buf[23]]) as u64;
     let colour_type = buf[25];
     let _ = colour_type;
-    if width * height < PNG_VIEWER_MIN_PIXELS {
+    if width * height < png_backend_min_pixels() {
         return false;
     }
     // Walk the chunks before the image data.
@@ -1527,7 +1538,7 @@ fn is_large_bmp(file_path: &str) -> bool {
     let height = (u32_at(22) as i32).unsigned_abs() as u64;
     let bpp = u16::from_le_bytes([buf[28], buf[29]]);
     let compression = u32_at(30);
-    if width * height < PNG_VIEWER_MIN_PIXELS || compression != 0 || (bpp != 24 && bpp != 8) {
+    if width * height < png_backend_min_pixels() || compression != 0 || (bpp != 24 && bpp != 8) {
         return false;
     }
     if header_size >= 108 && buf.len() >= 74 {

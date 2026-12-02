@@ -273,6 +273,7 @@ export const useConfigStore = defineStore('configStore', {
       hybridTilePrefetch: true,  // prepare the 100 % region around the photo centre / the cursor in advance (tiled photos)
       hybridTileMegapixels: 36, // JPEGs above this many megapixels are shown tiled (0 = off)
       hybridPreview: true,      // big JPEG/PNG shown as a screen-sized preview, full resolution only when zoomed in
+      pngBackendMinMp: 4,       // from how many megapixels a PNG / BMP is shown via the backend JPEG
       pngBackendPreview: true,  // big lossless PNGs shown via backend JPEG (fast), instead of WebView decoding
       panBeyondEdges: 0,        // dragging a zoomed photo past the screen edges: 0 off, 1 vertical only, 2 free
       stageBeforeShow: true,    // keep the old photo until the new big photo is decoded and rendered
