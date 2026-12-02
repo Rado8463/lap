@@ -9,11 +9,11 @@
       isActive
         ? (isContentActive ? 'border-primary' : 'border-primary/50')
         : 'border-transparent',
-      config.settings.grid.style === 0 && isSelected ? 'bg-base-100 hover:bg-base-100' : 'hover:bg-base-100/30 hover:text-base-content ',
+      config.settings.grid.style === 0 && isSelected ? 'bg-base-100' : (isHovered ? 'bg-base-100/30 text-base-content' : ''),
     ]"
     :style="[highlightStyle, enlargeStyle]"
-    @pointerenter="isHovered = true"
-    @pointerleave="isHovered = false"
+    @pointerenter="onTileEnter"
+    @pointerleave="onTileLeave"
     @click="(event: MouseEvent) => $emit('clicked', { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey })"
     @dblclick="handleDoubleClick"
     @contextmenu="handleContextMenu"
@@ -39,8 +39,7 @@
         :src="thumbnailSrc"
         draggable="false"
         :class="{
-          'group-hover:scale-115': shouldScaleThumbnail,
-          'scale-115': shouldScaleThumbnail && isSelected,
+          'scale-115': shouldScaleThumbnail && (isSelected || isHovered),
           'object-contain': fitRawPairPreview || (!isGeometryGridStyle && config.settings.grid.scaling === 0),
           'object-cover': !fitRawPairPreview && (isGeometryGridStyle || config.settings.grid.scaling === 1),
           'object-fill': !isGeometryGridStyle && config.settings.grid.scaling === 2,
@@ -207,7 +206,7 @@
         <ContextMenu
           ref="contextMenuRef"
           :class="[
-            !isSelected ? 'invisible group-hover:visible bg-base-300/30 rounded-box' : 'bg-base-300/30 rounded-box'
+            !isSelected && !isHovered ? 'invisible bg-base-300/30 rounded-box' : 'bg-base-300/30 rounded-box'
           ]"
           :iconMenu="IconMore"
           :menuItems="menuItems"
@@ -253,6 +252,7 @@ import { THUMBNAIL_BADGE } from '@/common/constants';
 import { isMac, shortenFilename, formatFileSize, getMediaItemSize, formatDimensionText, formatVideoDurationBadge, formatTimestamp, formatCaptureSettings, formatCaptureSettingValue, formatCameraInfo, getAssetSrc, getThumbUrl, getFileExtension, formatRawPairBadge } from '@/common/utils';
 import { isWebViewVideoPlaybackDisabled, getGStreamerAvailability } from '@/common/video';
 import { claimHoverPreview, releaseHoverPreview } from '@/common/hoverPreview';
+import { claimTileHover, releaseTileHover } from '@/common/tileHover';
 import ContextMenu from '@/components/ContextMenu.vue';
 import { isOriginalUnavailable } from '@/common/availability';
 import { useFileMenuItems } from '@/common/fileMenu';
@@ -319,6 +319,17 @@ const rootRef = ref<HTMLElement | null>(null);
 // Enlarged selection (Settings > Grid): scale the whole tile; near the edges of the scrolling
 // area grow inward so the tile is not clipped.
 const isHovered = ref(false);
+function onTileEnter() {
+  isHovered.value = true;
+  claimTileHover(rootRef.value, releaseHover);
+}
+function onTileLeave() {
+  isHovered.value = false;
+  releaseTileHover(releaseHover);
+}
+function releaseHover() {
+  isHovered.value = false;
+}
 const enlargePct = computed(() => {
   if (config.settings.grid.viewMode === 'filmstrip') return 100;
   // The selected tile uses its own size; any other tile under the cursor uses the hover size.
@@ -457,6 +468,7 @@ onBeforeUnmount(() => {
     resizeObserver.disconnect();
   }
   stopMediaPreview();
+  releaseTileHover(releaseHover);
 });
 
 watch(() => config.settings.grid.style, () => {
