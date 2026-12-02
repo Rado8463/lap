@@ -5,6 +5,7 @@
     style="background-color: #000000;"
     @contextmenu.capture.prevent.stop
     @wheel.capture="onCtrlWheel"
+    @pointermove="onPointerMove"
   >
     <div v-if="!config.settings.autoHideBars" class="absolute top-0 left-0 right-0 h-[2.375rem] z-10 px-3 flex items-center gap-3 text-sm pointer-events-none">
       <span class="truncate text-base-content/80">{{ folderName }}</span>
@@ -25,16 +26,28 @@
         @grid-size-change="onGridSize"
       />
     </div>
+    <!-- Info of the thumbnail under the keyboard cursor / the mouse (the same status bar as in the viewer). -->
+    <div class="shrink-0 h-8 bg-base-300/80">
+      <StatusBar
+        :selected-file="infoFile"
+        :selected-item-index="infoIndex"
+        :total-file-count="fileList.length"
+        :total-file-size="totalSize"
+        :is-embedded="true"
+      />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { config } from '@/common/config';
 import { getThumbUrl } from '@/common/utils';
 import { thumbnailProfile } from '@/common/thumbnailProfiles';
 import GridView from '@/components/GridView.vue';
+import StatusBar from '@/components/StatusBar.vue';
+import { getFileInfo } from '@/common/api';
 
 const props = defineProps<{
   files: string[];
@@ -63,6 +76,43 @@ const sizeHint = computed(() => {
 });
 const emptyMessage = ref('');
 
+// Status bar: the thumbnail under the keyboard cursor or the mouse (the last one that moved wins).
+// The grid has only the basic data of the files (name, size, dimensions, date); the deep metadata
+// (EXIF ...) is read for that one file once the cursor rests on it, and kept.
+const infoIndex = ref(selectedIndex.value);
+const deepInfo = reactive<Record<number, any>>({});
+const infoFile = computed(() => {
+  const item = fileList.value[infoIndex.value];
+  if (!item) return null;
+  const deep = deepInfo[item.id];
+  return deep ? { ...item, ...deep, thumbnail: item.thumbnail } : item;
+});
+const totalSize = computed(() => fileList.value.reduce((sum, item) => sum + (Number(item.size) || 0), 0));
+let infoTimer: ReturnType<typeof setTimeout> | null = null;
+watch(infoIndex, () => {
+  if (infoTimer) clearTimeout(infoTimer);
+  const item = fileList.value[infoIndex.value];
+  if (!item || deepInfo[item.id]) return;
+  infoTimer = setTimeout(async () => {
+    try {
+      await invoke('standalone_complete', { fileId: item.id });
+      const info = await getFileInfo(item.id);
+      if (info) deepInfo[item.id] = info;
+    } catch (error) {
+      console.error(error);
+    }
+  }, 150);
+});
+
+// Real mouse movement only: tiles sliding under a resting mouse (keyboard scrolling) must not take over.
+function onPointerMove(event: PointerEvent) {
+  if (!event.movementX && !event.movementY) return;
+  const tile = (event.target as HTMLElement | null)?.closest?.('[id^="item-"]');
+  if (!tile) return;
+  const index = Number(tile.id.slice(5));
+  if (Number.isInteger(index) && index >= 0 && index < fileList.value.length) infoIndex.value = index;
+}
+
 const folderName = computed(() => {
   const first = props.files[0] || '';
   const parts = first.split(/[\\/]/);
@@ -89,7 +139,7 @@ function onCtrlWheel(event: WheelEvent) {
 }
 
 function onClicked(index: number) {
-  if (index >= 0 && index < fileList.value.length) selectedIndex.value = index;
+  if (index >= 0 && index < fileList.value.length) { selectedIndex.value = index; infoIndex.value = index; }
 }
 
 // Opens the photo in the viewer: `select` carries the index of the file in the viewer's list.
@@ -102,6 +152,7 @@ function move(next: number) {
   const count = fileList.value.length;
   if (count === 0) return;
   selectedIndex.value = Math.min(count - 1, Math.max(0, next));
+  infoIndex.value = selectedIndex.value;
   void nextTick(() => gridRef.value?.scrollToItem?.(selectedIndex.value, false));
 }
 
@@ -156,6 +207,7 @@ onMounted(async () => {
     });
     fileList.value = list;
     if (currentPosition >= 0) selectedIndex.value = currentPosition;
+    infoIndex.value = selectedIndex.value;
     ready.value = true;
     await nextTick();
     gridRef.value?.refreshLayout?.();
