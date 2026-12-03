@@ -205,32 +205,72 @@ pub fn intercept_close<R: tauri::Runtime>(window: &tauri::Window<R>) -> bool {
     true
 }
 
-/// Remove the throw-away folder on exit (best effort).
+/// Remove the throw-away folder on exit. While this process runs, the folder is not free: the WebView2 profile and
+/// the database are in use (so the delete used to fail silently and the folder stayed in TEMP). It is tried a few times
+/// (WebView2 closes right after the exit event), and what is left is removed by a hidden helper after this process is gone.
 pub fn cleanup() {
-    if let Some(launch) = LAUNCH.get() {
-        let _ = std::fs::remove_dir_all(&launch.data_dir);
+    let Some(launch) = LAUNCH.get() else { return };
+    let dir = &launch.data_dir;
+    for attempt in 0..8 {
+        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
+            return;
+        }
+        if attempt < 7 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let d = dir.to_string_lossy();
+        // Two tries (a few seconds apart) in a hidden cmd that outlives this process.
+        let script = format!(
+            "/C ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 8 127.0.0.1 >nul & rmdir /s /q \"{d}\""
+        );
+        let _ = std::process::Command::new("cmd")
+            .raw_arg(script)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000 | 0x0000_0008) // CREATE_NO_WINDOW | DETACHED_PROCESS
+            .spawn();
     }
 }
 
-/// Folders left behind by a crashed viewer (older than a day) are removed on the next start.
+/// Is a process with this id running?
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut code = 0u32;
+        let alive = GetExitCodeProcess(handle, &mut code).is_ok() && code == 259; // STILL_ACTIVE
+        let _ = CloseHandle(handle);
+        alive
+    }
+}
+
+#[cfg(not(windows))]
+fn process_alive(pid: u32) -> bool {
+    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+}
+
+/// Folders left behind by a viewer that did not clean up (crash, killed process) are removed on the next start:
+/// the process number in the folder name tells whether that viewer is still running.
 fn cleanup_stale_dirs() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
-    let limit = std::time::Duration::from_secs(24 * 3600);
+    let own = std::process::id();
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if !name.to_string_lossy().starts_with(TEMP_PREFIX) {
+        let name = name.to_string_lossy();
+        let Some(pid) = name.strip_prefix(TEMP_PREFIX).and_then(|rest| rest.parse::<u32>().ok()) else {
+            continue;
+        };
+        if pid == own || process_alive(pid) {
             continue;
         }
-        let old = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok())
-            .map(|age| age > limit)
-            .unwrap_or(false);
-        if old {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
+        let _ = std::fs::remove_dir_all(entry.path());
     }
 }
 
