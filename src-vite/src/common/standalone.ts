@@ -12,6 +12,9 @@ export const standaloneProcess = ref(false);
 export const standaloneLaunchFile = ref('');
 // Started with `--grid`: the thumbnails of the folder are shown first.
 export const standaloneStartGrid = ref(false);
+// Path of the archive (zip, rar, 7z ...) the viewer was started with: its photos are unpacked into the temp folder and
+// shown read-only (rename and delete are off, changes live only in the temp copies that are removed on exit).
+export const standaloneArchive = ref('');
 
 // Path of the photo whose pixels are on screen now (set by Image.vue once a photo is switched in).
 // The thumbnail grid stays over the viewer until the chosen photo is shown, so the previous photo never flashes.

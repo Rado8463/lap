@@ -8,7 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { message } from '@tauri-apps/plugin-dialog'
 import { initializeOriginalMedia } from '@/common/utils'
-import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneMark, standaloneProcess, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
+import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneProcess, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
 import { setShortcutOverrides } from '@/common/shortcuts'
 import { SETTINGS_TAB } from '@/common/constants'
 import { getSystemRegionLocale } from '@/common/api'
@@ -48,6 +48,7 @@ const launchFile = standaloneBoot?.file || null
 standaloneViewer.value = !!launchFile
 standaloneLaunchFile.value = launchFile || ''
 standaloneStartGrid.value = !!standaloneBoot?.grid
+standaloneArchive.value = standaloneBoot?.archive || ''
 standaloneMark('frontend started')
 const isMainWindow = currentWindowLabel === 'main' && !standaloneViewer.value
 const isSettingsWindow = currentWindowLabel === 'settings'

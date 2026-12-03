@@ -252,12 +252,31 @@
       :key="standaloneGridKey"
       :active="standaloneGridOpen"
       :files="standaloneGridFiles"
+      :root="standaloneGridRoot"
       :current-index="fileIndex >= 0 ? fileIndex : standaloneGridStartIndex"
       @select="onStandaloneGridSelect"
       @close="closeStandaloneGrid"
       @exit="closeWindow"
       @renamed="onStandaloneGridRenamed"
     />
+
+    <!-- standalone viewer, archive: unpacking progress (or the reason it failed) until the thumbnails are ready -->
+    <div
+      v-if="standaloneExtracting || standaloneExtractError"
+      class="fixed inset-0 z-[300] flex flex-col items-center justify-center gap-3 text-base-content/70 select-none"
+      style="background-color: #000000;"
+    >
+      <template v-if="standaloneExtractError">
+        <div class="text-base text-base-content/90">{{ $t('standalone_archive.failed') }}</div>
+        <div class="max-w-[40rem] px-6 text-sm text-center text-base-content/60 whitespace-pre-wrap break-words">{{ standaloneExtractError }}</div>
+        <div class="text-sm text-base-content/40">{{ $t('standalone_archive.quit') }}</div>
+      </template>
+      <template v-else>
+        <span class="loading loading-spinner loading-lg text-primary"></span>
+        <div class="text-base text-base-content/90">{{ $t('standalone_archive.extracting') }}</div>
+        <div v-if="standaloneExtractCount > 0" class="text-sm text-base-content/50">{{ $t('standalone_archive.files', { count: standaloneExtractCount }) }}</div>
+      </template>
+    </div>
 
   </div>
 
@@ -272,7 +291,7 @@ import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick, defin
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneMark, standaloneImageShown } from '@/common/standalone';
+import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneImageShown } from '@/common/standalone';
 import { openSettingsWindow } from '@/common/openSettings';
 const StandaloneGrid = defineAsyncComponent(() => import('@/components/StandaloneGrid.vue'));
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
@@ -461,6 +480,47 @@ const standaloneGridKey = ref(0);
 const standaloneGridFiles = ref<string[]>([]);
 // Started with `--grid`: no photo is shown yet, the cursor starts on this file.
 const standaloneGridStartIndex = ref(-1);
+// Folder the files of an opened archive were unpacked to (the grid names the subfolders relative to it).
+const standaloneGridRoot = ref('');
+// Archive start: unpacking progress, shown over everything until the thumbnails open.
+const standaloneExtracting = ref(false);
+const standaloneExtractCount = ref(0);
+const standaloneExtractError = ref('');
+let unlistenExtract: (() => void) | null = null;
+
+// `Lap.exe --grid <archive>`: unpack it (7-Zip, into the temp folder), then show the photos of all its folders as thumbnails.
+async function startStandaloneArchive(): Promise<boolean> {
+  standaloneExtracting.value = true;
+  standaloneExtractCount.value = 0;
+  unlistenExtract = await listen('standalone-extract-progress', (event: any) => {
+    standaloneExtractCount.value = Number(event.payload) || 0;
+  });
+  try {
+    await invoke('standalone_extract');
+    const result: any = await invoke('standalone_list');
+    const files: string[] = result.files || [];
+    if (files.length === 0) throw new Error('The archive contains no photos or videos.');
+    standaloneFiles = files;
+    fileCount.value = files.length;
+    standaloneGridRoot.value = String(result.root || '');
+    standaloneGridStartIndex.value = Number(result.index) || 0;
+    standaloneMark(`archive grid start (${files.length} files)`);
+    openStandaloneGrid();
+    return true;
+  } catch (error) {
+    console.error(error);
+    standaloneExtractError.value = String(error);
+    // Nothing to show: Esc / Enter quits.
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' || event.key === 'Enter') { event.preventDefault(); void closeWindow(); }
+    });
+    return false;
+  } finally {
+    standaloneExtracting.value = false;
+    unlistenExtract?.();
+    unlistenExtract = null;
+  }
+}
 function openStandaloneGrid() {
   if (!standaloneViewer.value || standaloneGridOpen.value || standaloneFiles.length === 0) return;
   const same = standaloneGridFiles.value.length === standaloneFiles.length
@@ -654,6 +714,11 @@ async function initStandalone() {
   unlistenCloseToGrid = await listen('standalone-close-to-grid', () => openStandaloneGrid());
   // The opened photo is shown first, as the only file; the folder listing (read + natural sort of
   // the whole folder, slow for big folders) follows in the background.
+  if (standaloneArchive.value) {
+    // Nothing is listed before the unpacking is done; a failure keeps the message on screen.
+    await startStandaloneArchive();
+    return;
+  }
   const listing = invoke('standalone_list');   // runs next to the registration of the opened photo
   if (standaloneStartGrid.value) {
     // `Lap.exe --grid <folder or photo>`: the thumbnails come first, a photo is shown when one is chosen.
@@ -1014,6 +1079,10 @@ const deleteMsgboxMessage = computed(() => {
 });
 
 function openDeleteDialog(permanently: boolean) {
+  if (standaloneArchive.value) {
+    toast.warning(t('standalone_archive.read_only'));
+    return;
+  }
   const file = getFileInfoByPane(getActivePane());
   const id = Number(file?.id || 0);
   if (!id || !file?.name) return;
@@ -1093,6 +1162,10 @@ const renamingFileName = ref<{ name?: string; ext?: string }>({});
 const renameErrorMessage = ref('');
 
 function openRenameDialog() {
+  if (standaloneArchive.value) {
+    toast.warning(t('standalone_archive.read_only'));
+    return;
+  }
   const file = getFileInfoByPane(getActivePane());
   if (!file?.file_path || !file?.name) return;
   if (isOriginalStorageUnavailable(file)) {

@@ -280,6 +280,13 @@
       }
     }
   },
+  "standalone_archive": {
+    "extracting": "Rozbaluji archiv…",
+    "files": "Rozbaleno {count} fotek a videí",
+    "failed": "Archiv se nepodařilo otevřít",
+    "read_only": "Archiv je otevřen jen pro čtení: soubory zde nelze přejmenovat ani smazat.",
+    "quit": "Ukončíte klávesou Esc."
+  },
   "offline": {
     "badge": "Offline",
     "download_to_open": "Před otevřením stáhněte tuto fotografii v aplikaci cloudového úložiště.",

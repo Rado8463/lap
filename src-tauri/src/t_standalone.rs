@@ -4,10 +4,12 @@
 //! (empty DB, default config, own caches and WebView profile) and registers the opened file and
 //! its folder neighbours there, so the regular Image Viewer works on them unchanged.
 
+use crate::t_common;
 use crate::t_config;
 use crate::t_sqlite::{AFile, AFolder, Album};
 use crate::t_utils;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +22,8 @@ struct Launch {
     dir: String,
     /// Started with `--grid`: the thumbnails of the folder are shown first, not a photo.
     grid: bool,
+    /// Started with `--grid <archive>`: the archive (read-only) that `standalone_extract` unpacks into `dir`.
+    archive: Option<String>,
     data_dir: PathBuf,
     /// Persistent `standalone-settings.json` (in the real app-data folder, not in the throw-away one).
     settings_path: Option<PathBuf>,
@@ -28,7 +32,22 @@ struct Launch {
 static LAUNCH: OnceLock<Launch> = OnceLock::new();
 /// Content of `standalone-settings.json` read at startup (one tiny file read, no extra IPC).
 static SAVED_SETTINGS: OnceLock<String> = OnceLock::new();
-static FOLDER_ID: Mutex<Option<i64>> = Mutex::new(None);
+/// The throw-away album and its folders (one per directory of the shown files: an archive has subfolders).
+struct FolderCache {
+    album_id: i64,
+    folders: HashMap<String, i64>,
+}
+static FOLDERS: Mutex<Option<FolderCache>> = Mutex::new(None);
+
+/// Archives the viewer can open (unpacked by 7-Zip).
+const ARCHIVE_EXTS: &[&str] = &["zip", "rar", "7z", "cbz", "cbr", "cb7", "tar"];
+
+fn is_archive_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| ARCHIVE_EXTS.iter().any(|a| a.eq_ignore_ascii_case(e)))
+        .unwrap_or(false)
+}
 /// Start of main(): the common time base of all startup marks (Rust and frontend).
 static START: OnceLock<Instant> = OnceLock::new();
 
@@ -51,7 +70,12 @@ pub fn init_from_args() {
     };
     let Ok(canonical) = arg.canonicalize() else { return };
     let canonical = strip_verbatim(&canonical);
-    let (file_str, dir) = if canonical.is_dir() {
+    // `--grid "archive.zip"`: the archive is unpacked into the throw-away folder (see `standalone_extract`).
+    let archive = (grid && canonical.is_file() && is_archive_path(&canonical)).then(|| canonical.to_string_lossy().to_string());
+    let (file_str, dir) = if let Some(archive) = &archive {
+        // The archive stands for "the opened file" until it is unpacked; `dir` is set once the data folder exists.
+        (archive.clone(), String::new())
+    } else if canonical.is_dir() {
         let dir = canonical.to_string_lossy().to_string();
         // The first photo of the folder (in the order of the thumbnails) stands for "the opened file".
         let Some(first) = list_folder_files(&dir).ok().and_then(|files| files.into_iter().next()) else {
@@ -87,7 +111,12 @@ pub fn init_from_args() {
     unsafe {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir.join("webview"));
     }
-    let _ = LAUNCH.set(Launch { file: file_str, dir, grid, data_dir, settings_path });
+    let dir = if archive.is_some() {
+        data_dir.join("archive").to_string_lossy().to_string()
+    } else {
+        dir
+    };
+    let _ = LAUNCH.set(Launch { file: file_str, dir, grid, archive, data_dir, settings_path });
     // New log for every launch (read it after closing the viewer).
     let _ = std::fs::write(log_path(), "");
     if let Some(age) = process_age_ms() {
@@ -221,6 +250,8 @@ fn strip_verbatim(path: &Path) -> PathBuf {
 pub struct StandaloneFiles {
     pub files: Vec<String>,
     pub index: usize,
+    /// Folder the files lie in (the unpacked archive): the grid names the subfolders relative to it.
+    pub root: String,
 }
 
 /// Natural, case-insensitive ordering ("img2" before "img10").
@@ -258,6 +289,8 @@ pub struct StandaloneBoot {
     pub file: String,
     /// Started with `--grid`: show the thumbnails of the folder first.
     pub grid: bool,
+    /// The archive that is opened (read-only); it is unpacked by `standalone_extract` before the listing.
+    pub archive: Option<String>,
     /// JSON text of the saved settings (None on the first launch or when the file is unreadable).
     pub settings: Option<String>,
 }
@@ -269,6 +302,7 @@ pub fn standalone_boot() -> Option<StandaloneBoot> {
     LAUNCH.get().map(|l| StandaloneBoot {
         file: l.file.clone(),
         grid: l.grid,
+        archive: l.archive.clone(),
         settings: SAVED_SETTINGS.get().cloned(),
     })
 }
@@ -306,11 +340,144 @@ fn list_folder_files(dir: &str) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
+/// Supported files of a folder and all its subfolders, ordered folder by folder (natural order of the names).
+fn list_tree_files(root: &str) -> Vec<String> {
+    let root_path = Path::new(root);
+    let mut files: Vec<String> = walkdir::WalkDir::new(root_path)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.path().to_string_lossy().to_string())
+        .filter(|p| t_utils::get_file_type(p).is_some())
+        .collect();
+    files.sort_by_cached_key(|p| {
+        let path = Path::new(p);
+        let parent = path
+            .parent()
+            .and_then(|d| d.strip_prefix(root_path).ok())
+            .map(|d| d.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        (natural_key(&parent), natural_key(&name))
+    });
+    files
+}
+
+/// 7-Zip (it opens zip, rar, 7z, tar ...): next to Lap.exe, in Program Files, or on the PATH.
+fn find_seven_zip() -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) { &["7z.exe"] } else { &["7zz", "7z", "7za"] };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+        dirs.push(dir);
+    }
+    for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+        if let Some(base) = std::env::var_os(var) {
+            dirs.push(PathBuf::from(base).join("7-Zip"));
+        }
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&paths));
+    }
+    dirs.iter()
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .find(|p| p.is_file())
+}
+
+/// Unpacks the opened archive (only photos and videos) into the throw-away folder with 7-Zip and returns how many
+/// supported files there are. While it runs, the number of unpacked files is sent as `standalone-extract-progress`.
+/// The archive itself is never changed: the viewer works on the unpacked copies, which are deleted on exit.
+// `async`: runs on a worker thread, the window stays responsive while a big archive is unpacked.
+#[tauri::command(async)]
+pub fn standalone_extract(app_handle: tauri::AppHandle) -> Result<usize, String> {
+    use tauri::Emitter;
+    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
+    let archive = launch.archive.as_ref().ok_or("Not an archive launch")?;
+    let seven = find_seven_zip().ok_or("7-Zip was not found. Install 7-Zip to open archives.")?;
+    let out = Path::new(&launch.dir);
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+
+    // Only the file types the viewer shows are unpacked (no documents, no archives inside archives ...).
+    let mut patterns = String::new();
+    for ext in t_common::NORMAL_IMGS
+        .iter()
+        .chain(t_common::FFMPEG_BACKED_IMGS)
+        .chain(t_common::AFFINITY_IMGS)
+        .chain(t_common::RAW_IMGS)
+        .chain(t_common::VIDEOS)
+    {
+        patterns.push_str(&format!("*.{ext}\n"));
+    }
+    let include_path = launch.data_dir.join("archive-include.txt");
+    let error_path = launch.data_dir.join("archive-error.txt");
+    std::fs::write(&include_path, patterns).map_err(|e| e.to_string())?;
+    let error_file = std::fs::File::create(&error_path).map_err(|e| e.to_string())?;
+
+    let mut cmd = std::process::Command::new(&seven);
+    cmd.arg("x")
+        .arg("-y") // answer yes to everything: nothing may wait for input
+        .arg("-aoa") // overwrite duplicates
+        .arg("-bd") // no progress bar
+        .arg("-bso0") // no normal output (only errors, written to a file)
+        .arg(format!("-o{}", out.display()))
+        .arg(format!("-ir@{}", include_path.display()))
+        .arg(archive)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::from(error_file));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    mark("rust: archive: 7-Zip started");
+    let mut child = cmd.spawn().map_err(|e| format!("Cannot start 7-Zip: {e}"))?;
+    let mut last = usize::MAX;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        let done = walkdir::WalkDir::new(out)
+            .into_iter()
+            .flatten()
+            .filter(|e| e.file_type().is_file())
+            .count();
+        if done != last {
+            last = done;
+            let _ = app_handle.emit("standalone-extract-progress", done);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    };
+    mark("rust: archive: 7-Zip finished");
+
+    let count = list_tree_files(&launch.dir).len();
+    // Exit code 1 is only a warning (e.g. one damaged file): what was unpacked is shown.
+    let code = status.code().unwrap_or(-1);
+    if count == 0 {
+        let message = std::fs::read_to_string(&error_path).unwrap_or_default();
+        if message.to_lowercase().contains("password") {
+            return Err("The archive is password protected (not supported).".to_string());
+        }
+        if code > 1 || code < 0 {
+            let message: String = message.trim().chars().take(400).collect();
+            return Err(format!("The archive could not be unpacked (7-Zip code {code}). {message}"));
+        }
+        return Err("The archive contains no photos or videos.".to_string());
+    }
+    Ok(count)
+}
+
 /// Supported files of the opened file's folder (no subfolders) and the opened file's position.
 // `async`: the command runs on a worker thread, so reading a big folder does not block the window.
 #[tauri::command(async)]
 pub fn standalone_list() -> Result<StandaloneFiles, String> {
     let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
+    if launch.archive.is_some() {
+        // All photos of the unpacked archive, folder by folder.
+        let files = list_tree_files(&launch.dir);
+        return Ok(StandaloneFiles { files, index: 0, root: launch.dir.clone() });
+    }
     let mut files = list_folder_files(&launch.dir)?;
     let opened = launch.file.to_lowercase();
     let index = files
@@ -320,51 +487,69 @@ pub fn standalone_list() -> Result<StandaloneFiles, String> {
             files.insert(0, launch.file.clone());
             0
         });
-    Ok(StandaloneFiles { files, index })
+    Ok(StandaloneFiles { files, index, root: launch.dir.clone() })
 }
 
-/// The throw-away album + folder of the opened file's directory (created once, on first use).
-fn ensure_folder_id(app_handle: &tauri::AppHandle, launch: &Launch) -> Result<i64, String> {
-    let mut guard = FOLDER_ID.lock().map_err(|_| "Standalone lock poisoned".to_string())?;
-    match *guard {
-        Some(id) => Ok(id),
-        None => {
-            // Retried: one failed attempt (e.g. a transient database error) used to leave the
-            // album behind, so every later attempt failed too and the viewer stayed black.
-            let mut last_error = String::new();
-            let mut found = None;
-            for attempt in 0..4 {
-                if attempt > 0 {
-                    std::thread::sleep(std::time::Duration::from_millis(40));
-                }
-                let result = (|| -> Result<i64, String> {
+/// The throw-away album (rooted at the opened folder) and the folder row of `dir` (created once, on first use).
+/// An unpacked archive has subfolders: every directory of the shown files gets its own folder row,
+/// because a file's path in the database is its folder's path plus its name.
+fn ensure_folder_id(app_handle: &tauri::AppHandle, launch: &Launch, dir: &str) -> Result<i64, String> {
+    let mut guard = FOLDERS.lock().map_err(|_| "Standalone lock poisoned".to_string())?;
+    if let Some(id) = guard.as_ref().and_then(|c| c.folders.get(dir).copied()) {
+        return Ok(id);
+    }
+    // Retried: one failed attempt (e.g. a transient database error) used to leave the
+    // album behind, so every later attempt failed too and the viewer stayed black.
+    let mut last_error = String::new();
+    let mut found = None;
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        let result = (|| -> Result<(i64, i64), String> {
+            let album_id = match guard.as_ref() {
+                Some(cache) => cache.album_id,
+                None => {
                     t_utils::authorize_directory_scope(app_handle, &launch.dir)?;
                     mark("rust: register: folder scope authorized");
                     let album = match Album::fetch(&launch.dir) {
                         Ok(Some(existing)) => existing,
                         _ => Album::add_album_to_db(&launch.dir)?,
                     };
-                    let album_id = album.id.ok_or("New album has no id")?;
-                    let folder = AFolder::add_to_db(album_id, &launch.dir)?;
-                    folder.id.ok_or_else(|| "New folder has no id".to_string())
-                })();
-                match result {
-                    Ok(id) => {
-                        found = Some(id);
-                        break;
-                    }
-                    Err(e) => {
-                        mark(&format!("rust: register: folder setup failed (attempt {}): {e}", attempt + 1));
-                        last_error = e;
-                    }
+                    album.id.ok_or("New album has no id")?
                 }
+            };
+            let folder = AFolder::add_to_db(album_id, dir)?;
+            let folder_id = folder.id.ok_or_else(|| "New folder has no id".to_string())?;
+            Ok((album_id, folder_id))
+        })();
+        match result {
+            Ok(ids) => {
+                found = Some(ids);
+                break;
             }
-            let id = found.ok_or(last_error)?;
-            *guard = Some(id);
-            mark("rust: register: album and folder added");
-            Ok(id)
+            Err(e) => {
+                mark(&format!("rust: register: folder setup failed (attempt {}): {e}", attempt + 1));
+                last_error = e;
+            }
         }
     }
+    let (album_id, folder_id) = found.ok_or(last_error)?;
+    guard
+        .get_or_insert_with(|| FolderCache { album_id, folders: HashMap::new() })
+        .folders
+        .insert(dir.to_string(), folder_id);
+    mark("rust: register: album and folder added");
+    Ok(folder_id)
+}
+
+/// Directory of a file path (the folder row the file belongs to).
+fn parent_dir_of(file_path: &str, fallback: &str) -> String {
+    Path::new(file_path)
+        .parent()
+        .map(|d| d.to_string_lossy().to_string())
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| fallback.to_string())
 }
 
 /// Register one file in the throw-away DB (on demand, so a big folder is not indexed at once)
@@ -376,7 +561,7 @@ pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> R
     let file_type = t_utils::get_file_type(&file_path)
         .ok_or_else(|| format!("Unsupported file type: {file_path}"))?;
 
-    let folder_id = ensure_folder_id(&app_handle, launch)?;
+    let folder_id = ensure_folder_id(&app_handle, launch, &parent_dir_of(&file_path, &launch.dir))?;
 
     let now = chrono::Utc::now().timestamp_millis();
     let (file, _) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &file_path, file_type, now)).map_err(|e| {
@@ -406,11 +591,11 @@ pub struct StandaloneGridItem {
 #[tauri::command(async)]
 pub fn standalone_register_many(app_handle: tauri::AppHandle, file_paths: Vec<String>) -> Result<Vec<StandaloneGridItem>, String> {
     let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
-    let folder_id = ensure_folder_id(&app_handle, launch)?;
     let now = chrono::Utc::now().timestamp_millis();
     let mut items = Vec::with_capacity(file_paths.len());
     for path in file_paths {
         let Some(file_type) = t_utils::get_file_type(&path) else { continue };
+        let Ok(folder_id) = ensure_folder_id(&app_handle, launch, &parent_dir_of(&path, &launch.dir)) else { continue };
         let Ok((file, _)) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &path, file_type, now)) else { continue };
         let Some(id) = file.id else { continue };
         let name = Path::new(&path)
@@ -447,6 +632,10 @@ pub fn standalone_complete(file_id: i64) -> Result<(), String> {
 /// The size follows the viewer's rule: longest screen side in device pixels, 256 steps, 2048..8192.
 pub fn prewarm_preview(app: &tauri::AppHandle) {
     let Some(launch) = LAUNCH.get() else { return };
+    // The thumbnail grid (and an archive that is not unpacked yet) has no photo to warm up.
+    if launch.grid {
+        return;
+    }
     let Ok(Some(monitor)) = app.primary_monitor() else { return };
     let size = monitor.size();
     let longest = size.width.max(size.height);

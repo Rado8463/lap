@@ -261,6 +261,7 @@ async fn main() {
             t_standalone::standalone_mark,
             t_standalone::standalone_complete,
             t_standalone::standalone_list,
+            t_standalone::standalone_extract,
             t_standalone::standalone_register,
             t_standalone::standalone_register_many,
             t_startup::finish_startup,

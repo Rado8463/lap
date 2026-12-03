@@ -280,6 +280,13 @@
       }
     }
   },
+  "standalone_archive": {
+    "extracting": "Unpacking the archive…",
+    "files": "{count} photos and videos unpacked",
+    "failed": "The archive could not be opened",
+    "read_only": "Archives are opened read-only: files cannot be renamed or deleted here.",
+    "quit": "Press Esc to quit."
+  },
   "offline": {
     "badge": "Offline",
     "download_to_open": "Download this photo in your cloud storage app before opening it.",

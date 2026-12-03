@@ -16,7 +16,8 @@
       <GridView
         ref="gridRef"
         :selected-item-index="selectedIndex"
-        :fileList="fileList"
+        :fileList="gridRows"
+        :group-by="grouped ? GROUP.ALBUM : 0"
         :content-ready="ready"
         :empty-message="emptyMessage"
         :empty-hint="''"
@@ -68,9 +69,14 @@ import { getFileInfo, renameFile } from '@/common/api';
 import MessageBox from '@/components/MessageBox.vue';
 import { useI18n } from 'vue-i18n';
 import { useUIStore } from '@/stores/uiStore';
+import { useToast } from '@/common/toast';
+import { GROUP } from '@/common/constants';
+import { standaloneArchive } from '@/common/standalone';
 
 const props = defineProps<{
   files: string[];
+  /** Folder an opened archive was unpacked to: when the files lie in several folders below it, the grid shows a header per folder. */
+  root?: string;
   currentIndex: number;
   /** The grid stays loaded when hidden (v-show); only the visible one reacts to keys. */
   active: boolean;
@@ -87,6 +93,46 @@ const uiStore = useUIStore();
 const { t } = useI18n();
 const gridRef = ref<any>(null);
 const fileList = ref<any[]>([]);
+const toast = useToast();
+
+// An archive can hold several folders: their photos are shown together, one header row per folder
+// (like the "Album" grouping of the library). `fileList` stays the flat list of the photos (cursor, status bar, keys);
+// only what the GridView draws gets the header rows, and `file_index` points back into `fileList`.
+function relativeDir(filePath: string): string {
+  const norm = (s: string) => s.replace(/\\/g, '/');
+  const path = norm(filePath);
+  const root = norm(props.root || '').replace(/\/+$/, '');
+  const dir = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+  if (root && dir.toLowerCase().startsWith(root.toLowerCase())) return dir.slice(root.length).replace(/^\/+/, '');
+  return dir;
+}
+const archiveName = computed(() => extractFileName(String(standaloneArchive.value || '').split(/[\\/]/).pop() || '').name || '');
+const gridRows = computed<any[]>(() => {
+  const list = fileList.value;
+  if (!props.root || list.length === 0) return list;
+  const dirs = list.map(item => relativeDir(String(item.file_path || '')));
+  if (new Set(dirs).size <= 1) return list;
+  const rows: any[] = [];
+  let start = 0;
+  while (start < list.length) {
+    let end = start;
+    while (end + 1 < list.length && dirs[end + 1] === dirs[start]) end++;
+    const groupId = `dir-${start}`;
+    rows.push({
+      type: 'group',
+      id: `group-row-${groupId}`,
+      group_id: groupId,
+      label: dirs[start] || archiveName.value || '/',
+      count: end - start + 1,
+    });
+    for (let i = start; i <= end; i++) {
+      rows.push({ type: 'item', id: `item-row-${list[i].id}`, group_id: groupId, file_index: i, file: list[i] });
+    }
+    start = end + 1;
+  }
+  return rows;
+});
+const grouped = computed(() => gridRows.value !== fileList.value);
 const ready = ref(false);
 const selectedIndex = ref(Math.max(0, props.currentIndex));
 // Size of the thumbnails: the same range as the size slider of Lap (it depends on the thumbnail quality setting).
@@ -262,6 +308,10 @@ const renamingFileName = ref<{ name?: string; ext?: string }>({});
 const renameErrorMessage = ref('');
 let renamingItem: any = null;
 function openRenameDialog() {
+  if (standaloneArchive.value) {
+    toast.warning(t('standalone_archive.read_only'));
+    return;
+  }
   const item = fileList.value[selectedIndex.value];
   if (!item?.file_path || !item?.name) return;
   renamingItem = item;
