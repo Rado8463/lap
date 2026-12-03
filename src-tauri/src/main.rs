@@ -66,13 +66,14 @@ async fn main() {
 
     // Lap started with an image path (Explorer "Open with"): run as an isolated viewer process.
     t_standalone::init_from_args();
-    // Windows: the WebView2 profile lives in the app data folder (`Lap\EBWebView`), so it moves with the folder
+    // Windows: the WebView2 user data folder is the app data folder itself (WebView2 adds its own `EBWebView` subfolder, as
+    // Tauri's default does), so the profile moves with the folder
     // when an older `com.julyx10.lap` folder is renamed on first start. (The standalone viewer sets its own profile.)
     #[cfg(windows)]
     if !t_standalone::is_active() {
         if let Ok(dir) = t_config::get_app_data_dir() {
             // SAFETY: first thing in main(), before any window or worker thread reads the environment.
-            unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("EBWebView")) };
+            unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &dir) };
         }
         // The browser's disk cache (thumbnails it keeps from `thumb://`, hundreds of MB over time) goes to TEMP instead
         // of the profile. It only holds re-creatable copies. Appended to arguments that may already be set.
