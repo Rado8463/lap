@@ -18,6 +18,8 @@ use std::time::Instant;
 struct Launch {
     file: String,
     dir: String,
+    /// Started with `--grid`: the thumbnails of the folder are shown first, not a photo.
+    grid: bool,
     data_dir: PathBuf,
     /// Persistent `standalone-settings.json` (in the real app-data folder, not in the throw-away one).
     settings_path: Option<PathBuf>,
@@ -38,20 +40,33 @@ const SETTINGS_MAX_BYTES: usize = 256 * 1024;
 /// Call first thing in main(): detects the launch argument and redirects all app data.
 pub fn init_from_args() {
     let _ = START.set(Instant::now());
+    // `Lap.exe "photo"` opens the photo; `Lap.exe --grid "folder"` (or `--grid "photo"`) opens the thumbnails of the folder.
+    // A folder without `--grid` stays a normal start of Lap.
+    let grid = std::env::args_os().skip(1).any(|a| a == "--grid");
     let Some(arg) = std::env::args_os().skip(1).find_map(|a| {
         let path = PathBuf::from(a);
-        path.is_file().then_some(path)
+        (path.is_file() || (grid && path.is_dir())).then_some(path)
     }) else {
         return;
     };
-    let Ok(file) = arg.canonicalize() else { return };
-    let file = strip_verbatim(&file);
-    let file_str = file.to_string_lossy().to_string();
-    if t_utils::get_file_type(&file_str).is_none() {
-        return;
-    }
-    let Some(dir) = file.parent().map(|p| p.to_string_lossy().to_string()) else {
-        return;
+    let Ok(canonical) = arg.canonicalize() else { return };
+    let canonical = strip_verbatim(&canonical);
+    let (file_str, dir) = if canonical.is_dir() {
+        let dir = canonical.to_string_lossy().to_string();
+        // The first photo of the folder (in the order of the thumbnails) stands for "the opened file".
+        let Some(first) = list_folder_files(&dir).ok().and_then(|files| files.into_iter().next()) else {
+            return;
+        };
+        (first, dir)
+    } else {
+        let file_str = canonical.to_string_lossy().to_string();
+        if t_utils::get_file_type(&file_str).is_none() {
+            return;
+        }
+        let Some(dir) = canonical.parent().map(|p| p.to_string_lossy().to_string()) else {
+            return;
+        };
+        (file_str, dir)
     };
 
     // Must be resolved before the data folder is redirected to the throw-away one.
@@ -72,7 +87,7 @@ pub fn init_from_args() {
     unsafe {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir.join("webview"));
     }
-    let _ = LAUNCH.set(Launch { file: file_str, dir, data_dir, settings_path });
+    let _ = LAUNCH.set(Launch { file: file_str, dir, grid, data_dir, settings_path });
     // New log for every launch (read it after closing the viewer).
     let _ = std::fs::write(log_path(), "");
     if let Some(age) = process_age_ms() {
@@ -80,7 +95,7 @@ pub fn init_from_args() {
     }
     mark("rust: args parsed, temp profile created");
     // A big PNG/TIFF takes 0.7 - 3 s to decode: start now, while the window and WebView2 are created.
-    if let Some(launch) = LAUNCH.get() {
+    if let Some(launch) = LAUNCH.get().filter(|l| !l.grid) {
         let file = launch.file.clone();
         std::thread::spawn(move || {
             if crate::t_image::prewarm_decode(&file) {
@@ -241,6 +256,8 @@ pub fn get_standalone_launch() -> Option<String> {
 #[derive(Serialize)]
 pub struct StandaloneBoot {
     pub file: String,
+    /// Started with `--grid`: show the thumbnails of the folder first.
+    pub grid: bool,
     /// JSON text of the saved settings (None on the first launch or when the file is unreadable).
     pub settings: Option<String>,
 }
@@ -251,6 +268,7 @@ pub struct StandaloneBoot {
 pub fn standalone_boot() -> Option<StandaloneBoot> {
     LAUNCH.get().map(|l| StandaloneBoot {
         file: l.file.clone(),
+        grid: l.grid,
         settings: SAVED_SETTINGS.get().cloned(),
     })
 }
@@ -268,12 +286,9 @@ pub fn standalone_save_settings(json: String) -> Result<(), String> {
     t_config::write_atomic(path, &json)
 }
 
-/// Supported files of the opened file's folder (no subfolders) and the opened file's position.
-// `async`: the command runs on a worker thread, so reading a big folder does not block the window.
-#[tauri::command(async)]
-pub fn standalone_list() -> Result<StandaloneFiles, String> {
-    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
-    let mut files: Vec<String> = std::fs::read_dir(&launch.dir)
+/// Supported files of a folder (no subfolders) in natural order of the names.
+fn list_folder_files(dir: &str) -> Result<Vec<String>, String> {
+    let mut files: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
         .flatten()
         .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
@@ -288,6 +303,15 @@ pub fn standalone_list() -> Result<StandaloneFiles, String> {
                 .unwrap_or_default(),
         )
     });
+    Ok(files)
+}
+
+/// Supported files of the opened file's folder (no subfolders) and the opened file's position.
+// `async`: the command runs on a worker thread, so reading a big folder does not block the window.
+#[tauri::command(async)]
+pub fn standalone_list() -> Result<StandaloneFiles, String> {
+    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
+    let mut files = list_folder_files(&launch.dir)?;
     let opened = launch.file.to_lowercase();
     let index = files
         .iter()

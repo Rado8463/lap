@@ -10,6 +10,8 @@ export const standaloneProcess = ref(false);
 
 // Path of the file the viewer was started with (set at startup, so the viewer need not ask again).
 export const standaloneLaunchFile = ref('');
+// Started with `--grid`: the thumbnails of the folder are shown first.
+export const standaloneStartGrid = ref(false);
 
 // Path of the photo whose pixels are on screen now (set by Image.vue once a photo is switched in).
 // The thumbnail grid stays over the viewer until the chosen photo is shown, so the previous photo never flashes.

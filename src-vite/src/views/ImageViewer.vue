@@ -252,7 +252,7 @@
       :key="standaloneGridKey"
       :active="standaloneGridOpen"
       :files="standaloneGridFiles"
-      :current-index="fileIndex"
+      :current-index="fileIndex >= 0 ? fileIndex : standaloneGridStartIndex"
       @select="onStandaloneGridSelect"
       @close="closeStandaloneGrid"
       @exit="closeWindow"
@@ -271,7 +271,7 @@ import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick, defin
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { standaloneViewer, standaloneLaunchFile, standaloneMark, standaloneImageShown } from '@/common/standalone';
+import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneMark, standaloneImageShown } from '@/common/standalone';
 import { openSettingsWindow } from '@/common/openSettings';
 const StandaloneGrid = defineAsyncComponent(() => import('@/components/StandaloneGrid.vue'));
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
@@ -458,6 +458,8 @@ const standaloneGridMounted = ref(false);
 const standaloneGridVisited = ref(false);
 const standaloneGridKey = ref(0);
 const standaloneGridFiles = ref<string[]>([]);
+// Started with `--grid`: no photo is shown yet, the cursor starts on this file.
+const standaloneGridStartIndex = ref(-1);
 function openStandaloneGrid() {
   if (!standaloneViewer.value || standaloneGridOpen.value || standaloneFiles.length === 0) return;
   const same = standaloneGridFiles.value.length === standaloneFiles.length
@@ -636,6 +638,23 @@ async function initStandalone() {
   // The opened photo is shown first, as the only file; the folder listing (read + natural sort of
   // the whole folder, slow for big folders) follows in the background.
   const listing = invoke('standalone_list');   // runs next to the registration of the opened photo
+  if (standaloneStartGrid.value) {
+    // `Lap.exe --grid <folder or photo>`: the thumbnails come first, a photo is shown when one is chosen.
+    try {
+      const result: any = await listing;
+      const files: string[] = result.files || [];
+      if (files.length > 0) {
+        standaloneFiles = files;
+        fileCount.value = files.length;
+        standaloneGridStartIndex.value = Number(result.index) || 0;
+        standaloneMark(`grid start (${files.length} files)`);
+        openStandaloneGrid();
+        return;
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  }
   const opened = standaloneLaunchFile.value || String(await invoke('get_standalone_launch').catch(() => '') || '');
   if (opened) {
     standaloneFiles = [opened];
