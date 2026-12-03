@@ -550,6 +550,10 @@ async fn main() {
                     }
                 }
                 tauri::RunEvent::Exit { .. } => {
+                    // Nothing may keep the closing window on screen while the rest shuts down.
+                    for (_, window) in app_handle.webview_windows() {
+                        let _ = window.hide();
+                    }
                     t_standalone::cleanup();
                     if aptabase_enabled {
                         let _ = app_handle.track_event("app_exited", None);

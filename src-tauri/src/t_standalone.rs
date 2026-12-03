@@ -206,26 +206,17 @@ pub fn intercept_close<R: tauri::Runtime>(window: &tauri::Window<R>) -> bool {
 }
 
 /// Remove the throw-away folder on exit. While this process runs, the folder is not free: the WebView2 profile and
-/// the database are in use (so the delete used to fail silently and the folder stayed in TEMP). It is tried a few times
-/// (WebView2 closes right after the exit event), and what is left is removed by a hidden helper after this process is gone.
+/// the database are in use, so it is not deleted here (that also kept the closing viewer visible for a second or two).
+/// On Windows a hidden helper deletes it after this process is gone (three tries, a few seconds apart); the call returns at once.
 pub fn cleanup() {
     let Some(launch) = LAUNCH.get() else { return };
     let dir = &launch.data_dir;
-    for attempt in 0..8 {
-        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
-            return;
-        }
-        if attempt < 7 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         let d = dir.to_string_lossy();
-        // Two tries (a few seconds apart) in a hidden cmd that outlives this process.
         let script = format!(
-            "/C ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 8 127.0.0.1 >nul & rmdir /s /q \"{d}\""
+            "/C ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 8 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 20 127.0.0.1 >nul & rmdir /s /q \"{d}\""
         );
         let _ = std::process::Command::new("cmd")
             .raw_arg(script)
@@ -235,6 +226,10 @@ pub fn cleanup() {
             // Only CREATE_NO_WINDOW: with DETACHED_PROCESS too, cmd had no console and its `ping` opened a visible one.
             .creation_flags(0x0800_0000)
             .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
