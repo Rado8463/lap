@@ -66,6 +66,14 @@ async fn main() {
 
     // Lap started with an image path (Explorer "Open with"): run as an isolated viewer process.
     t_standalone::init_from_args();
+    // Windows: the WebView2 profile lives in the app data folder (`Lap\EBWebView`), so it moves with the folder
+    // when an older `com.julyx10.lap` folder is renamed on first start. (The standalone viewer sets its own profile.)
+    #[cfg(windows)]
+    if !t_standalone::is_active() {
+        if let Ok(dir) = t_config::get_app_data_dir() {
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("EBWebView"));
+        }
+    }
 
     let startup = t_startup::StartupState::default();
     let builder = tauri::Builder::default();

@@ -460,7 +460,11 @@ pub fn get_app_data_dir() -> Result<PathBuf, String> {
         .map(|p| p.join(app_dir_name))
 }
 
-fn get_app_data_folder_name() -> String {
+/// Folder name of the app data under the OS local data directory, decided once per process.
+static FOLDER_NAME: OnceLock<String> = OnceLock::new();
+
+/// The folder name the app used before: the Tauri identifier (`com.julyx10.lap`).
+fn legacy_folder_name() -> String {
     let identifier = APP_IDENTIFIER
         .get()
         .cloned()
@@ -473,9 +477,52 @@ fn get_app_data_folder_name() -> String {
     }
 }
 
+fn get_app_data_folder_name() -> String {
+    FOLDER_NAME.get_or_init(resolve_folder_name).clone()
+}
+
+#[cfg(not(windows))]
+fn resolve_folder_name() -> String {
+    legacy_folder_name()
+}
+
+/// Windows: the data folder is `%LOCALAPPDATA%\Lap`. A folder of an older version
+/// (`%LOCALAPPDATA%\com.julyx10.lap`) is renamed on first use, so the config, libraries, databases and caches are kept.
+/// If the rename fails (e.g. a file is in use), the old folder keeps being used; nothing is lost or copied.
+#[cfg(windows)]
+fn resolve_folder_name() -> String {
+    let legacy = legacy_folder_name();
+    let new_name = if cfg!(debug_assertions) { "Lap.debug" } else { "Lap" }.to_string();
+    let Some(base) = dirs::data_local_dir() else {
+        return legacy;
+    };
+    let old_dir = base.join(&legacy);
+    let new_dir = base.join(&new_name);
+    if !old_dir.exists() {
+        return new_name;
+    }
+    if new_dir.exists() {
+        // An empty folder (created by something that ran before the migration) does not count.
+        let empty = fs::read_dir(&new_dir).map(|mut d| d.next().is_none()).unwrap_or(false);
+        if !empty {
+            return new_name;
+        }
+        if fs::remove_dir(&new_dir).is_err() {
+            return legacy;
+        }
+    }
+    match fs::rename(&old_dir, &new_dir) {
+        Ok(()) => new_name,
+        Err(e) => {
+            eprintln!("App data folder was not renamed ({}), keeping {}", e, legacy);
+            legacy
+        }
+    }
+}
+
 /// Get the cache directory for app-managed temporary data.
 /// macos: ~/Library/Caches/com.julyx10.lap
-/// windows: C:\Users\<username>\AppData\Local\com.julyx10.lap\cache
+/// windows: C:\Users\<username>\AppData\Local\Lap (the same folder as the app data)
 /// linux: ~/.cache/com.julyx10.lap
 pub fn get_app_cache_dir() -> Result<PathBuf, String> {
     if let Some(dir) = DATA_DIR_OVERRIDE.get() {
