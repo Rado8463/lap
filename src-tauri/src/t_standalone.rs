@@ -232,7 +232,8 @@ pub fn cleanup() {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .creation_flags(0x0800_0000 | 0x0000_0008) // CREATE_NO_WINDOW | DETACHED_PROCESS
+            // Only CREATE_NO_WINDOW: with DETACHED_PROCESS too, cmd had no console and its `ping` opened a visible one.
+            .creation_flags(0x0800_0000)
             .spawn();
     }
 }
