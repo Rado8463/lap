@@ -71,7 +71,8 @@ async fn main() {
     #[cfg(windows)]
     if !t_standalone::is_active() {
         if let Ok(dir) = t_config::get_app_data_dir() {
-            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("EBWebView"));
+            // SAFETY: first thing in main(), before any window or worker thread reads the environment.
+            unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("EBWebView")) };
         }
         // The browser's disk cache (thumbnails it keeps from `thumb://`, hundreds of MB over time) goes to TEMP instead
         // of the profile. It only holds re-creatable copies. Appended to arguments that may already be set.
@@ -81,7 +82,8 @@ async fn main() {
             args.push(' ');
         }
         args.push_str(&format!("--disk-cache-dir=\"{}\"", cache.display()));
-        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args);
+        // SAFETY: as above.
+        unsafe { std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args) };
     }
 
     let startup = t_startup::StartupState::default();
