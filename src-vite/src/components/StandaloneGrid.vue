@@ -37,6 +37,22 @@
         :is-embedded="true"
       />
     </div>
+    <!-- F2: rename the file under the keyboard cursor. -->
+    <MessageBox
+      v-if="showRenameMsgbox"
+      :title="$t('msgbox.rename_file.title')"
+      :showInput="true"
+      :inputText="renamingFileName.name"
+      :inputPlaceholder="$t('msgbox.rename_file.placeholder')"
+      :inputExtension="renamingFileName.ext"
+      :needValidateInput="true"
+      :OkText="$t('msgbox.rename_file.ok')"
+      :cancelText="$t('msgbox.cancel')"
+      :errorMessage="renameErrorMessage"
+      @ok="onRenameFile"
+      @cancel="showRenameMsgbox = false"
+      @reset="renameErrorMessage = ''"
+    />
   </div>
 </template>
 
@@ -44,11 +60,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { config } from '@/common/config';
-import { getThumbUrl } from '@/common/utils';
+import { getThumbUrl, extractFileName, combineFileName } from '@/common/utils';
 import { thumbnailProfile } from '@/common/thumbnailProfiles';
 import GridView from '@/components/GridView.vue';
 import StatusBar from '@/components/StatusBar.vue';
-import { getFileInfo } from '@/common/api';
+import { getFileInfo, renameFile } from '@/common/api';
+import MessageBox from '@/components/MessageBox.vue';
+import { useI18n } from 'vue-i18n';
 import { useUIStore } from '@/stores/uiStore';
 
 const props = defineProps<{
@@ -61,9 +79,12 @@ const emit = defineEmits<{
   (e: 'select', index: number): void;
   (e: 'close'): void;
   (e: 'exit'): void;
+  /** A file was renamed: the viewer updates its own list (viewerIndex = position in the viewer's list). */
+  (e: 'renamed', payload: { index: number; name: string; path: string }): void;
 }>();
 
 const uiStore = useUIStore();
+const { t } = useI18n();
 const gridRef = ref<any>(null);
 const fileList = ref<any[]>([]);
 const ready = ref(false);
@@ -234,6 +255,48 @@ function moveVertical(direction: 'up' | 'down', page: boolean, columns: number) 
   move(selectedIndex.value + (direction === 'down' ? step : -step));
 }
 
+// F2: rename the file under the keyboard cursor. The list keeps its order until the next start
+// (the cursor stays on the renamed file).
+const showRenameMsgbox = ref(false);
+const renamingFileName = ref<{ name?: string; ext?: string }>({});
+const renameErrorMessage = ref('');
+let renamingItem: any = null;
+function openRenameDialog() {
+  const item = fileList.value[selectedIndex.value];
+  if (!item?.file_path || !item?.name) return;
+  renamingItem = item;
+  renamingFileName.value = extractFileName(item.name);
+  renameErrorMessage.value = '';
+  showRenameMsgbox.value = true;
+}
+async function onRenameFile(newName: string) {
+  const item = renamingItem;
+  if (!item) { showRenameMsgbox.value = false; return; }
+  const fileName = combineFileName(newName, renamingFileName.value.ext ?? '');
+  if (fileName === item.name) {
+    showRenameMsgbox.value = false;
+    return;
+  }
+  let newPath;
+  try {
+    newPath = await renameFile(item.id, item.file_path, fileName);
+  } catch (error) {
+    renameErrorMessage.value = `${t('msgbox.rename_file.error')}: ${String(error)}`;
+    return;
+  }
+  if (!newPath) {
+    renameErrorMessage.value = t('msgbox.rename_file.error');
+    return;
+  }
+  item.name = fileName;
+  item.file_path = newPath;
+  if (deepInfo[item.id]) Object.assign(deepInfo[item.id], { name: fileName, file_path: newPath });
+  emit('renamed', { index: item.viewerIndex, name: fileName, path: String(newPath) });
+  showRenameMsgbox.value = false;
+  renameErrorMessage.value = '';
+  renamingItem = null;
+}
+
 // No context menu in the grid, except on the status bar (Customize Status Bar...).
 function onContextMenu(event: MouseEvent) {
   if ((event.target as HTMLElement | null)?.closest?.('[data-grid-statusbar]')) return;
@@ -265,6 +328,7 @@ function handleKeyDown(event: KeyboardEvent) {
     case 'End': move(fileList.value.length - 1); break;
     case 'Enter': if (!event.repeat) onOpen(selectedIndex.value); break;
     case 'Escape': if (!event.repeat) emit('exit'); break;   // Esc in the thumbnails quits the viewer (T goes back to the photo)
+    case 'F2': if (!event.repeat) openRenameDialog(); break;
     case 't': case 'T': if (!event.repeat) emit('close'); break;
     default: handled = false;
   }

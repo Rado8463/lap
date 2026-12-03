@@ -256,6 +256,7 @@
       @select="onStandaloneGridSelect"
       @close="closeStandaloneGrid"
       @exit="closeWindow"
+      @renamed="onStandaloneGridRenamed"
     />
 
   </div>
@@ -485,6 +486,22 @@ function closeStandaloneGrid() {
   if (standaloneGridTimer) { clearTimeout(standaloneGridTimer); standaloneGridTimer = null; }
   standaloneGridTarget = '';
   standaloneGridOpen.value = false;
+}
+// A file was renamed in the thumbnails (F2): the lists and caches of the viewer follow.
+function onStandaloneGridRenamed(payload: { index: number; name: string; path: string }) {
+  const { index, name, path } = payload;
+  if (index < 0 || index >= standaloneFiles.length) return;
+  standaloneFiles[index] = path;
+  if (index < standaloneGridFiles.value.length) standaloneGridFiles.value[index] = path;   // keeps the grid "unchanged" (no reload)
+  const info = standaloneInfo.get(index);
+  if (info) Object.assign(info, { name, file_path: path });
+  const id = standaloneIds.get(index);
+  if (id) {
+    const changes = { name, file_path: path };
+    applyFileMetaToPanes(id, changes);
+    syncFileMetaToContent(id, changes);
+  }
+  if (fileIndex.value >= 0) neighborFilePaths.value = standaloneNeighbors(fileIndex.value);
 }
 function onStandaloneGridSelect(index: number) {
   if (index < 0 || index >= standaloneFiles.length || index === fileIndex.value) {
