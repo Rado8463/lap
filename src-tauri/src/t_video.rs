@@ -1048,10 +1048,13 @@ pub enum VideoAction {
     Transcode,
 }
 
-/// Folder of the transcoded/remuxed videos: inside the app's own cache folder (`Lap` on Windows) like the other caches,
-/// not in the folder Tauri derives from the app identifier.
+/// Folder of the transcoded/remuxed videos: `Lap-Video-Cache` in TEMP (the files are re-creatable copies, so they do not
+/// belong in the app data folder). The standalone viewer keeps them in its throw-away folder, which is removed on exit.
 fn video_cache_dir() -> Result<PathBuf, String> {
-    crate::t_config::get_app_cache_dir().map(|d| d.join("video_cache"))
+    if crate::t_standalone::is_active() {
+        return crate::t_config::get_app_cache_dir().map(|d| d.join("video_cache"));
+    }
+    Ok(std::env::temp_dir().join("Lap-Video-Cache"))
 }
 
 pub fn init_video_cache(_app: &AppHandle) {
