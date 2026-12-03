@@ -1048,8 +1048,14 @@ pub enum VideoAction {
     Transcode,
 }
 
-pub fn init_video_cache(app: &AppHandle) {
-    if let Ok(d) = app.path().app_cache_dir().map(|d| d.join("video_cache")) {
+/// Folder of the transcoded/remuxed videos: inside the app's own cache folder (`Lap` on Windows) like the other caches,
+/// not in the folder Tauri derives from the app identifier.
+fn video_cache_dir() -> Result<PathBuf, String> {
+    crate::t_config::get_app_cache_dir().map(|d| d.join("video_cache"))
+}
+
+pub fn init_video_cache(_app: &AppHandle) {
+    if let Ok(d) = video_cache_dir() {
         if !d.exists() {
             let _ = std::fs::create_dir_all(&d);
         }
@@ -1058,7 +1064,7 @@ pub fn init_video_cache(app: &AppHandle) {
 
 #[tauri::command]
 pub async fn clear_video_cache(
-    app: AppHandle,
+    _app: AppHandle,
     state: tauri::State<'_, VideoManager>,
 ) -> Result<(), String> {
     {
@@ -1073,7 +1079,7 @@ pub async fn clear_video_cache(
     // Windows Fix: Give the OS a moment to release file handles after killing processes
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
-    if let Ok(d) = app.path().app_cache_dir().map(|d| d.join("video_cache")) {
+    if let Ok(d) = video_cache_dir() {
         if d.exists() {
             let _ = tokio::fs::remove_dir_all(&d).await;
             let _ = tokio::fs::create_dir_all(&d).await;
@@ -1221,11 +1227,7 @@ pub async fn prepare_video(
     #[cfg(target_os = "macos")]
     let mut try_software_enc = false;
 
-    let temp_dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("video_cache");
+    let temp_dir = video_cache_dir()?;
     if !temp_dir.exists() {
         let _ = tokio::fs::create_dir_all(&temp_dir).await;
     }
