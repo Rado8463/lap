@@ -585,6 +585,8 @@ const checkerOn = computed(() => config.settings.transparencyChecker === true);
 const checkerA = computed(() => String(config.settings.transparencyCheckerA || '#ffffff'));
 const checkerB = computed(() => String(config.settings.transparencyCheckerB || '#cccccc'));
 const checkerSize = computed(() => Math.min(64, Math.max(2, Number(config.settings.transparencyCheckerSize) || 8)));
+// The photo on screen has a saved or locked viewport (its zoom was restored, not reached by a zoom animation).
+const restoredViewport = (index: number) => index === activeImage.value && (hasSavedViewport.value || viewportLocked.value);
 const getImageStyle = (index: number) => {
   const size = imageSize.value[index];
   const pixelated = pixelatedMain(index);
@@ -625,8 +627,11 @@ const getImageStyle = (index: number) => {
   // A layer promoted with will-change: transform is rasterised once and then only scaled by the GPU (bilinear), which
   // ignores image-rendering: the pixelated picture would stay smooth. Without the hint the browser rasterises it again
   // at the zoom shown, with hard pixel edges (the tile layer does the same).
-  willChange: isHugeLayout(index) || pixelated ? 'auto' : 'transform',
-  backfaceVisibility: isHugeLayout(index) || pixelated ? 'visible' : 'hidden',
+  // The same for a photo with a saved or locked viewport: its zoom is restored without an animation, and a layer with
+  // will-change: transform would keep the raster scale it had at fit and only stretch it (a blurred picture, like an
+  // enlarged preview, until the photo is left and opened again).
+  willChange: isHugeLayout(index) || pixelated || restoredViewport(index) ? 'auto' : 'transform',
+  backfaceVisibility: isHugeLayout(index) || pixelated || restoredViewport(index) ? 'visible' : 'hidden',
   pointerEvents: 'auto',
   // Visible only through transparent pixels (PNG, PSD, TIFF ...).
   backgroundColor: slotDecoded.value[index]
