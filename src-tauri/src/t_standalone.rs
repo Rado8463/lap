@@ -680,7 +680,7 @@ pub fn prewarm_preview(app: &tauri::AppHandle) {
     mark(&format!("rust: preview warm-up started ({edge} px)"));
     tauri::async_runtime::spawn(async move {
         // Same options as the viewer's defaults (sharpness 40, Lanczos, kept on disk).
-        let opts = crate::t_image::FitOpts { sharp: 40, filter: 0, disk: true, hq: false, up_sharp: None };
+        let opts = crate::t_image::FitOpts { sharp: 40, filter: 0, disk: true, hq: false };
         let produced = crate::t_image::get_fit_preview(&file, edge, opts).await.is_some();
         mark(&format!("rust: preview warm-up finished (produced: {produced})"));
     });

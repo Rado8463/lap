@@ -743,22 +743,6 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.hybrid_upscale_sharpness') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.hybrid_upscale_sharpness_hint') }}
-                </div>
-              </div>
-              <select class="select select-bordered select-sm min-w-32" v-model.number="config.settings.hybridUpscaleSharpness" :disabled="config.settings.zoomPixelated === true">
-                <option :value="0">{{ $t('settings.image_view.hybrid_upscale_sharpness_off') }}</option>
-                <option :value="20">20</option>
-                <option :value="40">40</option>
-                <option :value="60">60</option>
-                <option :value="80">80</option>
-                <option :value="100">100</option>
-              </select>
-            </div>
-            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.zoom_pixelated') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.zoom_pixelated_hint') }}
@@ -2932,11 +2916,8 @@ watch(() => config.settings.hybridSharpness, (newValue) => {
 watch(() => config.settings.hybridTileSharpness, (newValue) => {
   emit('settings-hybridTileSharpness-changed', newValue);
 });
-watch(() => config.settings.hybridUpscaleSharpness, (newValue) => {
-  emit('settings-hybridUpscaleSharpness-changed', newValue);
-});
 watch(() => config.settings.zoomPixelated, (newValue) => {
-  emit('settings-zoomPixelated-changed', newValue === true);
+  emit('settings-zoomPixelated-changed', newValue !== false);
 });
 watch(() => config.settings.hybridPreview, (newValue) => {
   emit('settings-hybridPreview-changed', newValue !== false);

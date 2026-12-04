@@ -2009,9 +2009,6 @@ pub struct FitOpts {
     /// Region previews: decode JPEGs at full resolution and let Lanczos do the whole reduction
     /// (sharper, slower) instead of letting the decoder pre-shrink them.
     pub hq: bool,
-    /// Region previews: Some(amount 0-100) lets a region be enlarged by the backend (otherwise a region is never
-    /// upscaled and the browser enlarges it) and sharpens it afterwards; None keeps the old behaviour.
-    pub up_sharp: Option<u32>,
 }
 
 // ---- Test switches (Settings > Test) ----------------------------------------------------------
@@ -2077,49 +2074,6 @@ fn unsharp_vert_rows(raw: &[u8], horiz: &[u16], out: &mut [u8], y0: usize, w: us
             let v = src + (detail16 * amount) / (16 * 100);
             orow[i] = v.clamp(0, 255) as u8;
         }
-    }
-}
-
-/// Unsharp mask for a region enlarged by the backend: `passes` of a 1-2-1 blur (horizontal + vertical) give a
-/// radius that grows with the enlargement, so the soft edges made by the resampling are really steepened.
-/// `amount_pct` as in `unsharp_rgb8` (100 adds the full detail difference once).
-fn unsharp_enlarged(raw: &mut [u8], w: usize, h: usize, amount_pct: u32, passes: u32) {
-    if amount_pct == 0 || passes == 0 || w < 3 || h < 3 || raw.len() != w * h * 3 {
-        return;
-    }
-    let stride = w * 3;
-    let mut blur = raw.to_vec();
-    let mut tmp = vec![0u8; raw.len()];
-    for _ in 0..passes {
-        for y in 0..h {
-            let row = y * stride;
-            for x in 0..w {
-                let xl = if x == 0 { 0 } else { x - 1 };
-                let xr = if x + 1 == w { x } else { x + 1 };
-                for c in 0..3 {
-                    let a = blur[row + xl * 3 + c] as u32;
-                    let b = blur[row + x * 3 + c] as u32;
-                    let d = blur[row + xr * 3 + c] as u32;
-                    tmp[row + x * 3 + c] = ((a + 2 * b + d + 2) / 4) as u8;
-                }
-            }
-        }
-        for y in 0..h {
-            let yu = if y == 0 { 0 } else { y - 1 };
-            let yd = if y + 1 == h { y } else { y + 1 };
-            for i in 0..stride {
-                let a = tmp[yu * stride + i] as u32;
-                let b = tmp[y * stride + i] as u32;
-                let d = tmp[yd * stride + i] as u32;
-                blur[y * stride + i] = ((a + 2 * b + d + 2) / 4) as u8;
-            }
-        }
-    }
-    let amount = amount_pct as i32;
-    for (p, b) in raw.iter_mut().zip(blur.iter()) {
-        let s = *p as i32;
-        let v = s + (s - *b as i32) * amount / 100;
-        *p = v.clamp(0, 255) as u8;
     }
 }
 
@@ -2261,7 +2215,7 @@ fn jpeg_region_jpeg(file_path: &str, rect: (u32, u32, u32, u32), out_w: u32, opt
         return Err("Empty region".to_string());
     }
     let (reg_w, reg_h) = (x1 - x0, y1 - y0);
-    let out_w = if opts.up_sharp.is_some() { out_w.clamp(1, 16384) } else { out_w.clamp(1, reg_w) };
+    let out_w = out_w.clamp(1, reg_w);
     let out_h = ((reg_h as f64 * out_w as f64 / reg_w as f64).round() as u32).max(1);
     // Largest DCT downscale that still leaves at least the output size.
     // In high-quality mode keep at least 4x oversampling before the DCT shrink, so the final
@@ -2332,13 +2286,6 @@ fn resize_view_encode(
     let t_sharp = std::time::Instant::now();
     if (reg_w as f64) > out_w as f64 * 1.05 {
         unsharp_rgb8(&mut buffer, out_w as usize, out_h as usize, opts.sharp);
-    } else if let Some(amount) = opts.up_sharp {
-        // Enlarged by the backend: sharpen the enlarged picture (not the source), with a radius that grows with the enlargement.
-        let factor = out_w as f64 / reg_w.max(1) as f64;
-        if factor > 1.05 {
-            let passes = (factor.round() as u32).clamp(1, 4);
-            unsharp_enlarged(&mut buffer, out_w as usize, out_h as usize, amount, passes);
-        }
     }
     let sharp_ms = t_sharp.elapsed().as_millis();
     let resized = RgbImage::from_raw(out_w, out_h, buffer).ok_or_else(|| "Failed to build region image".to_string())?;
@@ -2376,7 +2323,7 @@ fn rgb_region_jpeg(
         return Err("Empty region".to_string());
     }
     let (reg_w, reg_h) = (x1 - x0, y1 - y0);
-    let out_w = if opts.up_sharp.is_some() { out_w.clamp(1, 16384) } else { out_w.clamp(1, reg_w) };
+    let out_w = out_w.clamp(1, reg_w);
     let out_h = ((reg_h as f64 * out_w as f64 / reg_w as f64).round() as u32).max(1);
     // The half-size copy is good enough when the output is at most half of the region (still a downscale).
     if let Some(hf) = half {
@@ -2838,10 +2785,10 @@ pub async fn get_region_preview(file_path: &str, rect: (u32, u32, u32, u32), out
         "psd" | "psb" => 2,
         _ => return None,
     };
-    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: false, hq: opts.hq, up_sharp: opts.up_sharp.map(|v| v.min(100)) };
+    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: false, hq: opts.hq };
     // The last few regions are kept: a repeated zoom to the same place is instant.
     let cache_key = psd_cache_key(file_path).map(|(mtime, len)| {
-        format!("{}\u{0}{}\u{0}{}\u{0}{:?}\u{0}{}\u{0}{}\u{0}{}\u{0}{:?}", file_path, mtime, len, rect, out_w, opts.sharp, opts.filter, opts.up_sharp)
+        format!("{}\u{0}{}\u{0}{}\u{0}{:?}\u{0}{}\u{0}{}\u{0}{}", file_path, mtime, len, rect, out_w, opts.sharp, opts.filter)
     });
     if let Some(key) = &cache_key {
         if let Ok(cache) = REGION_CACHE.lock() {
@@ -2929,7 +2876,7 @@ pub async fn get_fit_preview(file_path: &str, max_edge: u32, opts: FitOpts) -> O
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())?;
     let bg = PNG_ALPHA_BG.load(std::sync::atomic::Ordering::Relaxed);
-    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: opts.disk, hq: opts.hq, up_sharp: None };
+    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: opts.disk, hq: opts.hq };
     // The "fit-" prefix means the preview is also kept on disk, "fitm-" memory only.
     let tag = format!(
         "{}-{}-{}-{}-{}",

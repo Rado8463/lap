@@ -422,9 +422,6 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-standaloneSettingsWindow-changed', (event) => {
     config.settings.standaloneSettingsWindow = event.payload
   })
-  listen('settings-hybridUpscaleSharpness-changed', (event) => {
-    config.settings.hybridUpscaleSharpness = event.payload
-  })
   listen('settings-zoomPixelated-changed', (event) => {
     config.settings.zoomPixelated = event.payload
   })
