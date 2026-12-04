@@ -419,6 +419,12 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-hybridTileSharpness-changed', (event) => {
     config.settings.hybridTileSharpness = event.payload
   })
+  listen('settings-hybridUpscaleSharpness-changed', (event) => {
+    config.settings.hybridUpscaleSharpness = event.payload
+  })
+  listen('settings-zoomPixelated-changed', (event) => {
+    config.settings.zoomPixelated = event.payload
+  })
   listen('settings-hybridTileHoverMs-changed', (event) => {
     config.settings.hybridTileHoverMs = event.payload
   })

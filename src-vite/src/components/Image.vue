@@ -613,6 +613,8 @@ const getImageStyle = (index: number) => {
   width: `${size.width / k}px`,
   height: `${size.height / k}px`,
   maxWidth: 'none', // Override Tailwind's img max-width: 100%; zoom handles fitting.
+  // Pixelated mode: the original enlarged beyond 100 % shows hard pixel edges (tiles do the same in tileOverlayImgStyle).
+  imageRendering: pixelatedZoom() && scale.value[index] * dpr > 1.02 && slotShowsOriginal(index) ? 'pixelated' : undefined,
   transform: `translate3d(${tx}px, ${ty}px, 0)
               scale(${scale.value[index] * k})
               rotate(${imageRotate.value[index]}deg)`,
@@ -1085,6 +1087,28 @@ watch(tileOverlay, (o) => {
   if (!o) { tileReadySrc.value = ''; tileShownPrev.value = null; }
 });
 
+// Zoomed beyond 100 %: how the enlargement is made. Pixelated mode (like Photoshop's nearest neighbour) lets the
+// browser show every source pixel as a sharp block; otherwise the browser smooths it. With "sharpening of enlarged
+// photos" the backend enlarges the tile itself and sharpens it afterwards (not combined with the pixelated mode).
+const MAX_ENLARGED_TILE_PX = 8192;
+function pixelatedZoom(): boolean {
+  return config.settings.zoomPixelated === true;
+}
+function upscaleSharpness(): number {
+  if (pixelatedZoom()) return 0;
+  return Math.min(100, Math.max(0, Number(config.settings.hybridUpscaleSharpness ?? 0)));
+}
+// Query part asking the backend for an enlarged, sharpened tile ('' = a tile is never enlarged by the backend).
+function tileUpscaleQuery(): string {
+  const up = upscaleSharpness();
+  return up > 0 ? `&upsharp=${up}` : '';
+}
+// The picture in the slot is the original (not a smaller preview): its pixels can be shown pixelated.
+function slotShowsOriginal(index: number): boolean {
+  const info = hybridSlot.value[index];
+  return !info || (!!info.fullSrc && imageSrc.value[index] === info.fullSrc);
+}
+
 function tileOverlayImgStyle(index: number, tile?: TileOverlay | null) {
   const o = tile ?? tileOverlay.value;
   const size = imageSize.value[index];
@@ -1096,10 +1120,12 @@ function tileOverlayImgStyle(index: number, tile?: TileOverlay | null) {
   const density = o.outW / Math.max(1, o.x1 - o.x0);   // tile pixels per source pixel
   const wanted = (scale.value[index] || 1) * dpr;     // screen pixels per source pixel
   const crisp = wanted > 0 && Math.abs(density / wanted - 1) < 0.02;
+  // Pixelated mode: a tile the browser has to enlarge (zoom above 100 %) keeps hard pixel edges.
+  const enlargedByBrowser = pixelatedZoom() && wanted > density * 1.02;
   return {
     position: 'absolute',
     maxWidth: 'none',
-    imageRendering: crisp ? 'pixelated' : 'auto',
+    imageRendering: crisp || enlargedByBrowser ? 'pixelated' : 'auto',
     left: `${(o.x0 / size.width) * 100}%`,
     top: `${(o.y0 / size.height) * 100}%`,
     width: `${((o.x1 - o.x0) / size.width) * 100}%`,
@@ -1135,7 +1161,10 @@ function computeTileRequest(slot: number, margin: number = TILE_MARGIN): 'hide' 
   const y0 = Math.floor(clampY(toV(0) - my));
   const y1 = Math.ceil(clampY(toV(cont.height) + my));
   if (x1 - x0 < 1 || y1 - y0 < 1) return 'hide';
-  const outW = Math.max(1, Math.min(x1 - x0, Math.round((x1 - x0) * s * dpr)));
+  // Normally a tile is never bigger than its source pixels (the browser enlarges it); with sharpening of enlarged
+  // photos the backend makes it as big as the screen needs (about the size of the window, whatever the zoom).
+  const wantOut = Math.round((x1 - x0) * s * dpr);
+  const outW = Math.max(1, upscaleSharpness() > 0 ? Math.min(MAX_ENLARGED_TILE_PX, wantOut) : Math.min(x1 - x0, wantOut));
   return { x0, y0, x1, y1, outW, vx0, vy0, vx1, vy1 };
 }
 
@@ -1208,7 +1237,7 @@ function tileRegionUrl(info: HybridInfo, x0: number, y0: number, x1: number, y1:
   if (!base) return '';
   const sharp = tileSharpness();
   const filter = Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)));
-  return withQuery(base, `region=${x0},${y0},${x1},${y1}&out=${outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}`);
+  return withQuery(base, `region=${x0},${y0},${x1},${y1}&out=${outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}${tileUpscaleQuery()}`);
 }
 
 function prefetchTileAround(u: number, v: number) {
@@ -1380,7 +1409,7 @@ async function runTileOverlay() {
   const sharp = tileSharpness();
   const filter = Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)));
   const fetchTile = async (r: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>, kind: string) => {
-    const src = withQuery(base, `region=${r.x0},${r.y0},${r.x1},${r.y1}&out=${r.outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}`);
+    const src = withQuery(base, `region=${r.x0},${r.y0},${r.x1},${r.y1}&out=${r.outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}${tileUpscaleQuery()}`);
     const startedAt = performance.now();
     const img = new Image();
     img.decoding = 'async';
@@ -1393,7 +1422,12 @@ async function runTileOverlay() {
     }
     noteTileTiming(kind, startedAt, r.outW, Math.round(r.outW * (r.y1 - r.y0) / (r.x1 - r.x0)));
     // The backend sharpens only a really downscaled region (more than 5 % fewer pixels than the source).
-    if (config.settings.showLoadTiming) sharpInfo.value = (r.x1 - r.x0) > r.outW * 1.05 ? `sharp ${sharp} (tile)` : 'sharp off (tile 1:1 or enlarged)';
+    if (config.settings.showLoadTiming) {
+      const up = upscaleSharpness();
+      sharpInfo.value = (r.x1 - r.x0) > r.outW * 1.05 ? `sharp ${sharp} (tile)`
+        : (up > 0 && r.outW > (r.x1 - r.x0) * 1.05 ? `sharp ${up} (enlarged tile)`
+          : (pixelatedZoom() && r.outW <= (r.x1 - r.x0) * 1.05 ? 'sharp off (tile 1:1, pixelated when enlarged)' : 'sharp off (tile 1:1 or enlarged)'));
+    }
     if (seq === tileSeq && imageFilePath.value[activeImage.value] === info.path) {
       tileOverlay.value = { path: info.path, src, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, outW: r.outW };
     }
@@ -2397,7 +2431,7 @@ const updatePosition = () => {
 watch(rawDisplayKey, () => { preloadCache.clear(); fullCache.clear(); fullPixels.clear(); hybridLayouts.clear(); }, { flush: 'sync' });
 watch(() => [config.settings.hybridPreview, config.settings.hybridSharpness, config.settings.hybridFilter], () => { preloadCache.clear(); fullCache.clear(); fullPixels.clear(); hybridLayouts.clear(); });
 // Tiles made with another sharpening are dropped; the view asks for new ones.
-watch(() => [config.settings.hybridTileSharpness, config.settings.hybridFilter], () => {
+watch(() => [config.settings.hybridTileSharpness, config.settings.hybridFilter, config.settings.hybridUpscaleSharpness, config.settings.zoomPixelated], () => {
   tilePre = null;
   tilePreImg = null;
   tileOverlay.value = null;
