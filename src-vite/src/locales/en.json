@@ -1769,6 +1769,7 @@
       "load_timing_field_lastTile": "Tile source",
       "load_timing_field_phases": "Tile phases (resize, sharpen, encode)",
       "load_timing_field_path": "File path",
+      "load_timing_field_sharp": "Sharpening used",
       "info_tip": "Info tooltip in viewer",
       "info_tip_hint": "Shows file name and details in the top left corner of the viewer. Toggle with the I key.",
       "viewport_lock_mode": "Viewport lock mode",

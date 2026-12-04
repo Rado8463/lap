@@ -1392,6 +1392,8 @@ async function runTileOverlay() {
       throw e;
     }
     noteTileTiming(kind, startedAt, r.outW, Math.round(r.outW * (r.y1 - r.y0) / (r.x1 - r.x0)));
+    // The backend sharpens only a really downscaled region (more than 5 % fewer pixels than the source).
+    if (config.settings.showLoadTiming) sharpInfo.value = (r.x1 - r.x0) > r.outW * 1.05 ? `sharp ${sharp} (tile)` : 'sharp off (tile 1:1 or enlarged)';
     if (seq === tileSeq && imageFilePath.value[activeImage.value] === info.path) {
       tileOverlay.value = { path: info.path, src, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, outW: r.outW };
     }
@@ -1695,8 +1697,16 @@ onMounted(() => { void nextTick(measureInfoTip); });
 
 // ---- Load timing (diagnostics, enabled by settings.showLoadTiming) ----------
 const loadTimingText = ref('');
-const loadTimingShown = computed(() => filterLoadTiming(loadTimingText.value, parseLoadTimingFields(config.settings.loadTimingFields)));
-watch(() => config.settings.showLoadTiming, (on) => { if (!on) loadTimingText.value = ''; });
+// Sharpening really applied to what is on screen (last part of the tooltip): the preview's or the tile's value, or
+// "off" where the backend does not sharpen (original shown as it is, 1:1 or enlarged tile).
+const sharpInfo = ref('');
+const loadTimingShown = computed(() => {
+  const fields = parseLoadTimingFields(config.settings.loadTimingFields);
+  const base = filterLoadTiming(loadTimingText.value, fields);
+  if (!sharpInfo.value || !fields.includes('sharp')) return base;
+  return base ? `${base} | ${sharpInfo.value}` : sharpInfo.value;
+});
+watch(() => config.settings.showLoadTiming, (on) => { if (!on) { loadTimingText.value = ''; sharpInfo.value = ''; } });
 function reportLoadTiming(path: string, t0: number, loaded: LoadedImage, tSlot: number, tPaint: number, fromCache: boolean, stageMs = 0) {
   if (!config.settings.showLoadTiming) { loadTimingText.value = ''; return; }
   const r = (n: number) => Math.round(n);
@@ -1710,6 +1720,7 @@ function reportLoadTiming(path: string, t0: number, loaded: LoadedImage, tSlot: 
     loaded.layout ? `${loaded.layout.width}x${loaded.layout.height} (fit ${loaded.naturalWidth}px)` : `${loaded.naturalWidth}x${loaded.naturalHeight}`,
   ].filter(Boolean);
   loadTimingText.value = parts.join(' | ');
+  sharpInfo.value = loaded.layout ? `sharp ${Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)))} (preview)` : 'sharp off (original)';
   console.info('[lap-load]', path, loadTimingText.value);
 }
 

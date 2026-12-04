@@ -44,7 +44,7 @@ export function toggleInfoTip() {
 
 // Parts of the debug tooltip with the load timings; the user picks which are shown (default: all).
 export const LOAD_TIMING_FIELDS = [
-  'fetch', 'decode', 'stage', 'show', 'total', 'size', 'full', 'tile', 'ramMode', 'ramInfo', 'lastTile', 'phases', 'path',
+  'fetch', 'decode', 'stage', 'show', 'total', 'size', 'full', 'tile', 'ramMode', 'ramInfo', 'lastTile', 'phases', 'path', 'sharp',
 ] as const;
 export type LoadTimingField = (typeof LOAD_TIMING_FIELDS)[number];
 
