@@ -2243,8 +2243,10 @@ static TILE_PHASES: Lazy<std::sync::Mutex<String>> = Lazy::new(|| std::sync::Mut
 fn resize_region_encode(oriented: RgbImage, reg_w: u32, out_w: u32, out_h: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let (cw, ch) = oriented.dimensions();
     if cw == out_w && ch == out_h {
+        // A 1:1 tile (zoom 100 % or more) shows the source pixels as they are: the higher quality of the full-size
+        // previews. A downscaled tile is smoothed by the resize anyway and keeps the quality of the fit preview.
         let t = std::time::Instant::now();
-        let data = crate::t_jpeg::encode_rgb8_ex(&oriented, FIT_PREVIEW_JPEG_QUALITY, true)?;
+        let data = crate::t_jpeg::encode_rgb8_ex(&oriented, PNG_VIEWER_JPEG_QUALITY, true)?;
         if let Ok(mut p) = TILE_PHASES.lock() {
             *p = format!("{}x{} 1:1, encode {} ms", cw, ch, t.elapsed().as_millis());
         }

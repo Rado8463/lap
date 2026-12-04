@@ -1645,7 +1645,8 @@ const JPEG_QUALITY_FIT = 92;
 function jpegInfoText(index: number): string {
   const path = imageFilePath.value[index];
   const tile = tileOverlay.value;
-  if (tile && tile.path === path) return `tile JPEG q${JPEG_QUALITY_FIT}`;
+  // A 1:1 tile (zoom 100 % or more) has the higher quality, a downscaled one the quality of the fit preview.
+  if (tile && tile.path === path) return `tile JPEG q${tile.outW >= tile.x1 - tile.x0 ? JPEG_QUALITY_FULL : JPEG_QUALITY_FIT}`;
   const info = hybridSlot.value[index];
   if (info && info.path === path && !(info.fullSrc && imageSrc.value[index] === info.fullSrc)) return `preview JPEG q${JPEG_QUALITY_FIT}`;
   if (!shownAsAppJpeg(index)) return '';
