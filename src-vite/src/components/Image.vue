@@ -1640,6 +1640,22 @@ function shownAsAppJpeg(index: number): boolean {
   return /^(http:\/\/preview\.localhost|preview:\/\/localhost)\//.test(src) && !/[?&]fit=/.test(src) && !['jpg', 'jpeg', 'jpe'].includes(ext);
 }
 
+// JPEG qualities of the backend (PNG_VIEWER_JPEG_QUALITY and FIT_PREVIEW_JPEG_QUALITY in t_image.rs): keep them in step.
+const JPEG_QUALITY_FULL = 97;
+const JPEG_QUALITY_FIT = 92;
+// What JPEG is on screen: a tile or the fit preview of the backend (q92), a full-resolution JPEG made by the app (q97 for
+// PNG, BMP, TIFF, PSD), or '' when the file itself is shown.
+function jpegInfoText(index: number): string {
+  const path = imageFilePath.value[index];
+  const tile = tileOverlay.value;
+  if (tile && tile.path === path) return `tile JPEG q${JPEG_QUALITY_FIT}`;
+  const info = hybridSlot.value[index];
+  if (info && info.path === path && !(info.fullSrc && imageSrc.value[index] === info.fullSrc)) return `preview JPEG q${JPEG_QUALITY_FIT}`;
+  if (!shownAsAppJpeg(index)) return '';
+  const ext = getFileExtension(path || '').toLowerCase();
+  return ['png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(ext) ? `full-res JPEG q${JPEG_QUALITY_FULL}` : 'JPEG (made by the app)';
+}
+
 function buildInfoTipLine(fields: InfoTipField[]): string {
   const segments: string[] = [];
   const index = activeImage.value;
@@ -1744,7 +1760,8 @@ const loadTimingShown = computed(() => {
   const base = filterLoadTiming(loadTimingText.value, fields);
   const extra: string[] = [];
   if (sharpInfo.value && fields.includes('sharp')) extra.push(sharpInfo.value);
-  if (fields.includes('jpeg') && shownAsAppJpeg(activeImage.value)) extra.push('JPEG (made by the app)');
+  const jpeg = fields.includes('jpeg') ? jpegInfoText(activeImage.value) : '';
+  if (jpeg) extra.push(jpeg);
   return [base, ...extra].filter(Boolean).join(' | ');
 });
 // The timing text is kept up to date also while the tooltip is hidden (it is cheap), so switching it on shows the
