@@ -587,6 +587,7 @@ const checkerB = computed(() => String(config.settings.transparencyCheckerB || '
 const checkerSize = computed(() => Math.min(64, Math.max(2, Number(config.settings.transparencyCheckerSize) || 8)));
 const getImageStyle = (index: number) => {
   const size = imageSize.value[index];
+  const pixelated = pixelatedMain(index);
   const k = layoutShrink(index);
   // Box of size/k scaled about its centre by s*k; the translation compensates the moved centre.
   const comp = 1 - 1 / k;
@@ -614,15 +615,18 @@ const getImageStyle = (index: number) => {
   height: `${size.height / k}px`,
   maxWidth: 'none', // Override Tailwind's img max-width: 100%; zoom handles fitting.
   // Pixelated mode: the original enlarged beyond 100 % shows hard pixel edges (tiles do the same in tileOverlayImgStyle).
-  imageRendering: pixelatedMain(index) ? 'pixelated' : undefined,
+  imageRendering: pixelated ? 'pixelated' : undefined,
   transform: `translate3d(${tx}px, ${ty}px, 0)
               scale(${scale.value[index] * k})
               rotate(${imageRotate.value[index]}deg)`,
   transition: !isSliding.value && (!isDraggingImage.value || loupeAnimating.value) && !isFlicking.value && !noTransition.value && !isResizingContainer.value && !isWheelZooming.value
     ? (isDraggingNavBox.value ? 'transform 0.2s ease-out' : (loupeAnimating.value ? 'transform 0.15s ease-out' : 'transform 0.3s ease-in-out'))
     : 'none',
-  willChange: isHugeLayout(index) ? 'auto' : 'transform',
-  backfaceVisibility: isHugeLayout(index) ? 'visible' : 'hidden',
+  // A layer promoted with will-change: transform is rasterised once and then only scaled by the GPU (bilinear), which
+  // ignores image-rendering: the pixelated picture would stay smooth. Without the hint the browser rasterises it again
+  // at the zoom shown, with hard pixel edges (the tile layer does the same).
+  willChange: isHugeLayout(index) || pixelated ? 'auto' : 'transform',
+  backfaceVisibility: isHugeLayout(index) || pixelated ? 'visible' : 'hidden',
   pointerEvents: 'auto',
   // Visible only through transparent pixels (PNG, PSD, TIFF ...).
   backgroundColor: slotDecoded.value[index]
