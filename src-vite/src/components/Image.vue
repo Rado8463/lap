@@ -1096,17 +1096,14 @@ watch(tileOverlay, (o) => {
 function pixelatedZoom(): boolean {
   return config.settings.zoomPixelated !== false;
 }
-// Pixelated mode, main picture of a slot: shown pixelated whenever its own pixels are enlarged on the screen.
-// That is the original beyond 100 %, and also a preview bitmap that is enlarged while the full resolution loads
-// (big PNG/BMP). Not the preview of a tiled photo: the tile covers it, and a smooth preview looks better until then.
+// Pixelated mode, main picture of a slot: the original shown beyond 100 % (not a preview bitmap: switching it at the
+// swap from the preview to the full resolution changed the layer and blurred a photo opened with a saved viewport).
 function pixelatedMain(index: number): boolean {
   if (!pixelatedZoom()) return false;
   const shown = scale.value[index] * (window.devicePixelRatio || 1);
   const info = hybridSlot.value[index];
-  if (!info) return shown > 1.02;
-  if (info.fullSrc && imageSrc.value[index] === info.fullSrc) return shown > 1.02;
-  if (usesTiles(info.path, info.meta)) return false;
-  return shown * info.layoutWidth / Math.max(1, info.bitmapWidth) > 1.02;
+  if (info && !(info.fullSrc && imageSrc.value[index] === info.fullSrc)) return false;
+  return shown > 1.02;
 }
 
 function tileOverlayImgStyle(index: number, tile?: TileOverlay | null) {
