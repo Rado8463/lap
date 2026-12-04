@@ -1632,6 +1632,14 @@ function formatInfoTipSize(bytes: number): string {
   return `${i === 0 ? value.toFixed(0) : value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units[i]}`;
 }
 
+// The photo is shown as a full-resolution JPEG made by the app (big PNG / BMP, TIFF, PSD, HEIC ...), not as the file itself.
+// (A scaled-down hybrid preview is the PREVIEW flag instead.)
+function shownAsAppJpeg(index: number): boolean {
+  const src = imageSrc.value[index] || '';
+  const ext = getFileExtension(imageFilePath.value[index] || '').toLowerCase();
+  return /^(http:\/\/preview\.localhost|preview:\/\/localhost)\//.test(src) && !/[?&]fit=/.test(src) && !['jpg', 'jpeg', 'jpe'].includes(ext);
+}
+
 function buildInfoTipLine(fields: InfoTipField[]): string {
   const segments: string[] = [];
   const index = activeImage.value;
@@ -1677,14 +1685,9 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
       case 'zoom':
         if (scale.value[index] > 0) segments.push(`${formatZoomPercent(scale.value[index] * (window.devicePixelRatio || 1) * 100, config.settings.infoTipZoomDecimal === true)}%`);
         break;
-      case 'jpeg': {
-        // The photo is shown as a full-resolution JPEG made by the app (big PNG / BMP, TIFF, PSD, HEIC ...), not as the file itself.
-        // (A scaled-down hybrid preview is the PREVIEW flag instead.)
-        const src = imageSrc.value[index] || '';
-        const ext = getFileExtension(imageFilePath.value[index] || '').toLowerCase();
-        if (/^(http:\/\/preview\.localhost|preview:\/\/localhost)\//.test(src) && !/[?&]fit=/.test(src) && !['jpg', 'jpeg', 'jpe'].includes(ext)) segments.push('JPEG');
+      case 'jpeg':
+        if (shownAsAppJpeg(index)) segments.push('JPEG');
         break;
-      }
       case 'flags':
         // Hybrid mode: the screen-sized preview is shown (full resolution not swapped in yet).
         if (tileOverlay.value && tileOverlay.value.path === imageFilePath.value[index]) segments.push('TILES');
@@ -1733,14 +1736,16 @@ const sharpInfo = computed(() => {
   if (info && info.path === path && !(info.fullSrc && imageSrc.value[slot] === info.fullSrc)) {
     return `sharp ${Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)))} (preview)`;
   }
-  return 'sharp off (original)';
+  return 'sharp off (full resolution)';
 });
 const loadTimingShown = computed(() => {
   if (!config.settings.showLoadTiming) return '';
   const fields = parseLoadTimingFields(config.settings.loadTimingFields);
   const base = filterLoadTiming(loadTimingText.value, fields);
-  if (!sharpInfo.value || !fields.includes('sharp')) return base;
-  return base ? `${base} | ${sharpInfo.value}` : sharpInfo.value;
+  const extra: string[] = [];
+  if (sharpInfo.value && fields.includes('sharp')) extra.push(sharpInfo.value);
+  if (fields.includes('jpeg') && shownAsAppJpeg(activeImage.value)) extra.push('JPEG (made by the app)');
+  return [base, ...extra].filter(Boolean).join(' | ');
 });
 // The timing text is kept up to date also while the tooltip is hidden (it is cheap), so switching it on shows the
 // photo that is on screen now, not only the next one.
