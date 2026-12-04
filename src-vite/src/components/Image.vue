@@ -1422,12 +1422,7 @@ async function runTileOverlay() {
     }
     noteTileTiming(kind, startedAt, r.outW, Math.round(r.outW * (r.y1 - r.y0) / (r.x1 - r.x0)));
     // The backend sharpens only a really downscaled region (more than 5 % fewer pixels than the source).
-    if (config.settings.showLoadTiming) {
-      const up = upscaleSharpness();
-      sharpInfo.value = (r.x1 - r.x0) > r.outW * 1.05 ? `sharp ${sharp} (tile)`
-        : (up > 0 && r.outW > (r.x1 - r.x0) * 1.05 ? `sharp ${up} (enlarged tile)`
-          : (pixelatedZoom() && r.outW <= (r.x1 - r.x0) * 1.05 ? 'sharp off (tile 1:1, pixelated when enlarged)' : 'sharp off (tile 1:1 or enlarged)'));
-    }
+    if (config.settings.showLoadTiming) sharpInfo.value = tileSharpInfo(r.x1 - r.x0, r.outW);
     if (seq === tileSeq && imageFilePath.value[activeImage.value] === info.path) {
       tileOverlay.value = { path: info.path, src, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, outW: r.outW };
     }
@@ -1735,14 +1730,25 @@ const loadTimingText = ref('');
 // "off" where the backend does not sharpen (original shown as it is, 1:1 or enlarged tile).
 const sharpInfo = ref('');
 const loadTimingShown = computed(() => {
+  if (!config.settings.showLoadTiming) return '';
   const fields = parseLoadTimingFields(config.settings.loadTimingFields);
   const base = filterLoadTiming(loadTimingText.value, fields);
   if (!sharpInfo.value || !fields.includes('sharp')) return base;
   return base ? `${base} | ${sharpInfo.value}` : sharpInfo.value;
 });
-watch(() => config.settings.showLoadTiming, (on) => { if (!on) { loadTimingText.value = ''; sharpInfo.value = ''; } });
+// The text is kept up to date also while the tooltip is hidden (it is cheap), so switching it on shows the photo that
+// is on screen now, not only the next one. The sharpening of a tile already shown is worked out when it is switched on.
+watch(() => config.settings.showLoadTiming, (on) => {
+  const o = tileOverlay.value;
+  if (on && o && o.path === imageFilePath.value[activeImage.value]) sharpInfo.value = tileSharpInfo(o.x1 - o.x0, o.outW);
+});
+function tileSharpInfo(srcW: number, outW: number): string {
+  const up = upscaleSharpness();
+  if (srcW > outW * 1.05) return `sharp ${tileSharpness()} (tile)`;
+  if (up > 0 && outW > srcW * 1.05) return `sharp ${up} (enlarged tile)`;
+  return pixelatedZoom() ? 'sharp off (tile 1:1, pixelated when enlarged)' : 'sharp off (tile 1:1 or enlarged)';
+}
 function reportLoadTiming(path: string, t0: number, loaded: LoadedImage, tSlot: number, tPaint: number, fromCache: boolean, stageMs = 0) {
-  if (!config.settings.showLoadTiming) { loadTimingText.value = ''; return; }
   const r = (n: number) => Math.round(n);
   const p = loaded.perf;
   const parts = [
@@ -1755,7 +1761,7 @@ function reportLoadTiming(path: string, t0: number, loaded: LoadedImage, tSlot: 
   ].filter(Boolean);
   loadTimingText.value = parts.join(' | ');
   sharpInfo.value = loaded.layout ? `sharp ${Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)))} (preview)` : 'sharp off (original)';
-  console.info('[lap-load]', path, loadTimingText.value);
+  if (config.settings.showLoadTiming) console.info('[lap-load]', path, loadTimingText.value);
 }
 
 function loadImageResource(filePath?: string, meta?: { id?: number; version?: number; width?: number; height?: number; albumId?: number }, opts: { full?: boolean } = {}) {
