@@ -1197,10 +1197,16 @@ let tilePrePromise: Promise<void> | null = null;
 let tilePreBusyKey = '';
 let tilePreTimer: ReturnType<typeof setTimeout> | null = null;
 
+// Sharpening of the zoomed tiles (rendered 1:1, the browser does not resample them): its own setting, separate from the
+// preview's, which the browser shrinks or stretches afterwards.
+function tileSharpness(): number {
+  return Math.min(100, Math.max(0, Number(config.settings.hybridTileSharpness ?? 20)));
+}
+
 function tileRegionUrl(info: HybridInfo, x0: number, y0: number, x1: number, y1: number, outW: number): string {
   const base = getPreviewUrl(info.meta?.id ?? props.fileId, info.path, false, info.meta?.version ?? props.fileVersion);
   if (!base) return '';
-  const sharp = Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)));
+  const sharp = tileSharpness();
   const filter = Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)));
   return withQuery(base, `region=${x0},${y0},${x1},${y1}&out=${outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}`);
 }
@@ -1371,7 +1377,7 @@ async function runTileOverlay() {
   if (!base) return;
   tileBusy = true;
   const seq = ++tileSeq;
-  const sharp = Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)));
+  const sharp = tileSharpness();
   const filter = Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)));
   const fetchTile = async (r: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>, kind: string) => {
     const src = withQuery(base, `region=${r.x0},${r.y0},${r.x1},${r.y1}&out=${r.outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}`);
@@ -2379,6 +2385,13 @@ const updatePosition = () => {
 // Preloaded next images must not retain a different RAW display policy.
 watch(rawDisplayKey, () => { preloadCache.clear(); fullCache.clear(); fullPixels.clear(); hybridLayouts.clear(); }, { flush: 'sync' });
 watch(() => [config.settings.hybridPreview, config.settings.hybridSharpness, config.settings.hybridFilter], () => { preloadCache.clear(); fullCache.clear(); fullPixels.clear(); hybridLayouts.clear(); });
+// Tiles made with another sharpening are dropped; the view asks for new ones.
+watch(() => [config.settings.hybridTileSharpness, config.settings.hybridFilter], () => {
+  tilePre = null;
+  tilePreImg = null;
+  tileOverlay.value = null;
+  onTileViewChange();
+});
 
 async function showOfflinePreview(filePath: string, loadingId: number) {
   if (loadingId !== currentLoadingId.value) return;

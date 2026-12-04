@@ -247,6 +247,7 @@ export const useConfigStore = defineStore('configStore', {
       hybridDiskCacheAlbumsOnly: true, // ... but not for photos browsed via the Disk tab
       hybridFilter: 0,          // resize filter of the hybrid preview: 0 Lanczos, 1 Catmull-Rom (cubic), 2 Mitchell
       hybridSharpness: 40,      // sharpening (0-100) of the Lanczos-downscaled hybrid preview
+      hybridTileSharpness: 20,  // sharpening (0-100) of the zoomed tiles of big JPEG/TIFF/PSD (rendered 1:1, they need less than the preview)
       hybridTileHoverMs: 1000,    // cursor rests this long on the preview -> region under it is prepared (0 = off)
       hybridTileHoverRadius: 20,  // px the cursor may move during that wait
       focusGridAfterAlbumClick: true,  // after choosing an album/folder, move keyboard focus to the thumbnails (like ZPS)
