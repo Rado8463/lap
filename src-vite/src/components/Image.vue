@@ -624,9 +624,11 @@ const getImageStyle = (index: number) => {
     : 'none',
   // A layer promoted with will-change: transform is rasterised once and then only scaled by the GPU (bilinear), which
   // ignores image-rendering: the pixelated picture would stay smooth. Without the hint the browser rasterises it again
-  // at the zoom shown, with hard pixel edges (the tile layer does the same).
-  willChange: isHugeLayout(index) || pixelated ? 'auto' : 'transform',
-  backfaceVisibility: isHugeLayout(index) || pixelated ? 'visible' : 'hidden',
+  // at the zoom shown, with hard pixel edges (the tile layer does the same). The hint is dropped whenever pixelated
+  // mode is on, not only while the picture is pixelated: switching it back on at fit made the browser build the layer
+  // again, and the not yet rasterised parts of a big photo showed as black blocks.
+  willChange: isHugeLayout(index) || pixelatedZoom() ? 'auto' : 'transform',
+  backfaceVisibility: isHugeLayout(index) || pixelatedZoom() ? 'visible' : 'hidden',
   pointerEvents: 'auto',
   // Visible only through transparent pixels (PNG, PSD, TIFF ...).
   backgroundColor: slotDecoded.value[index]
