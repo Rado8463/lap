@@ -419,6 +419,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-hybridTileSharpness-changed', (event) => {
     config.settings.hybridTileSharpness = event.payload
   })
+  listen('settings-standaloneSettingsWindow-changed', (event) => {
+    config.settings.standaloneSettingsWindow = event.payload
+  })
   listen('settings-hybridUpscaleSharpness-changed', (event) => {
     config.settings.hybridUpscaleSharpness = event.payload
   })

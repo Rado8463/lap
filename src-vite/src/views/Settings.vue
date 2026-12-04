@@ -1671,6 +1671,31 @@ const rawPreviewFields = [
 
 const appWindow = getCurrentWebviewWindow()
 let unlistenCloseRequested: (() => void) | null = null;
+let unlistenMoved: (() => void) | null = null;
+let unlistenResized: (() => void) | null = null;
+let geometryTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Standalone viewer: a moment after the window was moved or resized, tell the viewer window its size and position
+// (logical pixels); it saves them with its other remembered settings and uses them the next time Settings opens.
+async function saveStandaloneWindowGeometry() {
+  geometryTimer = null;
+  try {
+    if ((await appWindow.isMinimized()) || (await appWindow.isMaximized())) return;
+    const factor = await appWindow.scaleFactor();
+    const pos = (await appWindow.outerPosition()).toLogical(factor);
+    const size = (await appWindow.innerSize()).toLogical(factor);
+    if (!(size.width > 0) || !(size.height > 0) || pos.x < -10000 || pos.y < -10000) return;
+    void emit('settings-standaloneSettingsWindow-changed', {
+      x: Math.round(pos.x), y: Math.round(pos.y), width: Math.round(size.width), height: Math.round(size.height),
+    });
+  } catch {
+    // the window is closing: nothing to save
+  }
+}
+function scheduleStandaloneWindowGeometry() {
+  if (geometryTimer) clearTimeout(geometryTimer);
+  geometryTimer = setTimeout(() => { void saveStandaloneWindowGeometry(); }, 500);
+}
 
 const cleanupKey = 'settings.advanced.thumbnail_cache.cleanup';
 const cleanupLibraryCount = ref(0);
@@ -2552,6 +2577,10 @@ onMounted(async () => {
 
   // Show window after mount
   await appWindow.show();
+  if (standaloneProcess.value) {
+    unlistenMoved = await appWindow.onMoved(scheduleStandaloneWindowGeometry);
+    unlistenResized = await appWindow.onResized(scheduleStandaloneWindowGeometry);
+  }
 
   // Destroy the window on close (rather than merely `close()`, which leaves the
   // label registered) so reopening always creates a fresh window. Re-showing a
@@ -2568,6 +2597,9 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  if (geometryTimer) { clearTimeout(geometryTimer); geometryTimer = null; }
+  if (unlistenMoved) { unlistenMoved(); unlistenMoved = null; }
+  if (unlistenResized) { unlistenResized(); unlistenResized = null; }
   if (unlistenCloseRequested) {
     unlistenCloseRequested();
     unlistenCloseRequested = null;
