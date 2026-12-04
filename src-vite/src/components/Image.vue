@@ -1139,13 +1139,20 @@ function computeTileRequest(slot: number, margin: number = TILE_MARGIN): 'hide' 
   return { x0, y0, x1, y1, outW, vx0, vy0, vx1, vy1 };
 }
 
+// A tile is only reused when its pixel density is practically the one the view needs. It used to be accepted when it
+// had at least 95 % of the needed density, so zooming in by single percent steps kept showing the tile of an earlier
+// step, stretched by up to 5 % by the browser (blurred), and only every few steps a new exact tile (sharp): 40 % blurred,
+// 41 % sharp, 42 % blurred ... A denser tile is no better, the browser would shrink it by a fraction.
+const TILE_DENSITY_TOLERANCE = 0.005;
+function tileDensityMatches(have: number, need: number): boolean {
+  return need > 0 && Math.abs(have / need - 1) <= TILE_DENSITY_TOLERANCE;
+}
+
 function tileCovers(req: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>): boolean {
   const o = tileOverlay.value;
   if (!o) return false;
   if (req.vx0 < o.x0 || req.vy0 < o.y0 || req.vx1 > o.x1 || req.vy1 > o.y1) return false;
-  const have = o.outW / (o.x1 - o.x0);
-  const need = req.outW / (req.x1 - req.x0);
-  return have >= need * 0.95;
+  return tileDensityMatches(o.outW / (o.x1 - o.x0), req.outW / (req.x1 - req.x0));
 }
 
 function scheduleTileOverlay() {
@@ -1250,7 +1257,7 @@ function useTilePrefetched(): boolean {
   if (tileOverlay.value?.src === o.src) return true;
   if (tileCovers(req)) return false; // the overlay on screen already does the job
   if (req.vx0 < o.x0 || req.vy0 < o.y0 || req.vx1 > o.x1 || req.vy1 > o.y1) return false;
-  if (o.outW / (o.x1 - o.x0) < (req.outW / (req.x1 - req.x0)) * 0.95) return false;
+  if (!tileDensityMatches(o.outW / (o.x1 - o.x0), req.outW / (req.x1 - req.x0))) return false;
   tileOverlay.value = o;
   return true;
 }
