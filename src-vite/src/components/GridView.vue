@@ -410,7 +410,7 @@ const groupedLayoutGeometryResult = computed(() => {
     if (groupFiles.length === 0) return;
     const result = style === 3
       ? calculateMasonryLayout(groupFiles, containerWidth.value, size, 0)
-      : calculateJustifiedLayout(groupFiles, containerWidth.value, size, 0);
+      : calculateJustifiedLayout(groupFiles, containerWidth.value, size, 0, config.settings.grid.justifiedLastRowMatch !== false);
     result.boxes.forEach((box, index) => {
       boxes[groupRowIndices[index]] = {
         ...box,
@@ -462,7 +462,7 @@ const layoutGeometryResult = computed(() => {
     }
   } else {
     if (style === 2 && containerWidth.value > 0) {
-      const result = calculateJustifiedLayout(getLayoutItems(), containerWidth.value, size, 0);
+      const result = calculateJustifiedLayout(getLayoutItems(), containerWidth.value, size, 0, config.settings.grid.justifiedLastRowMatch !== false);
       return { boxes: result.boxes, contentSize: result.containerHeight };
     }
     else if (style === 3 && containerWidth.value > 0) {

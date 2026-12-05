@@ -21,7 +21,10 @@ export function calculateJustifiedLayout(
     items: any[],
     containerWidth: number,
     targetHeight: number,
-    spacing: number | { x: number, y: number }
+    spacing: number | { x: number, y: number },
+    // The last (incomplete) row gets the height of the row above it instead of the target height,
+    // so its thumbnails are as large as the others (never wider than the container).
+    matchLastRowHeight = false
 ): JustifiedLayoutResult {
     const spacingX = typeof spacing === 'number' ? spacing : spacing.x;
     const spacingY = typeof spacing === 'number' ? spacing : spacing.y;
@@ -29,6 +32,7 @@ export function calculateJustifiedLayout(
     const boxes: Geometry[] = [];
     let currentRow: any[] = [];
     let currentY = 0;
+    let lastFullRowHeight = 0;
 
     // Helper to process a completed row
     const processRow = (rowItems: any[], isLastRow: boolean) => {
@@ -48,6 +52,8 @@ export function calculateJustifiedLayout(
         if (!isLastRow) {
             // For full rows, calculate exact height to fill container
             rowHeight = availableWidth / totalAspectRatio;
+        } else if (matchLastRowHeight && lastFullRowHeight > 0) {
+            rowHeight = Math.min(lastFullRowHeight, availableWidth / totalAspectRatio);
         } else {
             // For the last row, usually don't scale up aggressively
             // But if it's very close to full, maybe justify it? 
@@ -71,6 +77,7 @@ export function calculateJustifiedLayout(
             currentX += itemWidth + spacingX;
         });
 
+        if (!isLastRow) lastFullRowHeight = rowHeight;
         currentY += rowHeight + spacingY;
     };
 

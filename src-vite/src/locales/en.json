@@ -1677,6 +1677,8 @@
       "show_thumbnail_badges": "Show thumbnail badges",
       "show_viewport_badges": "Show viewport badges",
       "show_viewport_badges_hint": "A lock under the rating marks a photo with a locked viewport, a bookmark one with a saved viewport.",
+      "justified_last_row_match": "Last row of the Justified view as tall as the others",
+      "justified_last_row_match_hint": "The last, incomplete row keeps the height of the row above it, so its thumbnails are not larger than the rest.",
       "thumbnail_badge_options": [
         "(Empty)",
         "File format",

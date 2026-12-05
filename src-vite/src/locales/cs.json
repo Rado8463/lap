@@ -1675,6 +1675,8 @@
       "show_thumbnail_badges": "Zobrazovat štítky miniatur",
       "show_viewport_badges": "Zobrazit odznaky zobrazení",
       "show_viewport_badges_hint": "Zámek pod hodnocením označuje fotku se zamknutým zobrazením, záložka fotku s uloženým zobrazením.",
+      "justified_last_row_match": "Poslední řádek zarovnaného zobrazení stejně vysoký",
+      "justified_last_row_match_hint": "Poslední, nedokončený řádek má výšku řádku nad sebou, takže jeho náhledy nejsou větší než ostatní.",
       "thumbnail_badge_options": [
         "(Prázdné)",
         "Formát souboru",

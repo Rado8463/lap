@@ -339,6 +339,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-gridLabelSecondary-changed', (event) => {
     config.setGridLabelSecondary(event.payload)
   })
+  listen('settings-gridJustifiedLastRowMatch-changed', (event) => {
+    config.settings.grid.justifiedLastRowMatch = event.payload
+  })
   listen('settings-gridViewportBadges-changed', (event) => {
     config.settings.grid.viewportBadges = event.payload
   })
