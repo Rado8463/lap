@@ -276,7 +276,9 @@ import {
   IconStarFilled,
   IconFlagFilled,
   IconFlagOff,
-  IconLivePhoto
+  IconLivePhoto,
+  IconBookmark,
+  IconLock
 } from '@/common/icons';
 
 const props = defineProps({
