@@ -106,39 +106,45 @@
         class="pointer-events-none absolute inset-x-0 top-0 h-16"
       ></div>
       <div
-        v-if="statusBadges.length > 0"
-        class="pointer-events-none absolute left-0.5 top-0.5 z-10 flex max-w-[calc(100%-2.5rem)] flex-wrap gap-0.5"
+        v-if="statusBadges.length > 0 || viewportBadgeIcon"
+        class="pointer-events-none absolute left-0.5 top-0.5 z-10 flex max-w-[calc(100%-2.5rem)] flex-col items-start gap-0.5"
       >
-        <div
-          v-for="badge in statusBadges"
-          :key="badge.key"
-          class="thumb-badge"
-        >
-          <template v-if="badge.icons?.length">
-            <div class="flex items-center gap-0.5">
-              <component
-                :is="entry.icon"
-                v-for="(entry, index) in badge.icons"
-                :key="`${badge.key}-${index}`"
-                class="h-3.5 w-3.5 shrink-0"
-              />
-            </div>
-          </template>
-          <component
-            v-else-if="badge.icon"
-            :is="badge.icon"
-            :class="['h-3.5 w-3.5 shrink-0', badge.iconClass]"
-            :style="badge.iconStyle"
-          />
-          <span v-if="badge.label" class="leading-none">
-            {{ badge.label }}
-          </span>
-          <component
-            v-if="badge.trailingIcon"
-            :is="badge.trailingIcon"
-            :class="['h-3.5 w-3.5 shrink-0', badge.trailingIconClass]"
-            :style="badge.trailingIconStyle"
-          />
+        <div v-if="statusBadges.length > 0" class="flex flex-wrap gap-0.5">
+          <div
+            v-for="badge in statusBadges"
+            :key="badge.key"
+            class="thumb-badge"
+          >
+            <template v-if="badge.icons?.length">
+              <div class="flex items-center gap-0.5">
+                <component
+                  :is="entry.icon"
+                  v-for="(entry, index) in badge.icons"
+                  :key="`${badge.key}-${index}`"
+                  class="h-3.5 w-3.5 shrink-0"
+                />
+              </div>
+            </template>
+            <component
+              v-else-if="badge.icon"
+              :is="badge.icon"
+              :class="['h-3.5 w-3.5 shrink-0', badge.iconClass]"
+              :style="badge.iconStyle"
+            />
+            <span v-if="badge.label" class="leading-none">
+              {{ badge.label }}
+            </span>
+            <component
+              v-if="badge.trailingIcon"
+              :is="badge.trailingIcon"
+              :class="['h-3.5 w-3.5 shrink-0', badge.trailingIconClass]"
+              :style="badge.trailingIconStyle"
+            />
+          </div>
+        </div>
+        <!-- saved / locked viewport (below the rating badge) -->
+        <div v-if="viewportBadgeIcon" class="thumb-badge">
+          <component :is="viewportBadgeIcon" class="h-3.5 w-3.5 shrink-0" />
         </div>
       </div>
 
@@ -254,6 +260,7 @@ import { isWebViewVideoPlaybackDisabled, getGStreamerAvailability } from '@/comm
 import { claimHoverPreview, releaseHoverPreview } from '@/common/hoverPreview';
 import { claimTileHover, releaseTileHover } from '@/common/tileHover';
 import { standaloneViewer } from '@/common/standalone';
+import { getSavedViewport, savedViewportsVersion } from '@/common/savedViewports';
 import ContextMenu from '@/components/ContextMenu.vue';
 import { isOriginalUnavailable } from '@/common/availability';
 import { useFileMenuItems } from '@/common/fileMenu';
@@ -810,6 +817,15 @@ const thumbnailBadge = computed(() => {
 const hasBottomMediaBadges = computed(() => (
   isLivePhoto.value || isMotionPhoto.value || isRawJpegPair.value || props.file?.file_type === 2 || Boolean(props.dedupStatus)
 ));
+
+// Badge below the rating: lock = the photo has a locked viewport, bookmark = it has a saved one.
+const viewportBadgeIcon = computed<Component | null>(() => {
+  if (standaloneViewer.value || config.settings.grid.viewportBadges === false) return null;
+  void savedViewportsVersion.value;
+  const saved = getSavedViewport(props.file?.file_path);
+  if (!saved) return null;
+  return saved.locked === true ? IconLock : IconBookmark;
+});
 
 const statusBadges = computed<ThumbnailBadge[]>(() => {
   const badges: ThumbnailBadge[] = [];

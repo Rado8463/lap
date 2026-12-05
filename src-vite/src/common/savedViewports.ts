@@ -5,6 +5,7 @@
 // window, which run on the same origin). Keyed by absolute file path.
 
 import { invoke } from '@tauri-apps/api/core';
+import { ref } from 'vue';
 
 const STORAGE_KEY = 'lap.savedViewports.v1';
 const MAX_ENTRIES = 20000;
@@ -32,6 +33,10 @@ function dropLockedViewCache(filePath: string) {
 
 let cache: Store | null = null;
 
+// Bumped whenever the saved viewports change (here or in another window), so that thumbnails showing
+// the saved / locked viewport badge update.
+export const savedViewportsVersion = ref(0);
+
 function load(): Store {
   if (cache) return cache;
   try {
@@ -54,6 +59,7 @@ function persist(store: Store) {
         .forEach((k) => delete store[k]);
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    savedViewportsVersion.value++;
   } catch (e) {
     console.error('Failed to persist saved viewports:', e);
   }
@@ -62,7 +68,7 @@ function persist(store: Store) {
 // Another window may have written since we cached.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === STORAGE_KEY) cache = null;
+    if (event.key === STORAGE_KEY) { cache = null; savedViewportsVersion.value++; }
   });
 }
 

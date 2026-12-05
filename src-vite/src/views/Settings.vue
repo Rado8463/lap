@@ -280,6 +280,15 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.grid.show_viewport_badges') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.grid.show_viewport_badges_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.grid.viewportBadges" />
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.grid.label_primary') }}</div>
               </div>
               <select class="select select-bordered select-sm min-w-32" v-model="config.settings.grid.labelPrimary" :disabled="config.settings.grid.style !== 0">
@@ -2770,6 +2779,9 @@ watch(() => config.settings.grid.labelPrimary, (newValue) => {
 });
 watch(() => config.settings.grid.labelSecondary, (newValue) => {
   emit('settings-gridLabelSecondary-changed', newValue);
+});
+watch(() => config.settings.grid.viewportBadges, (newValue) => {
+  emit('settings-gridViewportBadges-changed', newValue !== false);
 });
 watch(() => config.settings.grid.thumbnailBadge, (newValue) => {
   emit('settings-gridThumbnailBadge-changed', newValue);

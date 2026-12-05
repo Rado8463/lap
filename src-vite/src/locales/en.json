@@ -1675,6 +1675,8 @@
         "Exposure"
       ],
       "show_thumbnail_badges": "Show thumbnail badges",
+      "show_viewport_badges": "Show viewport badges",
+      "show_viewport_badges_hint": "A lock under the rating marks a photo with a locked viewport, a bookmark one with a saved viewport.",
       "thumbnail_badge_options": [
         "(Empty)",
         "File format",

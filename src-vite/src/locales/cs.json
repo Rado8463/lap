@@ -1673,6 +1673,8 @@
         "Expozice"
       ],
       "show_thumbnail_badges": "Zobrazovat štítky miniatur",
+      "show_viewport_badges": "Zobrazit odznaky zobrazení",
+      "show_viewport_badges_hint": "Zámek pod hodnocením označuje fotku se zamknutým zobrazením, záložka fotku s uloženým zobrazením.",
       "thumbnail_badge_options": [
         "(Prázdné)",
         "Formát souboru",

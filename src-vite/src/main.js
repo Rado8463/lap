@@ -339,6 +339,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-gridLabelSecondary-changed', (event) => {
     config.setGridLabelSecondary(event.payload)
   })
+  listen('settings-gridViewportBadges-changed', (event) => {
+    config.settings.grid.viewportBadges = event.payload
+  })
   listen('settings-gridThumbnailBadge-changed', (event) => {
     config.setGridThumbnailBadge(event.payload)
   })
