@@ -1382,6 +1382,39 @@ function prefetchTileAtCursor(event: { clientX: number; clientY: number }) {
   prefetchTileAround((X - p.x - size.width / 2) / s + size.width / 2, (Y - p.y - size.height / 2) / s + size.height / 2);
 }
 
+// Locked viewport of a big JPEG / PSD / PSB (library window): the picture of the view on screen is kept
+// on disk by the backend (its own small cache), so the next opening shows it sharp at once.
+// True only while the view on screen is the locked one (with free-input lock it may be changed).
+function viewportCacheWanted(): boolean {
+  if (standaloneViewer.value || !viewportLocked.value) return false;
+  const slot = activeImage.value;
+  const path = imageFilePath.value[slot];
+  if (!path || path !== props.filePath || !/\.(jpe?g|jpe|psd|psb)$/i.test(path)) return false;
+  const saved = getSavedViewport(path);
+  const width = imageSize.value[slot].width;
+  if (!saved || saved.locked !== true || !(width > 0)) return false;
+  const savedScale = (saved.displayScale * (saved.sourceWidth > 0 ? saved.sourceWidth / width : 1)) / (window.devicePixelRatio || 1);
+  const state = getViewportState();
+  return Math.abs(state.scale / savedScale - 1) < 0.001
+    && Math.abs(state.normX - saved.normX) < 0.0001
+    && Math.abs(state.normY - saved.normY) < 0.0001;
+}
+
+// Right after locking: asks for the view once more with the keep flag (the picture is discarded here).
+function storeLockedView() {
+  if (!viewportCacheWanted()) return;
+  const slot = activeImage.value;
+  const info = hybridSlot.value[slot];
+  if (!info || imageFilePath.value[slot] !== info.path || !usesTiles(info.path, info.meta)) return;
+  if ((imageRotate.value[slot] || 0) % 360 !== 0) return;
+  const r = computeTileRequest(slot, 0);
+  if (r === 'hide') return;
+  const src = tileRegionUrl(info, r.x0, r.y0, r.x1, r.y1, r.outW);
+  if (!src) return;
+  const img = new Image();
+  img.src = `${src}&vp=1`;
+}
+
 async function runTileOverlay() {
   const slot = activeImage.value;
   const info = hybridSlot.value[slot];
@@ -1402,8 +1435,9 @@ async function runTileOverlay() {
   const seq = ++tileSeq;
   const sharp = tileSharpness();
   const filter = Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)));
-  const fetchTile = async (r: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>, kind: string) => {
-    const src = withQuery(base, `region=${r.x0},${r.y0},${r.x1},${r.y1}&out=${r.outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}`);
+  const fetchTile = async (r: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>, kind: string, keepView = false) => {
+    // vp=1: the backend also keeps this view on disk (locked viewport), for a quick next opening.
+    const src = withQuery(base, `region=${r.x0},${r.y0},${r.x1},${r.y1}&out=${r.outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}${keepView ? '&vp=1' : ''}`);
     const startedAt = performance.now();
     const img = new Image();
     img.decoding = 'async';
@@ -1423,16 +1457,19 @@ async function runTileOverlay() {
   try {
     // Progressive: the visible part alone first (about 2x fewer pixels, so it appears sooner), then
     // the region with the margin around it for panning.
+    const keepView = viewportCacheWanted();
+    let viewKept = false;
     if (config.settings.hybridTileProgressive !== false) {
       const first = computeTileRequest(slot, 0);
       if (first !== 'hide' && (first.x1 - first.x0) * (first.y1 - first.y0) < 0.8 * (req.x1 - req.x0) * (req.y1 - req.y0)) {
-        await fetchTile(first, 'view');
+        await fetchTile(first, 'view', keepView);
+        viewKept = keepView;
         // Moved meanwhile? Then the next round handles the new view.
         const now = computeTileRequest(slot, 0);
         if (now === 'hide' || now.x0 !== first.x0 || now.y0 !== first.y0 || now.x1 !== first.x1 || now.y1 !== first.y1 || now.outW !== first.outW) return;
       }
     }
-    await fetchTile(req, 'view+margin');
+    await fetchTile(req, 'view+margin', keepView && !viewKept);
   } catch {
     // The region could not be made: the preview stays.
   } finally {
@@ -4141,6 +4178,7 @@ function toggleViewportLock(): boolean {
   const state = getViewportState();
   lockedSnapshot = { scale: state.scale, normX: state.normX, normY: state.normY };
   viewportLocked.value = true;
+  storeLockedView();
   // Standalone viewer: locking the viewport also keeps it locked while changing photos.
   if (standaloneViewer.value) config.settings.viewportLockCarry = true;
   toast.success(t(savedAndLocked ? 'image_viewer.viewport_saved_locked' : 'image_viewer.viewport_lock_on'));

@@ -311,7 +311,14 @@ pub fn register_protocols(builder: Builder<Wry>) -> Builder<Wry> {
                         .unwrap_or(0);
                     let fit_hq = request.uri().query().unwrap_or_default().split('&').any(|param| param == "hq=1");
                     let opts = t_image::FitOpts { sharp: fit_sharp, filter: fit_filter, disk: false, hq: fit_hq };
-                    let response = match t_image::get_region_preview(&file_path, rect, out_w, opts).await {
+                    // vp=1: the view of a locked viewport, also kept on disk for the next opening.
+                    let keep_view = request.uri().query().unwrap_or_default().split('&').any(|param| param == "vp=1");
+                    let region_data = if keep_view {
+                        t_image::get_region_preview_vp(&file_path, rect, out_w, opts).await
+                    } else {
+                        t_image::get_region_preview(&file_path, rect, out_w, opts).await
+                    };
+                    let response = match region_data {
                         Some(data) => image_response(data),
                         None => text_response(http::StatusCode::NOT_FOUND, "region not available"),
                     };

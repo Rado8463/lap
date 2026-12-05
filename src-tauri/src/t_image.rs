@@ -2860,6 +2860,116 @@ const REGION_CACHE_ENTRIES: usize = 8;
 static REGION_CACHE: Lazy<std::sync::Mutex<Vec<(String, std::sync::Arc<Vec<u8>>)>>> =
     Lazy::new(|| std::sync::Mutex::new(Vec::new()));
 
+// ---- Locked-viewport view cache ----------------------------------------------------------------
+// The visible part (a region tile) of a big JPEG / PSD / PSB shown from a locked viewport is kept on
+// disk, so the next opening of that photo shows it sharp at once instead of waiting for the decode.
+// It has its own folder and limit, so it never takes room from the ordinary fit previews. Every photo
+// keeps at most one file (the newest view), and the file name starts with a hash of the photo path so
+// it can be found and removed without a database.
+
+const VIEWPORT_CACHE_MAX_FILES: usize = 150;
+
+fn viewport_cache_dir() -> Option<std::path::PathBuf> {
+    crate::t_config::get_app_data_dir().ok().map(|d| d.join("viewport-cache"))
+}
+
+fn viewport_cache_prefix(file_path: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    file_path.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn viewport_cache_path(file_path: &str, mtime: u64, len: u64, rect: (u32, u32, u32, u32), out_w: u32, opts: &FitOpts) -> Option<std::path::PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    mtime.hash(&mut hasher);
+    len.hash(&mut hasher);
+    rect.hash(&mut hasher);
+    out_w.hash(&mut hasher);
+    opts.sharp.hash(&mut hasher);
+    opts.filter.hash(&mut hasher);
+    opts.hq.hash(&mut hasher);
+    Some(viewport_cache_dir()?.join(format!("{}-{:016x}.jpg", viewport_cache_prefix(file_path), hasher.finish())))
+}
+
+/// Removes the cached view of one photo (when its viewport is unlocked or cleared).
+pub fn remove_viewport_cache(file_path: &str) {
+    let Some(dir) = viewport_cache_dir() else {
+        return;
+    };
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let prefix = format!("{}-", viewport_cache_prefix(file_path));
+    for entry in read.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Keeps the folder bounded: removes the least recently written files beyond the limit.
+fn prune_viewport_cache() {
+    let Some(dir) = viewport_cache_dir() else {
+        return;
+    };
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = read
+        .flatten()
+        .filter_map(|e| {
+            let modified = e.metadata().ok()?.modified().ok()?;
+            Some((modified, e.path()))
+        })
+        .collect();
+    if files.len() <= VIEWPORT_CACHE_MAX_FILES {
+        return;
+    }
+    files.sort_by_key(|(t, _)| *t);
+    let excess = files.len() - VIEWPORT_CACHE_MAX_FILES;
+    for (_, path) in files.into_iter().take(excess) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Like `get_region_preview`, but the result is also kept on disk (JPEG and PSD/PSB only) and served
+/// from there next time. Used for the view of a locked viewport.
+pub async fn get_region_preview_vp(file_path: &str, rect: (u32, u32, u32, u32), out_w: u32, opts: FitOpts) -> Option<Vec<u8>> {
+    let ext = Path::new(file_path).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    let is_jpeg = matches!(ext.as_str(), "jpg" | "jpeg" | "jpe");
+    if !(is_jpeg || matches!(ext.as_str(), "psd" | "psb")) || !(1..=16384).contains(&out_w) {
+        return get_region_preview(file_path, rect, out_w, opts).await;
+    }
+    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: false, hq: opts.hq };
+    let disk_path = psd_cache_key(file_path).and_then(|(mtime, len)| viewport_cache_path(file_path, mtime, len, rect, out_w, &opts));
+    if let Some(p) = &disk_path {
+        if let Ok(bytes) = tokio::fs::read(p).await {
+            if bytes.len() > 1024 {
+                if is_jpeg {
+                    jpeg_tile_source_set(file_path, "from viewport cache");
+                }
+                return Some(bytes);
+            }
+        }
+    }
+    let data = get_region_preview(file_path, rect, out_w, opts).await?;
+    if let Some(p) = disk_path {
+        // One file per photo: an older view of the same photo is replaced.
+        remove_viewport_cache(file_path);
+        if let Some(dir) = p.parent() {
+            let _ = tokio::fs::create_dir_all(dir).await;
+        }
+        let tmp = p.with_extension("tmp");
+        if tokio::fs::write(&tmp, &data).await.is_ok() {
+            let _ = tokio::fs::rename(&tmp, &p).await;
+        }
+        prune_viewport_cache();
+    }
+    Some(data)
+}
+
 fn png_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let rgb = png_decode_shared(file_path)?;
     let copy = (*rgb).clone();

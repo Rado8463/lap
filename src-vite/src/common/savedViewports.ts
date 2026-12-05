@@ -4,6 +4,8 @@
 // Stored in localStorage (shared by the main window and the separate viewer
 // window, which run on the same origin). Keyed by absolute file path.
 
+import { invoke } from '@tauri-apps/api/core';
+
 const STORAGE_KEY = 'lap.savedViewports.v1';
 const MAX_ENTRIES = 20000;
 
@@ -21,6 +23,12 @@ export interface SavedViewport {
 }
 
 type Store = Record<string, SavedViewport>;
+
+// The picture of a locked viewport kept on disk by the backend (big JPEG / PSD / PSB) is dropped
+// together with the lock or the viewport.
+function dropLockedViewCache(filePath: string) {
+  invoke('remove_viewport_cache', { path: filePath }).catch(() => {});
+}
 
 let cache: Store | null = null;
 
@@ -83,7 +91,7 @@ export function setViewportLocked(filePath: string | null | undefined, locked: b
   const store = load();
   const entry = store[filePath];
   if (!entry) return false;
-  if (locked) entry.locked = true; else delete entry.locked;
+  if (locked) entry.locked = true; else { delete entry.locked; dropLockedViewCache(filePath); }
   persist(store);
   return true;
 }
@@ -92,7 +100,9 @@ export function removeSavedViewport(filePath?: string | null): boolean {
   if (!filePath) return false;
   const store = load();
   if (!(filePath in store)) return false;
+  const wasLocked = store[filePath]?.locked === true;
   delete store[filePath];
   persist(store);
+  if (wasLocked) dropLockedViewCache(filePath);
   return true;
 }

@@ -47,6 +47,12 @@ pub async fn get_jpeg_restart_info(path: String) -> Option<(u32, bool)> {
     tauri::async_runtime::spawn_blocking(move || crate::t_image::jpeg_restart_info(&path)).await.ok().flatten()
 }
 
+/// Drops the cached view of a photo whose locked viewport was unlocked or cleared.
+#[tauri::command]
+pub fn remove_viewport_cache(path: String) {
+    crate::t_image::remove_viewport_cache(&path);
+}
+
 #[tauri::command]
 pub fn get_jpeg_ram_status(path: String) -> String {
     crate::t_image::jpeg_ram_status(&path)
