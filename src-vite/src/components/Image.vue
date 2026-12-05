@@ -318,6 +318,11 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  // Image Viewer / Standalone Viewer only: hide the mouse cursor after it rests for a moment (setting hideCursorIdle).
+  hideCursorWhenIdle: {
+    type: Boolean,
+    default: false,
+  },
   slideShowTransitionMode: {
     type: Number,
     default: 0,
@@ -505,7 +510,7 @@ function showViewerCursor() {
 
 function armCursorHide() {
   clearCursorHideTimer();
-  if (config.settings.hideCursorIdle === false) return;
+  if (!props.hideCursorWhenIdle || config.settings.hideCursorIdle === false) return;
   cursorHideTimer = setTimeout(() => {
     cursorHideTimer = null;
     // Not while the photo is being dragged: look again a moment later.
@@ -527,8 +532,8 @@ function onViewerPointerLeave() {
   showViewerCursor();
 }
 
-watch(() => config.settings.hideCursorIdle, (on) => {
-  if (on === false) showViewerCursor();
+watch(() => [config.settings.hideCursorIdle, props.hideCursorWhenIdle], ([on, allowed]) => {
+  if (on === false || !allowed) showViewerCursor();
 });
 
 onBeforeUnmount(() => clearCursorHideTimer());

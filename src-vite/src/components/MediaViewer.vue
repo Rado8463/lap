@@ -415,6 +415,7 @@
           :fileId="file?.id"
           :fileAlbumId="file?.album_id"
           :allowViewportFollow="mode === 2"
+          :hideCursorWhenIdle="mode === 2"
           :fileSize="Number(file?.size || 0)"
           :fileCreatedAt="Number(file?.created_at || 0)"
           :fileBitDepth="Number(file?.bit_depth || 0)"
