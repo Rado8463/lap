@@ -1266,7 +1266,7 @@ function prefetchTileAround(u: number, v: number) {
   img.src = src;
   const promise: Promise<void> = img.decode().then(() => {
     if (imageFilePath.value[activeImage.value] !== info.path) return;
-    noteTileTiming('ahead', startedAt, w, h);
+    noteTileTiming('ahead', startedAt, w, h, w, w);
     tilePre = { path: info.path, src, x0, y0, x1: x0 + w, y1: y0 + h, outW: w };
     tilePreImg = img;
   }).catch(() => {}).finally(() => {
@@ -1324,10 +1324,10 @@ function onTileHover(event: MouseEvent) {
 }
 
 // Duration of the last tile region, shown with the load timings.
-function noteTileTiming(kind: string, startedAt: number, w: number, h: number) {
+// outW / srcW describe the tile being timed (not the one currently shown, which is set only afterwards).
+function noteTileTiming(kind: string, startedAt: number, w: number, h: number, outW: number, srcW: number) {
   if (!config.settings.showLoadTiming) return;
-  const o = tileOverlay.value;
-  const geom = o ? ` ${Math.round((scale.value[activeImage.value] || 0) * (window.devicePixelRatio || 1) * 100)}% dpr ${window.devicePixelRatio || 1} tile ${o.outW}px/${o.x1 - o.x0}src` : '';
+  const geom = ` ${Math.round((scale.value[activeImage.value] || 0) * (window.devicePixelRatio || 1) * 100)}% dpr ${window.devicePixelRatio || 1} tile ${outW}px/${srcW}src`;
   const part = `TILE ${kind} ${Math.round(performance.now() - startedAt)} ms ${w}x${h}${geom}`;
   const base = loadTimingText.value.replace(/ ?\| TILE .*$|^TILE .*$/, '');
   loadTimingText.value = base ? `${base} | ${part}` : part;
@@ -1414,7 +1414,7 @@ async function runTileOverlay() {
       if (config.settings.showLoadTiming) loadTimingText.value = `TILE failed: region ${r.x0},${r.y0}-${r.x1},${r.y1} out ${r.outW}px`;
       throw e;
     }
-    noteTileTiming(kind, startedAt, r.outW, Math.round(r.outW * (r.y1 - r.y0) / (r.x1 - r.x0)));
+    noteTileTiming(kind, startedAt, r.outW, Math.round(r.outW * (r.y1 - r.y0) / (r.x1 - r.x0)), r.outW, r.x1 - r.x0);
     // The backend sharpens only a really downscaled region (more than 5 % fewer pixels than the source).
     if (seq === tileSeq && imageFilePath.value[activeImage.value] === info.path) {
       tileOverlay.value = { path: info.path, src, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, outW: r.outW };
