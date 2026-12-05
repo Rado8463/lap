@@ -144,7 +144,7 @@
         </div>
         <!-- saved / locked viewport (below the rating badge) -->
         <div v-if="viewportBadgeIcon" class="thumb-badge">
-          <component :is="viewportBadgeIcon" class="h-3.5 w-3.5 shrink-0" />
+          <component :is="viewportBadgeIcon" class="h-3 w-3 shrink-0" />
         </div>
       </div>
 
