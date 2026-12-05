@@ -4054,7 +4054,7 @@ function isAtFitScale(): boolean {
   return Math.abs(scale.value[activeImage.value] / fit - 1) < 0.005;
 }
 
-function saveViewport(): boolean {
+function saveViewport(quiet = false): boolean {
   if (standaloneViewer.value) return false;
   if (viewportLocked.value) {
     toast.info(t('image_viewer.viewport_locked_hint'));
@@ -4083,7 +4083,7 @@ function saveViewport(): boolean {
   if (props.allowViewportFollow) {
     followViewport.value = { displayScale, normX: viewport.normX, normY: viewport.normY, sourceWidth: imgSize.width };
   }
-  toast.success(t('image_viewer.viewport_saved', { zoom: Math.round(displayScale * 100) }));
+  if (!quiet) toast.success(t('image_viewer.viewport_saved', { zoom: Math.round(displayScale * 100) }));
   return true;
 }
 
@@ -4120,10 +4120,16 @@ function toggleViewportLock(): boolean {
   }
   const path = imageFilePath.value[activeImage.value];
   if (!path || path !== props.filePath || !(imageSize.value[activeImage.value].width > 0)) return false;
+  let savedAndLocked = false;
   if (!standaloneViewer.value) {
     if (!hasSavedViewport.value) {
-      toast.info(t('image_viewer.viewport_lock_need_saved'));
-      return false;
+      // No saved viewport yet: save the one on screen first, then lock it (nothing to save at fit).
+      if (isAtFitScale()) {
+        toast.info(t('image_viewer.viewport_lock_fit_hint'));
+        return false;
+      }
+      if (!saveViewport(true)) return false;
+      savedAndLocked = true;
     }
     // Make sure the stored viewport is the one that is shown right now.
     if (!isAtFitScale()) persistCurrentViewport(path);
@@ -4137,7 +4143,7 @@ function toggleViewportLock(): boolean {
   viewportLocked.value = true;
   // Standalone viewer: locking the viewport also keeps it locked while changing photos.
   if (standaloneViewer.value) config.settings.viewportLockCarry = true;
-  toast.success(t('image_viewer.viewport_lock_on'));
+  toast.success(t(savedAndLocked ? 'image_viewer.viewport_saved_locked' : 'image_viewer.viewport_lock_on'));
   return true;
 }
 
