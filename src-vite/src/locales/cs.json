@@ -1805,6 +1805,8 @@
       "hybrid_tile_sharpness_hint": "Doostření přiblíženého obrazu velkých JPEG, TIFF a PSD/PSB (dlaždice vytvořené v poměru 1 pixel obrazovky na 1 pixel zdroje). Potřebuje méně než náhled, protože prohlížeč tyto dlaždice dál nepřevzorkovává. 0 = měkké, vyšší hodnota = ostřejší.",
       "zoom_pixelated": "Pixelovaný zoom nad 100 %",
       "zoom_pixelated_hint": "Při zoomu nad 100 % se každý pixel fotky zobrazí jako ostrý čtvereček (nejbližší soused, jako ve Photoshopu) místo vyhlazení. Hodí se ke kontrole detailu a zaostření.",
+      "hide_cursor_idle": "Skrýt kurzor myši při nečinnosti",
+      "hide_cursor_idle_hint": "V prohlížeči obrázků kurzor myši zmizí, když asi 2 sekundy nehybně leží, a znovu se objeví hned po pohybu myší.",
       "hybrid_tiles": "Dlaždicové zobrazení velkých JPEG, PSD/PSB a TIFF",
       "hybrid_tiles_hint": "Fotky (JPEG, PSD/PSB, TIFF) nad touto velikostí prohlížeč nikdy neotevírá v plném rozlišení. Aplikace místo toho dekóduje viditelnou část a při přiblížení ji zobrazí nad náhledem (řeší chybějící bloky a prázdné kroky zoomu u obřích fotek).",
       "hybrid_tiles_off": "Vypnuto",

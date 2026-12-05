@@ -1,9 +1,13 @@
 <template>
   <div
     ref="container"
-    class="relative isolate w-full h-full overflow-hidden cursor-default"
+    class="relative isolate w-full h-full overflow-hidden"
+    :class="cursorHidden ? 'cursor-none' : 'cursor-default'"
     style="touch-action: none;"
     @wheel="handleImageWheel"
+    @mousemove="onViewerPointerMove"
+    @mousedown="showViewerCursor"
+    @mouseleave="onViewerPointerLeave"
   >
 
     <div
@@ -103,7 +107,7 @@
         <img
           ref="activeImageEl"
           :src="src"
-          :class="isGrabbing ? (isDraggingImage ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'"
+          :class="cursorHidden ? 'cursor-none' : isGrabbing ? (isDraggingImage ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'"
           :style="getImageStyle(index)"
           draggable="false"
           @load="handleSlotLoad(index, $event)"
@@ -484,6 +488,51 @@ let resizeTransitionFrame = 0;
 const noTransition = ref(false);            // Disable transition temporarily
 const lastMousePosition = ref({ x: 0, y: 0 }); // Last mouse position for drag calculations
 const mousePosition = ref({ x: 0, y: 0 });  // Current mouse position
+// Mouse cursor hidden after it has rested for a moment over the viewer (setting hideCursorIdle).
+const cursorHidden = ref(false);
+const HIDE_CURSOR_DELAY_MS = 2000;
+let cursorHideTimer: ReturnType<typeof setTimeout> | null = null;
+let lastPointerScreen = { x: NaN, y: NaN };
+
+function clearCursorHideTimer() {
+  if (cursorHideTimer) { clearTimeout(cursorHideTimer); cursorHideTimer = null; }
+}
+
+function showViewerCursor() {
+  cursorHidden.value = false;
+  clearCursorHideTimer();
+}
+
+function armCursorHide() {
+  clearCursorHideTimer();
+  if (config.settings.hideCursorIdle === false) return;
+  cursorHideTimer = setTimeout(() => {
+    cursorHideTimer = null;
+    // Not while the photo is being dragged: look again a moment later.
+    if (isDraggingImage.value) { armCursorHide(); return; }
+    cursorHidden.value = true;
+  }, HIDE_CURSOR_DELAY_MS);
+}
+
+function onViewerPointerMove(event: MouseEvent) {
+  // The browser repeats a mouse move with the same position after layout changes; that is not a real move.
+  if (event.screenX === lastPointerScreen.x && event.screenY === lastPointerScreen.y) return;
+  lastPointerScreen = { x: event.screenX, y: event.screenY };
+  cursorHidden.value = false;
+  armCursorHide();
+}
+
+function onViewerPointerLeave() {
+  lastPointerScreen = { x: NaN, y: NaN };
+  showViewerCursor();
+}
+
+watch(() => config.settings.hideCursorIdle, (on) => {
+  if (on === false) showViewerCursor();
+});
+
+onBeforeUnmount(() => clearCursorHideTimer());
+
 let pointerInsideImage = false;             // cursor currently over the viewer (set by mouse move / leave)
 const mouseDragNavDeltaX = ref(0);
 const mouseDragNavDeltaY = ref(0);

@@ -1809,6 +1809,8 @@
       "hybrid_tile_sharpness_hint": "Sharpening of the zoomed view of big JPEG, TIFF and PSD/PSB (tiles made at 1 screen pixel per source pixel). Needs less than the preview, because the browser does not resample these tiles. 0 = soft, higher = sharper.",
       "zoom_pixelated": "Pixelated zoom above 100 %",
       "zoom_pixelated_hint": "Zoomed above 100 %, every photo pixel is shown as a hard-edged block (nearest neighbour, like Photoshop) instead of being smoothed. Good for checking detail and focus.",
+      "hide_cursor_idle": "Hide the mouse cursor when idle",
+      "hide_cursor_idle_hint": "In the Image Viewer the mouse cursor disappears after it rests for about 2 seconds and returns as soon as you move it.",
       "hybrid_tiles": "Tiled display of large JPEG, PSD/PSB and TIFF",
       "hybrid_tiles_hint": "Photos (JPEG, PSD/PSB, TIFF) above this size are never opened at full resolution by the browser. Instead the visible part is decoded by the app and shown over the preview when you zoom in (fixes missing blocks and blank zoom steps of huge photos).",
       "hybrid_tiles_off": "Off",

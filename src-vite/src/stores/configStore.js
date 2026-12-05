@@ -247,6 +247,7 @@ export const useConfigStore = defineStore('configStore', {
       hybridDiskCacheAlbumsOnly: true, // ... but not for photos browsed via the Disk tab
       hybridFilter: 0,          // resize filter of the hybrid preview: 0 Lanczos, 1 Catmull-Rom (cubic), 2 Mitchell
       hybridSharpness: 40,      // sharpening (0-100) of the Lanczos-downscaled hybrid preview
+      hideCursorIdle: true,     // Image Viewer: hide the mouse cursor after it rests for a moment (shown again by moving it)
       zoomPixelated: true,      // zoom above 100 %: show hard pixel edges (nearest neighbour, like Photoshop) instead of smoothing
       hybridTileSharpness: 20,  // sharpening (0-100) of the zoomed tiles of big JPEG/TIFF/PSD (rendered 1:1, they need less than the preview)
       hybridTileHoverMs: 1000,    // cursor rests this long on the preview -> region under it is prepared (0 = off)

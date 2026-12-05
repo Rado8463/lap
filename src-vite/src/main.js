@@ -425,6 +425,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-zoomPixelated-changed', (event) => {
     config.settings.zoomPixelated = event.payload
   })
+  listen('settings-hideCursorIdle-changed', (event) => {
+    config.settings.hideCursorIdle = event.payload
+  })
   listen('settings-hybridTileHoverMs-changed', (event) => {
     config.settings.hybridTileHoverMs = event.payload
   })

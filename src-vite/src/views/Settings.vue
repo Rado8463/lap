@@ -752,6 +752,15 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.hide_cursor_idle') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.hide_cursor_idle_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.hideCursorIdle" />
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.hybrid_tiles') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.hybrid_tiles_hint') }}
@@ -2918,6 +2927,9 @@ watch(() => config.settings.hybridTileSharpness, (newValue) => {
 });
 watch(() => config.settings.zoomPixelated, (newValue) => {
   emit('settings-zoomPixelated-changed', newValue !== false);
+});
+watch(() => config.settings.hideCursorIdle, (newValue) => {
+  emit('settings-hideCursorIdle-changed', newValue !== false);
 });
 watch(() => config.settings.hybridPreview, (newValue) => {
   emit('settings-hybridPreview-changed', newValue !== false);
