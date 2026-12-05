@@ -2465,11 +2465,13 @@ fn jpeg_ram_set_status(file_path: &str, status: String) {
     }
 }
 
-/// Text for the tooltip: empty when the photo is not a JPEG (nothing to say).
+/// Text for the tooltip: for a JPEG the RAM copy and the source of the last tile; for the other tiled
+/// formats (TIFF, PSD, PSB) only the source of the last tile; empty when there is nothing to say.
 pub fn jpeg_ram_status(file_path: &str) -> String {
     let lower = file_path.to_ascii_lowercase();
     if !(lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".jpe")) {
-        return String::new();
+        let source = JPEG_TILE_SOURCE.lock().ok().and_then(|m| m.get(file_path).copied());
+        return source.map(|src| format!("last tile: {}", src)).unwrap_or_default();
     }
     if !JPEG_RAM_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
         return "RAM: off".to_string();
@@ -2795,9 +2797,7 @@ pub async fn get_region_preview(file_path: &str, rect: (u32, u32, u32, u32), out
     if let Some(key) = &cache_key {
         if let Ok(cache) = REGION_CACHE.lock() {
             if let Some((_, data)) = cache.iter().find(|(k, _)| k == key) {
-                if kind == 0 {
-                    jpeg_tile_source_set(file_path, "from tile cache");
-                }
+                jpeg_tile_source_set(file_path, "from tile cache");
                 return Some(data.as_ref().clone());
             }
         }
@@ -2829,6 +2829,7 @@ pub async fn get_region_preview(file_path: &str, rect: (u32, u32, u32, u32), out
                 if !is_big_by_header(&path) {
                     return None;
                 }
+                jpeg_tile_source_set(&path, "from decoded file");
                 let rgb = tiff_decode_shared(&path).ok()?;
                 rgb_region_jpeg(&rgb, None, rect, out_w, opts).ok()
             }
@@ -2836,6 +2837,7 @@ pub async fn get_region_preview(file_path: &str, rect: (u32, u32, u32, u32), out
                 if !is_big_by_header(&path) {
                     return None;
                 }
+                jpeg_tile_source_set(&path, "from decoded file");
                 let rgb = psd_decode_shared(&path).ok()?;
                 rgb_region_jpeg(&rgb, None, rect, out_w, opts).ok()
             }
@@ -2947,9 +2949,7 @@ pub async fn get_region_preview_vp(file_path: &str, rect: (u32, u32, u32, u32), 
     if let Some(p) = &disk_path {
         if let Ok(bytes) = tokio::fs::read(p).await {
             if bytes.len() > 1024 {
-                if is_jpeg {
-                    jpeg_tile_source_set(file_path, "from viewport cache");
-                }
+                jpeg_tile_source_set(file_path, "from viewport cache");
                 return Some(bytes);
             }
         }

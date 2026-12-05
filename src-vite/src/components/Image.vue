@@ -1232,9 +1232,9 @@ function tileCovers(req: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>)
   return tileDensityMatches(o.outW / (o.x1 - o.x0), req.outW / (req.x1 - req.x0));
 }
 
-function scheduleTileOverlay() {
+function scheduleTileOverlay(delayMs = 120) {
   if (tileTimer) clearTimeout(tileTimer);
-  tileTimer = setTimeout(() => { tileTimer = null; void runTileOverlay(); }, 120);
+  tileTimer = setTimeout(() => { tileTimer = null; void runTileOverlay(); }, delayMs);
 }
 
 function onTileViewChange() {
@@ -1261,7 +1261,9 @@ function onTileViewChange() {
     return;
   }
   if (useTilePrefetched()) return;
-  scheduleTileOverlay();
+  // The first tile of a photo opened from its locked viewport: no waiting for the view to settle,
+  // it is known (and its picture may already be on disk).
+  scheduleTileOverlay(!tileOverlay.value && viewportCacheWanted() ? 0 : 120);
 }
 
 // ---- Tiled mode: regions prepared in advance ------------------------------------
