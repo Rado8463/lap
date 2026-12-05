@@ -1717,7 +1717,8 @@
       "navigator_view_options": [
         "Automaticky",
         "Vždy zobrazit",
-        "Vždy skrýt"
+        "Vždy skrýt",
+        "S kurzorem myši"
       ],
       "navigator_view__size": "Velikost navigátoru",
       "navigator_view_size_options": [
@@ -1726,6 +1727,8 @@
         "Velké (320 px)",
         "Extra velké (400 px)"
       ],
+      "navigator_adaptive_size": "Přizpůsobit velikost navigátoru poměru stran",
+      "navigator_adaptive_size_hint": "Široká nebo vysoká fotka dostane větší navigátor (přibližně stejné plochy jako čtvercová), nejvýše 1,6násobek zvolené velikosti.",
       "section_view": "Zobrazení",
       "section_tooltips": "Tooltipy",
       "section_processing": "Zpracování obrazu",

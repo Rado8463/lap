@@ -405,6 +405,15 @@
                   <option v-for="(option, index) in navigatorViewSizeOptions" :key="index" :value="option.value">{{ option.label }}</option>
               </select>
             </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.navigator_adaptive_size') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.navigator_adaptive_size_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.navigatorAdaptiveSize" />
+            </div>
             <label class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <span class="flex flex-col gap-0.5 text-sm leading-5">
                 <span>{{ $t('image_viewer.sharpness_grid') }}</span>
@@ -2810,6 +2819,9 @@ watch(() => config.settings.mouseWheelMode, (newValue) => {
 });
 watch(() => config.settings.navigatorViewMode, (newValue) => {
   emit('settings-navigatorViewMode-changed', newValue);
+});
+watch(() => config.settings.navigatorAdaptiveSize, (newValue) => {
+  emit('settings-navigatorAdaptiveSize-changed', newValue !== false);
 });
 watch(() => config.settings.navigatorViewSize, (newValue) => {
   emit('settings-navigatorViewSize-changed', newValue);

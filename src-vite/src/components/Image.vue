@@ -486,6 +486,8 @@ const navigatorAutoVisible = ref(true);
 const showNavigator = computed(() =>
   config.settings.navigatorViewMode === 1
   || (config.settings.navigatorViewMode === 0 && !props.suppressAutoNavigator && isGrabbing.value && navigatorAutoVisible.value)
+  // 3: with the mouse cursor - shown (when zoomed in) while the cursor is visible, hidden together with it
+  || (config.settings.navigatorViewMode === 3 && !props.suppressAutoNavigator && isGrabbing.value && !cursorHidden.value)
 );
 let navigatorAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 const isResizingContainer = ref(false);
@@ -992,18 +994,29 @@ async function getEffectiveThumbnailSrc() {
 }
 
 // navigator view mode
+// Adaptive size: the long side grows with the aspect ratio so that the navigator keeps about the same area as
+// for a square photo (long side = size x sqrt(ratio)), but at most NAV_ADAPTIVE_MAX_GROWTH x the chosen size
+// and at most a third of the viewer.
+const NAV_ADAPTIVE_MAX_GROWTH = 1.6;
 const navContainerSize = computed(() => {
   const max_size = config.settings.navigatorViewSize;
   const aspectRatio = imageSizeRotated.value[activeImage.value].width / imageSizeRotated.value[activeImage.value].height;
+  let longSide = max_size;
+  if (config.settings.navigatorAdaptiveSize !== false && Number.isFinite(aspectRatio) && aspectRatio > 0) {
+    const ratio = aspectRatio >= 1 ? aspectRatio : 1 / aspectRatio;
+    longSide = max_size * Math.min(Math.sqrt(ratio), NAV_ADAPTIVE_MAX_GROWTH);
+    const room = aspectRatio >= 1 ? containerSize.value.width : containerSize.value.height;
+    if (room > 0) longSide = Math.max(max_size, Math.min(longSide, room / 3));
+  }
   if(aspectRatio >= 1) {
     return {
-      width: max_size,
-      height: Math.round(max_size / aspectRatio),
+      width: Math.round(longSide),
+      height: Math.round(longSide / aspectRatio),
     };
   } else {
     return {
-      width: Math.round(max_size * aspectRatio),
-      height: max_size,
+      width: Math.round(longSide * aspectRatio),
+      height: Math.round(longSide),
     };
   }
 });

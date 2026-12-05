@@ -35,7 +35,7 @@ export const STANDALONE_SAVED_KEYS = [
   'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed',
   'transparencyChecker', 'transparencyCheckerA', 'transparencyCheckerB', 'transparencyCheckerSize', 'transparencyColor',
   'viewerTitleInfo', 'shortcutOverrides', 'standaloneGridSize', 'statusBarFields',
-  'navigatorViewMode', 'navigatorViewSize', 'navigatorSharpnessGrid', 'slideShowTransition', 'loadingBackgroundColor',
+  'navigatorViewMode', 'navigatorViewSize', 'navigatorAdaptiveSize', 'navigatorSharpnessGrid', 'slideShowTransition', 'loadingBackgroundColor',
   'hybridPreview', 'hybridTileMegapixels', 'hybridTilePrefetch', 'hybridTileProgressive', 'hybridTileQuality', 'hybridTileCenter',
   'hybridTileHoverMs', 'hybridTileHoverRadius', 'jpegRam', 'jpegRamMaxMp', 'jpegRamBudgetMb',
   'pngBackendPreview', 'pngBackendMinMp', 'rasterWarm', 'stageBeforeShow', 'showLoadTiming', 'loadTimingFields', 'autoPlayVideo', 'loopVideo',
