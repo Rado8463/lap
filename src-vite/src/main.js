@@ -54,9 +54,9 @@ const isMainWindow = currentWindowLabel === 'main' && !standaloneViewer.value
 const isSettingsWindow = currentWindowLabel === 'settings'
 standaloneProcess.value = standaloneViewer.value
 if (isSettingsWindow) {
-  // The Settings window of the standalone viewer shows only the sections that make sense there (Image View, Shortcuts).
+  // The Settings window of the standalone viewer shows only the sections that make sense there (Image View, Upscaling, Shortcuts).
   standaloneProcess.value = !!(await invoke('get_standalone_launch').catch(() => null))
-  if (standaloneProcess.value && config.settings.tabIndex !== SETTINGS_TAB.IMAGE_VIEW && config.settings.tabIndex !== SETTINGS_TAB.SHORTCUTS) {
+  if (standaloneProcess.value && config.settings.tabIndex !== SETTINGS_TAB.IMAGE_VIEW && config.settings.tabIndex !== SETTINGS_TAB.UPSCALER && config.settings.tabIndex !== SETTINGS_TAB.SHORTCUTS) {
     config.settings.tabIndex = SETTINGS_TAB.IMAGE_VIEW
   }
 }

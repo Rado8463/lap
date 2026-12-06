@@ -1438,7 +1438,7 @@
     "upscale_started": "Zvětšuji fotku…",
     "upscale_off": "Zvětšená verze vypnuta",
     "upscale_failed": "Zvětšení se nezdařilo: {reason}",
-    "upscale_not_configured": "Nejdřív nastavte program pro zvětšování (Nastavení > Prohlížeč obrázků)",
+    "upscale_not_configured": "Nejdřív nastavte program pro zvětšování (Nastavení > Zvětšování)",
     "upscale_unsupported": "Tento typ fotky nelze zvětšit (jen JPEG, PNG, WebP a BMP)",
     "viewport_saved_locked": "Zobrazení uloženo a zamknuto",
     "viewport_locked_hint": "Zobrazení je zamknuto – nejprve ho odemkněte",
@@ -1714,6 +1714,10 @@
         "Velké",
         "Extra velké"
       ]
+    },
+    "upscaler": {
+      "title": "Zvětšování",
+      "section_upscaling": "Zvětšování malých fotek"
     },
     "image_view": {
       "title": "Prohlížeč",

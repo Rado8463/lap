@@ -786,115 +786,6 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.hideCursorIdle" />
             </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_auto') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_auto_hint') }}
-                </div>
-              </div>
-              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.upscalerAuto" />
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_program') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_program_hint') }}
-                </div>
-              </div>
-              <div class="flex items-center gap-1">
-                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerProgram" placeholder="C:\Tools\realesrgan-ncnn-vulkan.exe" />
-                <button class="btn btn-sm" @click="browseUpscalerProgram">{{ $t('settings.image_view.upscaler_browse') }}</button>
-              </div>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_args') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_args_hint') }}
-                </div>
-              </div>
-              <input type="text" class="input input-bordered input-sm w-96 font-mono text-xs" spellcheck="false" v-model.lazy="config.settings.upscalerArgs" :placeholder="UPSCALER_DEFAULT_ARGS" />
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_model') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_model_hint') }}
-                </div>
-              </div>
-              <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModel" :placeholder="UPSCALER_DEFAULT_MODEL" />
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_model_manual') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_model_manual_hint') }}
-                </div>
-              </div>
-              <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelManual" :placeholder="$t('settings.image_view.upscaler_model_manual_placeholder')" />
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_model_dir') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_model_dir_hint') }}
-                </div>
-              </div>
-              <div class="flex items-center gap-1">
-                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelDir" />
-                <button class="btn btn-sm" @click="browseUpscalerModelDir">{{ $t('settings.image_view.upscaler_browse') }}</button>
-              </div>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_gpu') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_gpu_hint') }}
-                </div>
-              </div>
-              <input type="text" class="input input-bordered input-sm w-24" spellcheck="false" v-model.lazy="config.settings.upscalerGpu" />
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_scale') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_scale_hint') }}
-                </div>
-              </div>
-              <select class="select select-bordered select-sm min-w-24" v-model.number="config.settings.upscalerScale">
-                <option :value="2">2×</option>
-                <option :value="3">3×</option>
-                <option :value="4">4×</option>
-              </select>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_server') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_server_hint') }}
-                </div>
-              </div>
-              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.upscalerServer" />
-            </div>
-            <div v-if="config.settings.upscalerServer !== false" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_idle') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_idle_hint') }}
-                </div>
-              </div>
-              <input type="number" min="0" max="1440" step="1" class="input input-bordered input-sm w-24" v-model.number="config.settings.upscalerIdleMinutes" />
-            </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.upscaler_cache') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.upscaler_cache_hint') }}
-                </div>
-              </div>
-              <button class="btn btn-sm" @click="clearUpscalerCache">{{ $t('settings.image_view.upscaler_cache_clear') }}</button>
-            </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.hybrid_tiles') }}</div>
@@ -1076,6 +967,124 @@
             </div>
           </div>
 
+        </div>
+
+        <!-- Upscaling Tab -->
+        <div v-else-if="config.settings.tabIndex === SETTINGS_TAB.UPSCALER" class="flex flex-col space-y-2">
+          <div class="rounded-box p-2 space-y-2 bg-base-300/30 border border-base-content/5 shadow-sm">
+            <div class="flex items-center gap-2 text-base-content/30">
+              <span class="font-bold uppercase text-[10px] tracking-widest">{{ $t('settings.upscaler.section_upscaling') }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_auto') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_auto_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.upscalerAuto" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_program') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_program_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerProgram" placeholder="C:\Tools\realesrgan-ncnn-vulkan.exe" />
+                <button class="btn btn-sm" @click="browseUpscalerProgram">{{ $t('settings.image_view.upscaler_browse') }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_args') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_args_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-96 font-mono text-xs" spellcheck="false" v-model.lazy="config.settings.upscalerArgs" :placeholder="UPSCALER_DEFAULT_ARGS" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_model') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_model_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModel" :placeholder="UPSCALER_DEFAULT_MODEL" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_model_manual') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_model_manual_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelManual" :placeholder="$t('settings.image_view.upscaler_model_manual_placeholder')" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_model_dir') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_model_dir_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelDir" />
+                <button class="btn btn-sm" @click="browseUpscalerModelDir">{{ $t('settings.image_view.upscaler_browse') }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_gpu') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_gpu_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-24" spellcheck="false" v-model.lazy="config.settings.upscalerGpu" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_scale') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_scale_hint') }}
+                </div>
+              </div>
+              <select class="select select-bordered select-sm min-w-24" v-model.number="config.settings.upscalerScale">
+                <option :value="2">2×</option>
+                <option :value="3">3×</option>
+                <option :value="4">4×</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_server') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_server_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.upscalerServer" />
+            </div>
+            <div v-if="config.settings.upscalerServer !== false" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_idle') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_idle_hint') }}
+                </div>
+              </div>
+              <input type="number" min="0" max="1440" step="1" class="input input-bordered input-sm w-24" v-model.number="config.settings.upscalerIdleMinutes" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_cache') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_cache_hint') }}
+                </div>
+              </div>
+              <button class="btn btn-sm" @click="clearUpscalerCache">{{ $t('settings.image_view.upscaler_cache_clear') }}</button>
+            </div>
+          </div>
         </div>
 
         <!-- RAW Tab -->
@@ -1773,6 +1782,7 @@ const allSettingsTabs = [
   { id: SETTINGS_TAB.GENERAL, label: 'settings.general.title' },
   { id: SETTINGS_TAB.GRID, label: 'settings.grid.title' },
   { id: SETTINGS_TAB.IMAGE_VIEW, label: 'settings.image_view.title' },
+  { id: SETTINGS_TAB.UPSCALER, label: 'settings.upscaler.title' },
   { id: SETTINGS_TAB.RAW, label: 'settings.raw.title' },
   { id: SETTINGS_TAB.METADATA, label: 'settings.metadata.title' },
   { id: SETTINGS_TAB.IMAGE_SEARCH, label: 'settings.image_search.title' },
@@ -1783,7 +1793,7 @@ const allSettingsTabs = [
 ];
 // The standalone viewer has no library, albums, map or AI: its Settings window offers only these sections.
 const settingsTabs = computed(() => standaloneProcess.value
-  ? allSettingsTabs.filter(tab => tab.id === SETTINGS_TAB.IMAGE_VIEW || tab.id === SETTINGS_TAB.SHORTCUTS)
+  ? allSettingsTabs.filter(tab => tab.id === SETTINGS_TAB.IMAGE_VIEW || tab.id === SETTINGS_TAB.UPSCALER || tab.id === SETTINGS_TAB.SHORTCUTS)
   : allSettingsTabs);
 const testSwitches = ['testMtResize', 'testCropInResizer', 'testParSharpen', 'testHalfCopy', 'testRamWait', 'testParFit', 'testRamOnOpen'] as const;
 const testSwitchText: Record<string, string> = {

@@ -1440,7 +1440,7 @@
     "upscale_started": "Upscaling the photo…",
     "upscale_off": "Upscaled version switched off",
     "upscale_failed": "Upscaling failed: {reason}",
-    "upscale_not_configured": "Set the upscaler program first (Settings > Image viewer)",
+    "upscale_not_configured": "Set the upscaler program first (Settings > Upscaling)",
     "upscale_unsupported": "This photo type cannot be upscaled (JPEG, PNG, WebP and BMP only)",
     "viewport_saved_locked": "Viewport saved and locked",
     "viewport_locked_hint": "The viewport is locked – unlock it first",
@@ -1716,6 +1716,10 @@
         "Large",
         "Extra large"
       ]
+    },
+    "upscaler": {
+      "title": "Upscaling",
+      "section_upscaling": "Upscaling small photos"
     },
     "image_view": {
       "title": "Viewer",

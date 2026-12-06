@@ -24,7 +24,7 @@ C:\LapUpscaler\venv\Scripts\python.exe C:\LapUpscaler\lap_upscale.py -i C:\cesta
 Pri chybe vypíše posledný riadok na stderr (rovnaký text potom ukáže Lap v hlásení). Skús ju najprv s fotkou okolo 1000 × 1500 px.
 Ak dôjde pamäť karty, pridaj `--tile 256`; na rýchlejší (menej presný) výpočet `--half`.
 
-## Nastavenie v Lape (Settings > Image Viewer)
+## Nastavenie v Lape (Settings > Upscaling)
 
 | Položka | Hodnota |
 |---|---|
