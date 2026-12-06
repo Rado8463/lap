@@ -104,7 +104,7 @@ def main() -> int:
         with torch.no_grad():   # not inference_mode: DAT updates a cached tensor in place
             result = model(tensor.to(device, dtype))
         result = result[:, :, : height * model_scale, : width * model_scale]
-        return result.float().clamp_(0, 1).squeeze(0).permute(1, 2, 0).cpu().numpy()
+        return result.float().clamp(0, 1).squeeze(0).permute(1, 2, 0).cpu().numpy()
 
     with Image.open(args.input) as source:
         photo = np.asarray(source.convert("RGB"), dtype=np.float32) / 255.0
