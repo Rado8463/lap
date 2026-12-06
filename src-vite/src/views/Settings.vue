@@ -298,6 +298,15 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.grid.show_upscale_badges') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.grid.show_upscale_badges_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.grid.upscaleBadges" />
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.grid.label_primary') }}</div>
               </div>
               <select class="select select-bordered select-sm min-w-32" v-model="config.settings.grid.labelPrimary" :disabled="config.settings.grid.style !== 0">
@@ -1759,6 +1768,7 @@ import { formatFileSize, isLinux, isMac, isWin, SCALE_VALUES } from '@/common/ut
 import { useAppearance } from '@/composables/useAppearance';
 import { getShortcut, getShortcutLabels, getActiveBindings, getBindingSignature, setShortcutOverrides, SHORTCUTS, ShortcutActionId, ShortcutBinding, ShortcutModifier, ShortcutPlatform } from '@/common/shortcuts';
 import { useToast } from '@/common/toast';
+import { resetUpscaleLevels } from '@/common/upscaleBadges';
 import { UPSCALER_DEFAULT_ARGS, UPSCALER_DEFAULT_MODEL, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 import { IconClose, IconRestore } from '@/common/icons';
 
@@ -2925,6 +2935,9 @@ watch(() => config.settings.grid.justifiedLastRowMatch, (newValue) => {
 watch(() => config.settings.grid.viewportBadges, (newValue) => {
   emit('settings-gridViewportBadges-changed', newValue !== false);
 });
+watch(() => config.settings.grid.upscaleBadges, (newValue) => {
+  emit('settings-gridUpscaleBadges-changed', newValue !== false);
+});
 watch(() => config.settings.grid.thumbnailBadge, (newValue) => {
   emit('settings-gridThumbnailBadge-changed', newValue);
 });
@@ -3103,6 +3116,7 @@ async function browseUpscalerModelDir() {
 async function clearUpscalerCache() {
   try {
     const removed = await invoke<number>('upscale_clear_cache');
+    resetUpscaleLevels(true);
     toast.success(t('settings.image_view.upscaler_cache_cleared', { count: removed }));
   } catch (error) {
     toast.error(String(error));

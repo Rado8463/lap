@@ -106,7 +106,7 @@
         class="pointer-events-none absolute inset-x-0 top-0 h-16"
       ></div>
       <div
-        v-if="statusBadges.length > 0 || viewportBadgeIcon"
+        v-if="statusBadges.length > 0 || viewportBadgeIcon || upscaleBadgeLevel > 0"
         class="pointer-events-none absolute left-0.5 top-0.5 z-10 flex max-w-[calc(100%-2.5rem)] flex-col items-start gap-0.5"
       >
         <div v-if="statusBadges.length > 0" class="flex flex-wrap gap-0.5">
@@ -145,6 +145,10 @@
         <!-- saved / locked viewport (below the rating badge) -->
         <div v-if="viewportBadgeIcon" class="thumb-badge">
           <component :is="viewportBadgeIcon" class="h-3 w-3 shrink-0" />
+        </div>
+        <!-- upscaled result in the cache (below the viewport badge) -->
+        <div v-if="upscaleBadgeLevel > 0" class="thumb-badge" :title="upscaleBadgeLevel === 2 ? 'UPSCALE Hi' : 'UPSCALE Lo'">
+          <IconSparkles :class="['h-3 w-3 shrink-0', upscaleBadgeLevel === 1 ? 'opacity-60' : '']" />
         </div>
       </div>
 
@@ -261,6 +265,7 @@ import { claimHoverPreview, releaseHoverPreview } from '@/common/hoverPreview';
 import { claimTileHover, releaseTileHover } from '@/common/tileHover';
 import { standaloneViewer } from '@/common/standalone';
 import { getSavedViewport, savedViewportsVersion } from '@/common/savedViewports';
+import { upscaleLevel } from '@/common/upscaleBadges';
 import ContextMenu from '@/components/ContextMenu.vue';
 import { isOriginalUnavailable } from '@/common/availability';
 import { useFileMenuItems } from '@/common/fileMenu';
@@ -278,7 +283,8 @@ import {
   IconFlagOff,
   IconLivePhoto,
   IconBookmark,
-  IconLock
+  IconLock,
+  IconSparkles
 } from '@/common/icons';
 
 const props = defineProps({
@@ -827,6 +833,12 @@ const viewportBadgeIcon = computed<Component | null>(() => {
   const saved = getSavedViewport(props.file?.file_path);
   if (!saved) return null;
   return saved.locked === true ? IconLock : IconBookmark;
+});
+
+// Badge below the viewport one: the photo has an upscaled result (2 = better model / only one, 1 = fast model).
+const upscaleBadgeLevel = computed(() => {
+  if (standaloneViewer.value || config.settings.grid.upscaleBadges === false) return 0;
+  return upscaleLevel(props.file?.file_path);
 });
 
 const statusBadges = computed<ThumbnailBadge[]>(() => {

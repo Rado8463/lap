@@ -11,6 +11,7 @@ import { initializeOriginalMedia } from '@/common/utils'
 import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneProcess, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
 import { setShortcutOverrides } from '@/common/shortcuts'
 import { SETTINGS_TAB } from '@/common/constants'
+import { setUpscaleLevel, resetUpscaleLevels } from '@/common/upscaleBadges'
 import { getSystemRegionLocale } from '@/common/api'
 import 'cally'
 import router from '@/common/router'
@@ -344,6 +345,16 @@ if (isMainWindow || standaloneViewer.value) {
   })
   listen('settings-gridViewportBadges-changed', (event) => {
     config.settings.grid.viewportBadges = event.payload
+  })
+  listen('settings-gridUpscaleBadges-changed', (event) => {
+    config.settings.grid.upscaleBadges = event.payload
+  })
+  // Upscaled results made or deleted in another window (viewer, Settings): thumbnails follow.
+  listen('upscale-level-changed', (event) => {
+    setUpscaleLevel(event.payload.path, event.payload.level)
+  })
+  listen('upscale-levels-reset', () => {
+    resetUpscaleLevels()
   })
   listen('settings-gridThumbnailBadge-changed', (event) => {
     config.setGridThumbnailBadge(event.payload)

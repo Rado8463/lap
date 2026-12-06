@@ -1687,6 +1687,8 @@
       "show_thumbnail_badges": "Show thumbnail badges",
       "show_viewport_badges": "Show viewport badges",
       "show_viewport_badges_hint": "A lock under the rating marks a photo with a locked viewport, a bookmark one with a saved viewport.",
+      "show_upscale_badges": "Show upscale badges",
+      "show_upscale_badges_hint": "A sparkles badge under the viewport badge marks a photo that has an upscaled result saved (dimmed = fast model only).",
       "justified_last_row_match": "Last row of the Justified view as tall as the others",
       "justified_last_row_match_hint": "The last, incomplete row keeps the height of the row above it, so its thumbnails are not larger than the rest.",
       "thumbnail_badge_options": [
@@ -1817,6 +1819,7 @@
       "info_tip_field_zoom": "Zoom",
       "info_tip_field_jpeg": "JPEG (made by the app)",
       "info_tip_field_flags": "LOCK / VIEWPORT",
+      "info_tip_field_upscale": "UPSCALE Hi / Lo",
       "hybrid_disk_cache": "Keep hybrid previews on disk",
       "hybrid_disk_cache_hint": "Saves the screen-sized preview of big photos so they open fast the next time, even after a restart. Up to 400 small files in the app data folder.",
       "hybrid_disk_cache_albums_only": "Only for photos in Albums",

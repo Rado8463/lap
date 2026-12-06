@@ -294,6 +294,7 @@ import { useI18n } from 'vue-i18n';
 import { useToast } from '@/common/toast';
 import { createDragPreview, isWindowDragEdge, startNativeFileDrag } from '@/common/nativeDrag';
 import { getSavedViewport, setSavedViewport, removeSavedViewport, setViewportLocked, type SavedViewport } from '@/common/savedViewports';
+import { announceUpscaleLevel } from '@/common/upscaleBadges';
 import { isUpscalablePath, upscalerConfigured, upscalerHasQualityModel, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 
 import { checkFileAccessibility, setPngAlphaBackground } from '@/common/api';
@@ -1835,6 +1836,12 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         else if (imageNaturalSize.value[index].width > 0 && imageNaturalSize.value[index].width < imageSize.value[index].width * 0.98) segments.push('PREVIEW');
         if (hasSavedViewport.value || viewportLocked.value) segments.push(viewportLocked.value ? `VIEWPORT ${VIEWPORT_LOCK_MARK}` : 'VIEWPORT');
         if (zoomLocked.value) segments.push('LOCK');
+        break;
+      case 'upscale':
+        // Result of the external upscaler on screen: Hi = the better (manual) model, Lo = the fast (automatic) one.
+        if (upscaleLayer.value && upscaleLayer.value.path === imageFilePath.value[index]) {
+          segments.push(!upscalerHasQualityModel(config.settings) ? 'UPSCALE' : upscaleLayer.value.quality ? 'UPSCALE Hi' : 'UPSCALE Lo');
+        }
         break;
     }
   }
@@ -4494,6 +4501,7 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual') {
     if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
     dropUpscaleLayer();
     upscaleLayer.value = { path, url, quality };
+    announceUpscaleLevel(path, quality ? 2 : 1);
   } catch (error) {
     const reason = String(error);
     if (job === upscaleJob && mode === 'manual' && reason !== 'cancelled') toast.error(t('image_viewer.upscale_failed', { reason }));
