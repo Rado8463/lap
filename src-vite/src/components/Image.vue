@@ -130,7 +130,7 @@
           :style="{ ...getImageStyle(index), imageRendering: 'auto', willChange: 'auto', backfaceVisibility: 'visible', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" aria-hidden="true">
           <img :src="upscaleLayer.url" draggable="false" class="absolute left-0 top-0 h-full w-full"
             :style="{ maxWidth: 'none', opacity: upscaleShown ? 1 : 0, transition: 'opacity 0.25s ease-out' }"
-            @load="upscaleShown = true" />
+            @load="onUpscaleLoad" />
         </div>
         <!-- Tiled mode (huge JPEG): the visible part decoded by the backend, over the preview. -->
         <!-- The layer stays mounted while the photo is tiled: a layer inserted in the middle of the
@@ -492,7 +492,7 @@ const viewportInputBlocked = computed(() => viewportLocked.value && config.setti
 let lockedSnapshot: { scale: number; normX: number; normY: number } | null = null;   // standalone viewer only
 watch(viewportLocked, (value) => emit('viewport-lock-change', value), { immediate: true });
 // Upscaled result of a small photo (external program, see the upscale block near the end of the script).
-type UpscaleLayer = { path: string; url: string; quality: boolean };   // quality: made by the manual (better) model
+type UpscaleLayer = { path: string; url: string; quality: boolean; width: number; height: number };   // quality: made by the manual (better) model; width/height: pixels of the result (known once decoded)
 const upscaleLayer = ref<UpscaleLayer | null>(null);
 const upscaleShown = ref(false);          // the result is decoded and fades in
 const upscalePending = ref(false);        // the program is working on the current photo
@@ -1797,7 +1797,8 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         if (props.filePath) segments.push(String(props.filePath));
         break;
       case 'dimensions': {
-        const size = imageSizeRotated.value[index];
+        // An upscaled photo on screen: the size of the upscaled picture.
+        const size = upscaledView.value ?? imageSizeRotated.value[index];
         const w = Math.round(size?.width || props.imageWidth || 0);
         const h = Math.round(size?.height || props.imageHeight || 0);
         if (w > 0 && h > 0) segments.push(`${w} x ${h}`);
@@ -1825,7 +1826,7 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         break;
       }
       case 'zoom':
-        if (scale.value[index] > 0) segments.push(`${formatZoomPercent(scale.value[index] * (window.devicePixelRatio || 1) * 100, config.settings.infoTipZoomDecimal === true)}%`);
+        if (scale.value[index] > 0) segments.push(`${formatZoomPercent(scale.value[index] * (window.devicePixelRatio || 1) * 100 / (upscaledView.value?.factor || 1), config.settings.infoTipZoomDecimal === true)}%`);
         break;
       case 'jpeg':
         if (shownAsAppJpeg(index)) segments.push('JPEG');
@@ -4430,6 +4431,21 @@ const upscaleDismissed = new Set<string>();   // photos where the result was swi
 const upscaleState = computed(() => upscalePending.value ? 'pending' : upscaleBoost.value ? 'on' : 'off');
 watch(upscaleState, (value) => emit('upscale-change', value), { immediate: true });
 
+function onUpscaleLoad(event: Event) {
+  const img = event.target as HTMLImageElement;
+  if (upscaleLayer.value) { upscaleLayer.value.width = img.naturalWidth; upscaleLayer.value.height = img.naturalHeight; }
+  upscaleShown.value = true;
+}
+
+// Pixels of the upscaled result on screen, and how many times it has more pixels than the photo (null = none shown).
+const upscaledView = computed(() => {
+  const layer = upscaleLayer.value;
+  if (!layer || !upscaleShown.value || layer.width <= 0 || layer.path !== imageFilePath.value[activeImage.value]) return null;
+  const original = imageSizeRotated.value[activeImage.value];
+  if (!original?.width) return null;
+  return { width: layer.width, height: layer.height, factor: layer.width / original.width };
+});
+
 function dropUpscaleLayer() {
   if (upscaleLayer.value) URL.revokeObjectURL(upscaleLayer.value.url);
   upscaleLayer.value = null;
@@ -4500,7 +4516,7 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual') {
     const url = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }));
     if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
     dropUpscaleLayer();
-    upscaleLayer.value = { path, url, quality };
+    upscaleLayer.value = { path, url, quality, width: 0, height: 0 };
     announceUpscaleLevel(path, quality ? 2 : 1);
   } catch (error) {
     const reason = String(error);
