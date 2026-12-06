@@ -1847,9 +1847,9 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         if (zoomLocked.value) segments.push('LOCK');
         break;
       case 'upscale':
-        // Result of the external upscaler on screen: Hi = the better (manual) model, Lo = the fast (automatic) one.
+        // Result of the external upscaler on screen: HQ = the better (manual) model, LQ = the fast (automatic) one.
         if (upscaleLayer.value && upscaleLayer.value.path === imageFilePath.value[index]) {
-          segments.push(!upscalerHasQualityModel(config.settings) ? 'UPSCALE' : upscaleLayer.value.quality ? 'UPSCALE Hi' : 'UPSCALE Lo');
+          segments.push(!upscalerHasQualityModel(config.settings) ? 'UPSCALE' : upscaleLayer.value.quality ? 'UPSCALE HQ' : 'UPSCALE LQ');
         }
         break;
     }

@@ -1686,7 +1686,7 @@
       "show_viewport_badges": "Zobrazit odznaky zobrazení",
       "show_viewport_badges_hint": "Zámek pod hodnocením označuje fotku se zamknutým zobrazením, záložka fotku s uloženým zobrazením.",
       "show_upscale_badges": "Zobrazit odznaky zvětšení",
-      "show_upscale_badges_hint": "Jiskřičky pod odznakem zobrazení označují fotku s uloženým zvětšeným výsledkem (ztlumené = jen rychlý model).",
+      "show_upscale_badges_hint": "Jiskřičky pod odznakem zobrazení označují fotku s uloženým zvětšeným výsledkem (žlutá = lepší model, obyčejná = rychlý model).",
       "justified_last_row_match": "Poslední řádek zarovnaného zobrazení stejně vysoký",
       "justified_last_row_match_hint": "Poslední, nedokončený řádek má výšku řádku nad sebou, takže jeho náhledy nejsou větší než ostatní.",
       "thumbnail_badge_options": [
@@ -1815,7 +1815,7 @@
       "info_tip_field_zoom": "Zoom",
       "info_tip_field_jpeg": "JPEG (vytvořený aplikací)",
       "info_tip_field_flags": "LOCK / VIEWPORT",
-      "info_tip_field_upscale": "UPSCALE Hi / Lo",
+      "info_tip_field_upscale": "UPSCALE HQ / LQ",
       "hybrid_disk_cache": "Ukládat hybridní náhledy na disk",
       "hybrid_disk_cache_hint": "Uloží náhled velikosti obrazovky u velkých fotek, aby se příště otevřely rychle, i po restartu. Nejvýše 400 malých souborů ve složce dat aplikace.",
       "hybrid_disk_cache_albums_only": "Jen u fotek v Albech",

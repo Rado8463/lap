@@ -147,8 +147,9 @@
           <component :is="viewportBadgeIcon" class="h-3 w-3 shrink-0" />
         </div>
         <!-- upscaled result in the cache (below the viewport badge) -->
-        <div v-if="upscaleBadgeLevel > 0" class="thumb-badge" :title="upscaleBadgeLevel === 2 ? 'UPSCALE Hi' : 'UPSCALE Lo'">
-          <IconSparkles :class="['h-3 w-3 shrink-0', upscaleBadgeLevel === 1 ? 'opacity-60' : '']" />
+        <div v-if="upscaleBadgeLevel > 0" class="thumb-badge" :title="upscaleBadgeLevel === 2 ? 'UPSCALE HQ' : 'UPSCALE LQ'">
+          <!-- HQ: filled with the yellow of the favourite star; LQ: the plain outline -->
+          <IconSparkles :class="['h-3 w-3 shrink-0', upscaleBadgeLevel === 2 ? 'text-warning fill-current' : '']" />
         </div>
       </div>
 
@@ -835,7 +836,7 @@ const viewportBadgeIcon = computed<Component | null>(() => {
   return saved.locked === true ? IconLock : IconBookmark;
 });
 
-// Badge below the viewport one: the photo has an upscaled result (2 = better model / only one, 1 = fast model).
+// Badge below the viewport one: the photo has an upscaled result (2 = HQ: better model / only one, 1 = LQ: fast model).
 const upscaleBadgeLevel = computed(() => {
   if (standaloneViewer.value || config.settings.grid.upscaleBadges === false) return 0;
   return upscaleLevel(props.file?.file_path);
