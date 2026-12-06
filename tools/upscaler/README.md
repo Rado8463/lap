@@ -48,6 +48,7 @@ Pri teste na jednej fotke 1024 × 1536 (3×) vyšiel takto:
 | 4xNomosWebPhoto_RealPLKSR, 4xNomosUni_span_multijpg | 6–8 s | rýchle |
 | 4xNomos2_hq_mosr | ~6 s | veľmi dobrý, ale kreslí mozaikový vzor (artefakty) |
 | 4xRealWebPhoto_v4_dat2, 4xNomos2_hq_dat2, 4xLexicaDAT2_otf | ~32 s | ťažké DAT modely |
+| **4xNomos8kSCHAT-L** (https://huggingface.co/Phips/4xNomos8kSCHAT-L, 165 MB) | ~55–58 s | najlepšia kvalita v teste, lepšia než Topaz Gigapixel Standard v1; `--half` ho takmer nezrýchli |
 
 Voliteľné parametre skriptu (dopracovanie po zväčšení, v tomto poradí):
 
