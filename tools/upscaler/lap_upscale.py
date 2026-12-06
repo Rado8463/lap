@@ -54,6 +54,36 @@ def upscale_tiled(image: np.ndarray, run_tile, scale: int, tile: int, pad: int) 
     return out
 
 
+def blur_separable(plane: np.ndarray, sigma: float) -> np.ndarray:
+    """Gaussian blur of a 2-D float array without scipy (separable, edges replicated)."""
+    radius = max(int(sigma * 3 + 0.5), 1)
+    offsets = np.arange(-radius, radius + 1, dtype=np.float32)
+    kernel = np.exp(-(offsets ** 2) / (2 * sigma * sigma))
+    kernel /= kernel.sum()
+    for axis in (0, 1):
+        padded = np.pad(plane, [(radius, radius) if a == axis else (0, 0) for a in (0, 1)], mode="edge")
+        size = plane.shape[axis]
+        total = np.zeros_like(plane)
+        for k, weight in enumerate(kernel):
+            total += weight * (padded[k:k + size, :] if axis == 0 else padded[:, k:k + size])
+        plane = total
+    return plane
+
+
+def add_grain(picture: np.ndarray, strength: float, size: float) -> np.ndarray:
+    """picture: H x W x 3 float32 in 0..255. Adds luminance grain with a standard deviation of `strength`
+    levels, softened by `size` (pixels) and weaker in deep shadows and highlights, as film grain is.
+    The seed is fixed, so the same photo always gets the same grain."""
+    rng = np.random.default_rng(12345)
+    noise = rng.standard_normal(picture.shape[:2]).astype(np.float32)
+    if size > 0.3:
+        noise = blur_separable(noise, size)
+        noise /= max(float(noise.std()), 1e-6)       # blurring lowers the amplitude; restore it
+    luma = picture.mean(axis=2) / 255.0
+    weight = 0.35 + 0.65 * 4.0 * luma * (1.0 - luma)
+    return picture + (noise * weight * strength)[:, :, None]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Upscale a photo for Lap")
     parser.add_argument("-i", "--input", required=True)
@@ -65,6 +95,14 @@ def main() -> int:
     parser.add_argument("--tile", type=int, default=384, help="tile size in input pixels (smaller = less video memory)")
     parser.add_argument("--pad", type=int, default=32, help="overlap around a tile, cut off after processing")
     parser.add_argument("--half", action="store_true", help="16-bit calculation: faster, a little less exact")
+    parser.add_argument("--blend", type=float, default=0.0,
+                        help="0..1: share of the plainly enlarged original mixed into the result (brings back natural texture)")
+    parser.add_argument("--sharpen", type=float, default=0.0,
+                        help="unsharp mask strength in percent (0 = off, 50-100 is moderate)")
+    parser.add_argument("--sharpen-radius", type=float, default=1.2, help="unsharp mask radius in output pixels")
+    parser.add_argument("--grain", type=float, default=0.0,
+                        help="film grain: standard deviation in 8-bit levels (0 = off, 2-5 is subtle)")
+    parser.add_argument("--grain-size", type=float, default=0.8, help="softness of the grain in output pixels")
     args = parser.parse_args()
 
     import torch
@@ -113,6 +151,20 @@ def main() -> int:
     wanted = args.scale if args.scale > 0 else model_scale
     if wanted != model_scale:
         picture = picture.resize((photo.shape[1] * wanted, photo.shape[0] * wanted), Image.LANCZOS)
+    blend = min(max(args.blend, 0.0), 1.0)
+    if blend > 0:
+        with Image.open(args.input) as source:
+            plain = source.convert("RGB").resize(picture.size, Image.LANCZOS)
+        picture = Image.fromarray(
+            (np.asarray(picture, dtype=np.float32) * (1 - blend) + np.asarray(plain, dtype=np.float32) * blend + 0.5)
+            .astype(np.uint8))
+    if args.sharpen > 0:
+        from PIL import ImageFilter
+        picture = picture.filter(ImageFilter.UnsharpMask(radius=max(args.sharpen_radius, 0.1),
+                                                         percent=int(args.sharpen), threshold=2))
+    if args.grain > 0:
+        grained = add_grain(np.asarray(picture, dtype=np.float32), args.grain, args.grain_size)
+        picture = Image.fromarray((np.clip(grained, 0, 255) + 0.5).astype(np.uint8))
     picture.save(args.output, format="PNG", compress_level=1)
     return 0
 
