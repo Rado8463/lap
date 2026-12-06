@@ -10,9 +10,10 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const CACHE_FOLDER: &str = "upscale-cache";
 const CACHE_MAX_FILES: usize = 300;
@@ -33,10 +34,21 @@ pub struct UpscaleSettings {
     pub model: String,
     pub model_dir: String,
     pub gpu: String,
+    /// Keep the program running between photos (needs a script that understands `--server`, see
+    /// tools/upscaler/lap_upscale.py), so a photo does not pay for the start and the loading of the model.
+    #[serde(default)]
+    pub server: bool,
+    /// The running program ends after this many minutes without a photo (0 = never).
+    #[serde(default)]
+    pub idle_minutes: u32,
 }
 
 // One job at a time: the GPU is the bottleneck, and parallel jobs only compete for its memory.
 static JOB_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
+// Jobs the user asked for (shortcut, button) that wait for their turn; automatic jobs let them pass.
+static MANUAL_WAITING: AtomicUsize = AtomicUsize::new(0);
+// The program kept running between photos (see `UpscaleSettings::server`), used under JOB_LOCK.
+static SERVER: Lazy<tokio::sync::Mutex<Option<ServerProcess>>> = Lazy::new(|| tokio::sync::Mutex::new(None));
 // Cancel flags of the waiting and running jobs, per photo. A waiting job is dropped; a running one finishes
 // (its result is cached for the next time).
 static JOB_FLAGS: Lazy<Mutex<HashMap<String, Vec<Arc<AtomicBool>>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
@@ -204,6 +216,218 @@ fn cleanup(input: &Path, output: &Path) {
     let _ = std::fs::remove_file(output);
 }
 
+/// The program kept running between photos, and the pipes to talk to it.
+struct ServerProcess {
+    child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    stdout: BufReader<tokio::process::ChildStdout>,
+    program: String,
+    prefix: Vec<String>,
+    idle_minutes: u32,
+    stderr_tail: Arc<Mutex<Vec<String>>>,
+    next_id: u64,
+}
+
+enum ServerFailure {
+    /// The program could not be started or does not answer like a server (e.g. an old script): the caller
+    /// falls back to running it once per photo.
+    Unavailable(String),
+    /// The server ran the job and the job failed.
+    Job(String),
+    /// The job took too long; the server is stopped.
+    Hung(String),
+}
+
+/// The arguments in front of the first option are the script (`python.exe C:\...\lap_upscale.py -i ...`):
+/// the server is started with them plus `--server`, and every photo then gets the rest of the arguments.
+fn server_prefix(template: &str) -> Vec<String> {
+    let prefix: Vec<String> = split_args(template).into_iter().take_while(|token| !token.starts_with('-')).collect();
+    if prefix.is_empty() || prefix.iter().any(|token| token.contains('{')) {
+        Vec::new()
+    } else {
+        prefix
+    }
+}
+
+fn tail_text(tail: &Arc<Mutex<Vec<String>>>, count: usize) -> String {
+    match tail.lock() {
+        Ok(lines) => lines[lines.len().saturating_sub(count)..].join(" | "),
+        Err(_) => String::new(),
+    }
+}
+
+async fn start_server(settings: &UpscaleSettings, prefix: &[String]) -> Result<ServerProcess, String> {
+    let mut cmd = tokio::process::Command::new(&settings.program);
+    cmd.args(prefix)
+        .arg("--server")
+        .arg("--idle-minutes")
+        .arg(settings.idle_minutes.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(parent) = Path::new(&settings.program).parent() {
+        if parent.is_dir() {
+            cmd.current_dir(parent);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start the upscaler: {e}"))?;
+    let stdin = child.stdin.take().ok_or_else(|| "the upscaler has no input pipe".to_string())?;
+    let stdout = child.stdout.take().ok_or_else(|| "the upscaler has no output pipe".to_string())?;
+    // stderr must be read all the time, or a program that writes a lot of warnings would block.
+    let stderr_tail: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    if let Some(stderr) = child.stderr.take() {
+        let tail = stderr_tail.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                if let Ok(mut kept) = tail.lock() {
+                    kept.push(line);
+                    if kept.len() > 20 {
+                        kept.remove(0);
+                    }
+                }
+            }
+        });
+    }
+    Ok(ServerProcess {
+        child,
+        stdin,
+        stdout: BufReader::new(stdout),
+        program: settings.program.clone(),
+        prefix: prefix.to_vec(),
+        idle_minutes: settings.idle_minutes,
+        stderr_tail,
+        next_id: 0,
+    })
+}
+
+/// Sends one photo to the server and waits for its answer.
+async fn exchange(server: &mut ServerProcess, args: &[String]) -> Result<(), ServerFailure> {
+    server.next_id += 1;
+    let id = server.next_id;
+    let line = format!("{}\n", serde_json::json!({ "id": id, "args": args }));
+    if let Err(e) = server.stdin.write_all(line.as_bytes()).await {
+        return Err(ServerFailure::Unavailable(format!("cannot talk to the upscaler: {e}")));
+    }
+    if let Err(e) = server.stdin.flush().await {
+        return Err(ServerFailure::Unavailable(format!("cannot talk to the upscaler: {e}")));
+    }
+    let mut reply = String::new();
+    let read = tokio::time::timeout(Duration::from_secs(JOB_TIMEOUT_SECS), server.stdout.read_line(&mut reply)).await;
+    match read {
+        Err(_) => Err(ServerFailure::Hung("the upscaler did not finish in time".to_string())),
+        Ok(Err(e)) => Err(ServerFailure::Unavailable(format!("cannot read from the upscaler: {e}"))),
+        Ok(Ok(0)) => Err(ServerFailure::Unavailable(format!("the upscaler ended: {}", tail_text(&server.stderr_tail, 3)))),
+        Ok(Ok(_)) => match serde_json::from_str::<serde_json::Value>(reply.trim()) {
+            Err(_) => Err(ServerFailure::Unavailable(format!("unexpected answer of the upscaler: {}", reply.trim()))),
+            Ok(value) => {
+                if value.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                    Ok(())
+                } else {
+                    let message = value.get("error").and_then(|v| v.as_str()).unwrap_or("unknown error");
+                    Err(ServerFailure::Job(format!("the upscaler failed: {message}")))
+                }
+            }
+        },
+    }
+}
+
+/// Runs one photo on the kept-running program, starting it when needed. A server that ended (idle time) or
+/// was started with other settings is replaced; if a reused server turns out to be gone, one new start is tried.
+async fn server_job(settings: &UpscaleSettings, prefix: &[String], job_args: &[String]) -> Result<(), ServerFailure> {
+    let mut guard = SERVER.lock().await;
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let reusable = match guard.as_mut() {
+            Some(server) => {
+                server.program == settings.program
+                    && server.prefix == prefix
+                    && server.idle_minutes == settings.idle_minutes
+                    && matches!(server.child.try_wait(), Ok(None))
+            }
+            None => false,
+        };
+        if !reusable {
+            *guard = None; // drops (kills) the old one
+            let started = start_server(settings, prefix).await.map_err(ServerFailure::Unavailable)?;
+            *guard = Some(started);
+        }
+        let Some(server) = guard.as_mut() else {
+            return Err(ServerFailure::Unavailable("the upscaler is not running".to_string()));
+        };
+        match exchange(server, job_args).await {
+            Ok(()) => return Ok(()),
+            Err(ServerFailure::Job(message)) => return Err(ServerFailure::Job(message)),
+            Err(ServerFailure::Hung(message)) => {
+                *guard = None;
+                return Err(ServerFailure::Hung(message));
+            }
+            Err(ServerFailure::Unavailable(message)) => {
+                *guard = None;
+                if reusable && attempts < 2 {
+                    continue; // the old server probably ended just now (idle time)
+                }
+                return Err(ServerFailure::Unavailable(message));
+            }
+        }
+    }
+}
+
+/// Runs the program once for this photo (the program starts, works and ends).
+async fn run_once(settings: &UpscaleSettings, args: &[String]) -> Result<(), String> {
+    let mut cmd = tokio::process::Command::new(&settings.program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(parent) = Path::new(&settings.program).parent() {
+        if parent.is_dir() {
+            cmd.current_dir(parent);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    match tokio::time::timeout(Duration::from_secs(JOB_TIMEOUT_SECS), cmd.output()).await {
+        Err(_) => Err("the upscaler did not finish in time".to_string()),
+        Ok(Err(e)) => Err(format!("cannot start the upscaler: {e}")),
+        Ok(Ok(out)) => {
+            if out.status.success() {
+                Ok(())
+            } else {
+                let text = String::from_utf8_lossy(&out.stderr);
+                let tail: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+                let tail = tail[tail.len().saturating_sub(3)..].join(" | ");
+                Err(format!("the upscaler failed ({}): {}", out.status, tail))
+            }
+        }
+    }
+}
+
+/// Converts the prepared input into the output file, on the kept-running program when the settings ask for it
+/// (and it works), otherwise with a program started for this photo.
+async fn run_conversion(settings: &UpscaleSettings, args: &[String], prefix: &[String]) -> Result<(), String> {
+    if settings.server && !prefix.is_empty() && args.len() >= prefix.len() {
+        match server_job(settings, prefix, &args[prefix.len()..]).await {
+            Ok(()) => return Ok(()),
+            Err(ServerFailure::Job(message)) | Err(ServerFailure::Hung(message)) => return Err(message),
+            Err(ServerFailure::Unavailable(_)) => {} // fall back below
+        }
+    }
+    run_once(settings, args).await
+}
+
 async fn run_program(file_path: &str, settings: &UpscaleSettings, target: &Path, dir: &Path) -> Result<(), String> {
     let work = dir.join("work");
     std::fs::create_dir_all(&work).map_err(|e| format!("work folder: {e}"))?;
@@ -222,33 +446,11 @@ async fn run_program(file_path: &str, settings: &UpscaleSettings, target: &Path,
     }
 
     let args = build_args(&settings.args, &input.to_string_lossy(), &output.to_string_lossy(), settings);
-    let mut cmd = tokio::process::Command::new(&settings.program);
-    cmd.args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(parent) = Path::new(&settings.program).parent() {
-        if parent.is_dir() {
-            cmd.current_dir(parent);
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-
-    let result = tokio::time::timeout(Duration::from_secs(JOB_TIMEOUT_SECS), cmd.output()).await;
-    let outcome = match result {
-        Err(_) => Err("the upscaler did not finish in time".to_string()),
-        Ok(Err(e)) => Err(format!("cannot start the upscaler: {e}")),
-        Ok(Ok(out)) => {
-            if !out.status.success() {
-                let text = String::from_utf8_lossy(&out.stderr);
-                let tail: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-                let tail = tail[tail.len().saturating_sub(3)..].join(" | ");
-                Err(format!("the upscaler failed ({}): {}", out.status, tail))
-            } else if !output.is_file() {
+    let prefix = server_prefix(&settings.args);
+    let outcome = match run_conversion(settings, &args, &prefix).await {
+        Err(e) => Err(e),
+        Ok(()) => {
+            if !output.is_file() {
                 Err("the upscaler did not create the output file".to_string())
             } else {
                 let from = output.clone();
@@ -282,8 +484,9 @@ fn unregister_job(file_path: &str, flag: &Arc<AtomicBool>) {
     }
 }
 
-/// Returns the upscaled photo (JPEG bytes). With `cached_only` it never starts the program.
-pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: bool) -> Result<Vec<u8>, String> {
+/// Returns the upscaled photo (JPEG bytes). With `cached_only` it never starts the program. A `manual` job
+/// (asked for by the user) goes before the automatic ones that are still waiting.
+pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: bool, manual: bool) -> Result<Vec<u8>, String> {
     if settings.program.trim().is_empty() {
         return Err("no upscaler program is set".to_string());
     }
@@ -306,7 +509,21 @@ pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: b
 
     let flag = register_job(file_path);
     let outcome = async {
-        let _guard = JOB_LOCK.lock().await;
+        let _guard = if manual {
+            MANUAL_WAITING.fetch_add(1, Ordering::SeqCst);
+            let guard = JOB_LOCK.lock().await;
+            MANUAL_WAITING.fetch_sub(1, Ordering::SeqCst);
+            guard
+        } else {
+            loop {
+                let guard = JOB_LOCK.lock().await;
+                if MANUAL_WAITING.load(Ordering::SeqCst) == 0 {
+                    break guard;
+                }
+                drop(guard); // a manual job is waiting: let it go first
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
         if flag.load(Ordering::SeqCst) {
             return Err("cancelled".to_string());
         }
@@ -352,8 +569,8 @@ pub fn clear_cache() -> usize {
 }
 
 #[tauri::command]
-pub async fn upscale_image(file_path: String, settings: UpscaleSettings, cached_only: bool) -> Result<tauri::ipc::Response, String> {
-    upscale(&file_path, &settings, cached_only).await.map(tauri::ipc::Response::new)
+pub async fn upscale_image(file_path: String, settings: UpscaleSettings, cached_only: bool, manual: Option<bool>) -> Result<tauri::ipc::Response, String> {
+    upscale(&file_path, &settings, cached_only, manual.unwrap_or(false)).await.map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -378,6 +595,8 @@ mod tests {
             model: "realesrgan-x4plus".into(),
             model_dir: String::new(),
             gpu: String::new(),
+            server: false,
+            idle_minutes: 0,
         }
     }
 
@@ -395,6 +614,19 @@ mod tests {
         with_gpu.gpu = "1".into();
         let args = build_args("-i {input} -g {gpu}", "in.png", "out.png", &with_gpu);
         assert_eq!(args, vec!["-i", "in.png", "-g", "1"]);
+    }
+
+    #[test]
+    fn finds_the_script_in_front_of_the_options() {
+        assert_eq!(
+            server_prefix(r#""C:\Lap Upscaler\lap_upscale.py" -i {input} -o {output}"#),
+            vec![r"C:\Lap Upscaler\lap_upscale.py"]
+        );
+        assert_eq!(server_prefix("-i {input} -o {output}"), Vec::<String>::new());
+        assert_eq!(server_prefix("{input} -o {output}"), Vec::<String>::new());
+        // the job gets what follows the script
+        let args = build_args(r"C:\x\lap_upscale.py -i {input} -m {model}", "in.png", "out.png", &settings());
+        assert_eq!(&args[server_prefix(r"C:\x\lap_upscale.py -i {input} -m {model}").len()..], ["-i", "in.png", "-m", "realesrgan-x4plus"]);
     }
 
     #[test]

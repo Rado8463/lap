@@ -294,7 +294,7 @@ import { useI18n } from 'vue-i18n';
 import { useToast } from '@/common/toast';
 import { createDragPreview, isWindowDragEdge, startNativeFileDrag } from '@/common/nativeDrag';
 import { getSavedViewport, setSavedViewport, removeSavedViewport, setViewportLocked, type SavedViewport } from '@/common/savedViewports';
-import { isUpscalablePath, upscalerConfigured, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
+import { isUpscalablePath, upscalerConfigured, upscalerHasQualityModel, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 
 import { checkFileAccessibility, setPngAlphaBackground } from '@/common/api';
 import { setFileAccessibility } from '@/common/availability';
@@ -491,7 +491,7 @@ const viewportInputBlocked = computed(() => viewportLocked.value && config.setti
 let lockedSnapshot: { scale: number; normX: number; normY: number } | null = null;   // standalone viewer only
 watch(viewportLocked, (value) => emit('viewport-lock-change', value), { immediate: true });
 // Upscaled result of a small photo (external program, see the upscale block near the end of the script).
-type UpscaleLayer = { path: string; url: string };
+type UpscaleLayer = { path: string; url: string; quality: boolean };   // quality: made by the manual (better) model
 const upscaleLayer = ref<UpscaleLayer | null>(null);
 const upscaleShown = ref(false);          // the result is decoded and fades in
 const upscalePending = ref(false);        // the program is working on the current photo
@@ -4415,6 +4415,7 @@ const UPSCALE_MIN_GAIN = 1.1;             // the photo must be at least this muc
 const UPSCALE_MAX_PIXELS = 8_000_000;     // same limit as the backend
 let upscaleJob = 0;
 let upscaleJobPath = '';
+let upscaleJobMode: 'cache' | 'auto' | 'manual' = 'cache';
 let upscaleAutoTimer: ReturnType<typeof setTimeout> | null = null;
 let upscaleEvalQueued = false;
 const upscaleDismissed = new Set<string>();   // photos where the result was switched off by hand
@@ -4456,16 +4457,43 @@ function upscalePhotoReady(): boolean {
   return !(layout.width > natural.width * 1.05);
 }
 
+// Two models may be set: the fast one for the automatic mode and the better one for the manual mode (shortcut, button).
+// Both results are cached separately; a saved result of the better model is looked for first.
+function requestUpscale(path: string, manual: boolean, cachedOnly: boolean) {
+  return invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings, manual), cachedOnly, manual });
+}
+
 async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual') {
   const job = ++upscaleJob;
   upscaleJobPath = path;
+  upscaleJobMode = mode;
   upscalePending.value = mode !== 'cache';
+  const separate = upscalerHasQualityModel(config.settings);
   try {
-    const data = await invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings), cachedOnly: mode === 'cache' });
+    let data: ArrayBuffer;
+    let quality = true;
+    if (mode === 'cache') {
+      if (separate) {
+        try {
+          data = await requestUpscale(path, true, true);
+        } catch {
+          if (job !== upscaleJob || props.filePath !== path) return;
+          data = await requestUpscale(path, false, true);
+          quality = false;
+        }
+      } else {
+        data = await requestUpscale(path, false, true);
+      }
+    } else if (mode === 'manual') {
+      data = await requestUpscale(path, true, false);
+    } else {
+      data = await requestUpscale(path, false, false);
+      quality = !separate;
+    }
     const url = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }));
     if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
     dropUpscaleLayer();
-    upscaleLayer.value = { path, url };
+    upscaleLayer.value = { path, url, quality };
   } catch (error) {
     const reason = String(error);
     if (job === upscaleJob && mode === 'manual' && reason !== 'cancelled') toast.error(t('image_viewer.upscale_failed', { reason }));
@@ -4482,12 +4510,12 @@ function evaluateUpscale() {
   if (upscaleLayer.value?.path === path || (upscalePending.value && upscaleJobPath === path)) return;
   // 1. A result from an earlier session is shown at once; 2. otherwise a small photo is upscaled (automatic mode).
   void loadUpscale(path, 'cache').then(() => {
-    if (props.filePath !== path || upscaleLayer.value?.path === path) return;
+    if (props.filePath !== path || upscaleLayer.value?.path === path || upscalePending.value || upscaleDismissed.has(path)) return;
     if (config.settings.upscalerAuto === false || upscaleScreenGain() <= UPSCALE_MIN_GAIN) return;
     if (upscaleAutoTimer) clearTimeout(upscaleAutoTimer);
     upscaleAutoTimer = setTimeout(() => {
       upscaleAutoTimer = null;
-      if (props.filePath === path && upscalePhotoReady()) void loadUpscale(path, 'auto');
+      if (props.filePath === path && !upscalePending.value && upscalePhotoReady()) void loadUpscale(path, 'auto');
     }, UPSCALE_AUTO_DELAY_MS);
   });
 }
@@ -4499,11 +4527,25 @@ function queueUpscaleEvaluation() {
 }
 
 // Manual: shows the upscaled photo (starting the program when there is no result yet) or switches it off again.
+// With a result of the fast (automatic) model on screen, or while that one is still being made, the shortcut asks for
+// the better model instead; once the better result is shown (or there is only one model), it switches the result off.
 function toggleUpscale(): boolean {
   const path = props.filePath;
   if (!path) return false;
   if (!upscalerConfigured(config.settings)) { toast.info(t('image_viewer.upscale_not_configured')); return false; }
   if (!isUpscalablePath(path)) { toast.info(t('image_viewer.upscale_unsupported')); return false; }
+  if (upscaleAutoTimer) { clearTimeout(upscaleAutoTimer); upscaleAutoTimer = null; }
+  const separate = upscalerHasQualityModel(config.settings);
+  const fastShown = upscaleBoost.value && upscaleLayer.value?.quality === false && !upscalePending.value;
+  const fastPending = upscalePending.value && upscaleJobMode === 'auto';
+  if (separate && (fastShown || fastPending)) {
+    toast.info(t('image_viewer.upscale_improving'));
+    // The automatic job is dropped when it still waits (one that is running is allowed to finish and is cached).
+    const waiting = upscaleJobPath === path;
+    const dropped = waiting ? invoke('upscale_cancel', { filePath: path }).catch(() => {}) : Promise.resolve();
+    void dropped.then(() => { if (props.filePath === path) void loadUpscale(path, 'manual'); });
+    return true;
+  }
   if (upscaleBoost.value || upscalePending.value) {
     upscaleDismissed.add(path);
     resetUpscale();

@@ -9,16 +9,29 @@ Lap runs it once per photo, so the command line is the whole interface:
 -s  wanted scale; when the model has another scale the result is resized to it
 -g  index of the CUDA card (nvidia-smi numbers them); empty / "cpu" = processor
 Needs: torch (CUDA build), spandrel, pillow, numpy. See README.md in this folder.
+
+Server mode (what Lap uses when "Keep the upscaler running" is on):
+
+    python lap_upscale.py --server --idle-minutes 10
+
+reads one JSON line per photo from stdin, {"id": 1, "args": ["-i", "in.png", "-o", "out.png", "-m", ...]} (the same
+arguments as above), and answers with one JSON line, {"id": 1, "ok": true} or {"id": 1, "ok": false, "error": "..."}.
+The models stay loaded between photos (at most MAX_LOADED_MODELS), so a photo does not pay for the start of
+Python and the loading of the model; the video memory used for the work itself is released after every photo.
+The program ends when stdin is closed (Lap quit) or after --idle-minutes without a job (0 = never).
 """
 from __future__ import annotations
 
 import argparse
+import gc
+import json
 import sys
 from pathlib import Path
 
 import numpy as np
 
 MODEL_EXTENSIONS = (".safetensors", ".pth", ".pt", ".ckpt")
+MAX_LOADED_MODELS = 3
 
 
 def find_model(name: str, model_dir: str) -> Path:
@@ -107,7 +120,7 @@ def add_grain(picture: np.ndarray, strength: float, size: float) -> np.ndarray:
     return picture + (noise * weight * strength)[:, :, None]
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Upscale a photo for Lap")
     parser.add_argument("-i", "--input", required=True)
     parser.add_argument("-o", "--output", required=True)
@@ -131,11 +144,52 @@ def main() -> int:
     parser.add_argument("--grain", type=float, default=0.0,
                         help="film grain: standard deviation in 8-bit levels (0 = off, 2-5 is subtle)")
     parser.add_argument("--grain-size", type=float, default=0.8, help="softness of the grain in output pixels")
-    args = parser.parse_args()
+    return parser
 
+
+def load_model(args, torch, device, loaded: dict) -> dict:
+    """Returns the model with its properties; `loaded` keeps the recently used ones between photos."""
+    from spandrel import ImageModelDescriptor, ModelLoader
+
+    model_path = find_model(args.model, args.model_dir)
+    wants_half = bool(args.half) and device.type == "cuda"
+    key = (str(model_path.resolve()), str(device), wants_half)
+    entry = loaded.pop(key, None)            # re-inserted below: the dict is ordered by last use
+    if entry is None:
+        model = ModelLoader().load_from_file(str(model_path))
+        if not isinstance(model, ImageModelDescriptor):
+            raise RuntimeError("the model is not an image-to-image model")
+        model.to(device).eval()
+        use_half = wants_half and model.supports_half
+        if use_half:
+            model.half()
+        requirements = getattr(model, "size_requirements", None)
+        entry = {
+            "model": model,
+            "dtype": torch.float16 if use_half else torch.float32,
+            "scale": int(model.scale),
+            "multiple": max(int(getattr(requirements, "multiple_of", 1) or 1), 1),
+            "minimum": int(getattr(requirements, "minimum", 0) or 0),
+            "square": bool(getattr(requirements, "square", False)),
+        }
+    loaded[key] = entry
+    while len(loaded) > MAX_LOADED_MODELS:
+        loaded.pop(next(iter(loaded)))
+    return entry
+
+
+def release_memory() -> None:
+    """Gives the video memory of the finished work back (the loaded models stay)."""
+    gc.collect()
+    if "torch" in sys.modules:
+        torch = sys.modules["torch"]
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+
+def run_job(args, loaded: dict) -> None:
     import torch
     from PIL import Image
-    from spandrel import ImageModelDescriptor, ModelLoader
 
     gpu = str(args.gpu).strip().lower()
     if gpu in ("", "cpu") or not torch.cuda.is_available():
@@ -143,20 +197,11 @@ def main() -> int:
     else:
         device = torch.device(f"cuda:{int(gpu)}")
 
-    model_path = find_model(args.model, args.model_dir)
-    model = ModelLoader().load_from_file(str(model_path))
-    if not isinstance(model, ImageModelDescriptor):
-        raise SystemExit("the model is not an image-to-image model")
-    model.to(device).eval()
-    use_half = args.half and device.type == "cuda" and model.supports_half
-    if use_half:
-        model.half()
-    dtype = torch.float16 if use_half else torch.float32
-    model_scale = int(model.scale)
-    requirements = getattr(model, "size_requirements", None)
-    multiple = max(int(getattr(requirements, "multiple_of", 1) or 1), 1)
-    minimum = int(getattr(requirements, "minimum", 0) or 0)
-    square = bool(getattr(requirements, "square", False))
+    entry = load_model(args, torch, device, loaded)
+    model = entry["model"]
+    dtype = entry["dtype"]
+    model_scale = entry["scale"]
+    multiple, minimum, square = entry["multiple"], entry["minimum"], entry["square"]
 
     def run_tile(patch: np.ndarray) -> np.ndarray:
         height, width = patch.shape[:2]
@@ -199,6 +244,65 @@ def main() -> int:
         grained = add_grain(np.asarray(picture, dtype=np.float32), args.grain, args.grain_size)
         picture = Image.fromarray((np.clip(grained, 0, 255) + 0.5).astype(np.uint8))
     picture.save(args.output, format="PNG", compress_level=1)
+
+
+def serve(idle_minutes: float) -> int:
+    import queue
+    import threading
+
+    protocol = sys.stdout
+    sys.stdout = sys.stderr                     # nothing a library prints may get into the protocol channel
+    for stream, errors in ((sys.stdin, "strict"), (sys.stderr, "replace")):
+        try:
+            stream.reconfigure(encoding="utf-8", errors=errors)    # paths may contain any letters
+        except Exception:
+            pass
+
+    lines: queue.Queue = queue.Queue()
+
+    def read_stdin() -> None:
+        for line in sys.stdin:
+            lines.put(line)
+        lines.put(None)                         # stdin closed: Lap is gone
+
+    threading.Thread(target=read_stdin, daemon=True).start()
+    parser = build_parser()
+    loaded: dict = {}
+    timeout = idle_minutes * 60 if idle_minutes > 0 else None
+    while True:
+        try:
+            line = lines.get(timeout=timeout)
+        except queue.Empty:
+            return 0                            # idle for long enough: ending frees the video memory completely
+        if line is None:
+            return 0
+        if not line.strip():
+            continue
+        job_id = None
+        try:
+            job = json.loads(line)
+            job_id = job.get("id")
+            run_job(parser.parse_args([str(a) for a in job["args"]]), loaded)
+            reply = {"id": job_id, "ok": True}
+        except (Exception, SystemExit) as error:
+            message = str(error)
+            if isinstance(error, SystemExit) and message in ("", "2"):
+                message = "invalid arguments"   # argparse has written the details to stderr
+            reply = {"id": job_id, "ok": False, "error": message or error.__class__.__name__}
+        release_memory()
+        protocol.write(json.dumps(reply) + "\n")
+        protocol.flush()
+
+
+def main() -> int:
+    server = argparse.ArgumentParser(add_help=False)
+    server.add_argument("--server", action="store_true")
+    server.add_argument("--idle-minutes", type=float, default=0.0)
+    known, _ = server.parse_known_args()
+    if known.server:
+        return serve(known.idle_minutes)
+    args = build_parser().parse_args()
+    run_job(args, {})
     return 0
 
 

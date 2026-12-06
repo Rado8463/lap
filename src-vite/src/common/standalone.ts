@@ -31,7 +31,7 @@ export function standaloneMark(stage: string) {
 export const STANDALONE_SAVED_KEYS = [
   'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'panBeyondEdges', 'mouseWheelMode', 'fitNoUpscale',
   'viewportLockCarry', 'viewportLockMode', 'hybridFilter', 'hybridSharpness', 'hybridTileSharpness', 'zoomPixelated', 'hideCursorIdle', 'standaloneSettingsWindow',
-  'upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto',
+  'upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes',
   'infoTipEnabled', 'infoTipLine1', 'infoTipLine2', 'infoTipLine3', 'infoTipSeparateBoxes', 'infoTipZoomDecimal',
   'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed',
   'transparencyChecker', 'transparencyCheckerA', 'transparencyCheckerB', 'transparencyCheckerSize', 'transparencyColor',

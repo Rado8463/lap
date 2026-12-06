@@ -827,6 +827,15 @@
             </div>
             <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_model_manual') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_model_manual_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelManual" :placeholder="$t('settings.image_view.upscaler_model_manual_placeholder')" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.upscaler_model_dir') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.upscaler_model_dir_hint') }}
@@ -858,6 +867,24 @@
                 <option :value="3">3×</option>
                 <option :value="4">4×</option>
               </select>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_server') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_server_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.upscalerServer" />
+            </div>
+            <div v-if="config.settings.upscalerServer !== false" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_idle') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_idle_hint') }}
+                </div>
+              </div>
+              <input type="number" min="0" max="1440" step="1" class="input input-bordered input-sm w-24" v-model.number="config.settings.upscalerIdleMinutes" />
             </div>
             <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">

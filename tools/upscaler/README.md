@@ -30,12 +30,27 @@ Ak dôjde pamäť karty, pridaj `--tile 256`; na rýchlejší (menej presný) v�
 |---|---|
 | Program | `C:\LapUpscaler\venv\Scripts\python.exe` |
 | Argumenty | `C:\LapUpscaler\lap_upscale.py -i {input} -o {output} -m {model} --model-dir {model_dir} -s {scale} -g {gpu} --sharpen 20 --grain 4` |
-| Model | `4xNomos8kDAT` (kvalita) alebo `4xNomos2_realplksr_dysample` (rýchly); viď „Modely“ nižšie |
+| Model (automatický) | `4xNomos2_realplksr_dysample` (rýchly, ~3 s na fotku, keď je program spustený) |
+| Model (ručný) | `4xNomos8kDAT` (kvalita, ~20–40 s); viď „Modely“ nižšie |
 | Priečinok s modelmi | `C:\LapUpscaler\models` |
 | Grafická karta | `0` (číslo z konca inštalácie) |
 | Mierka | `4×` |
+| Nechať program bežať | zapnuté (modely zostanú v pamäti grafickej karty) |
+| Ukončiť po nečinnosti | `10` minút (0 = až pri zatvorení Lapu) |
 
-Ručné zväčšenie: **Alt+U** alebo tlačidlo s iskrami v hornej lište (rovnaká skratka výsledok zase vypne).
+Automatické zväčšenie malých fotiek používa rýchly model, ručné zväčšenie (**Alt+U** alebo tlačidlo s iskrami v hornej lište) kvalitný.
+Ak je na obrazovke rýchly výsledok, Alt+U ho nahradí kvalitným; ďalšie stlačenie zväčšenie vypne a ukáže originál.
+Výsledky sa ukladajú do cache zvlášť pre každý model. Pri otvorení fotky sa najprv hľadá kvalitný výsledok a až ak neexistuje, rýchly,
+takže fotka, ktorú si už raz zväčšil kvalitným modelom, sa otvorí hneď s ním.
+
+## Beh na pozadí (server)
+
+So zapnutým „Nechať program bežať“ Lap spustí skript raz ako `--server` (argumenty pred prvou voľbou, teda cesta k skriptu,
+sa použijú aj na jeho spustenie) a posiela mu fotky po jednej cez stdin; modely zostávajú v pamäti grafickej karty, takže fotka
+nečaká na štart Pythonu a načítanie modelu (~4 s). Po každej fotke sa uvoľní pamäť potrebná na samotný výpočet, načítané modely
+(najviac 3) zostanú. Program sa ukončí, keď sa Lap zatvorí, alebo po zadanom čase bez fotky. Manuálne úlohy majú prednosť pred
+čakajúcimi automatickými; už bežiaca automatická úloha (~8 s) sa dokončí. Ak server nejde (iný program, starý skript), Lap
+spustí program pri každej fotke zvlášť ako predtým.
 
 ## Modely a dopracovanie obrazu
 
@@ -66,7 +81,7 @@ Voliteľné parametre skriptu (dopracovanie po zväčšení, v tomto poradí):
 
 ## Čo čakať
 
-- Každé spustenie načíta PyTorch a model znova (zhruba 10–20 s navyše). Hotová fotka je v cache a otvorí sa okamžite.
+- Bez servera každé spustenie načíta PyTorch a model znova (asi 4 s navyše). Hotová fotka je v cache a otvorí sa okamžite.
 - DAT je ťažký model (kvalita na úkor rýchlosti). Ak je zväčšovanie príliš pomalé, skús `--half` alebo ľahší model
   (napr. Real-ESRGAN x4plus; stačí zmeniť súbor a názov modelu).
 - Zväčšujú sa len JPEG, PNG, WebP a BMP do 8 Mpx; výsledok je obmedzený na 8192 px na dlhšej strane.
