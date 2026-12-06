@@ -30,7 +30,7 @@ Ak dôjde pamäť karty, pridaj `--tile 256`; na rýchlejší (menej presný) v�
 |---|---|
 | Program | `C:\LapUpscaler\venv\Scripts\python.exe` |
 | Argumenty | `C:\LapUpscaler\lap_upscale.py -i {input} -o {output} -m {model} --model-dir {model_dir} -s {scale} -g {gpu} --sharpen 20 --grain 4` |
-| Model | `4xNomos2_realplksr_dysample` (rýchly, asi 8 s; viď „Modely“ nižšie) |
+| Model | `4xNomos8kDAT` (kvalita) alebo `4xNomos2_realplksr_dysample` (rýchly); viď „Modely“ nižšie |
 | Priečinok s modelmi | `C:\LapUpscaler\models` |
 | Grafická karta | `0` (číslo z konca inštalácie) |
 | Mierka | `4×` |
@@ -39,15 +39,19 @@ Ručné zväčšenie: **Alt+U** alebo tlačidlo s iskrami v hornej lište (rovna
 
 ## Modely a dopracovanie obrazu
 
-Odporúčané: `4xNomos2_realplksr_dysample` (https://huggingface.co/Phips/4xNomos2_realplksr_dysample, 30 MB) s `--sharpen 20 --grain 4` (`--sharpen 60` spolu so zrnom bolo príliš ostré).
+Odporúčané (kvalita): `4xNomos8kDAT` (https://huggingface.co/Phips/4xNomos8kDAT, 154 MB, licencia CC BY 4.0) s `--sharpen 20 --grain 4`
+(`--sharpen 60` spolu so zrnom bolo príliš ostré). Pri porovnaní na štyroch fotkách vyšiel lepšie ako HAT-L, najmä na zeleni (stromy, listy, tráva),
+a je o tretinu rýchlejší (20–40 s). Rýchla alternatíva: `4xNomos2_realplksr_dysample` (30 MB, ~8 s) s `--limit 10 --grain 4`.
+`4xNomos8k_atd_jpg` dopadol v teste najhoršie.
 Pri teste na jednej fotke 1024 × 1536 (3×) vyšiel takto:
 
 | Model | Čas | Poznámka |
 |---|---|---|
-| 4xNomos2_realplksr_dysample | ~8 s | najlepší dojem v teste |
+| 4xNomos2_realplksr_dysample | ~8 s | najlepší z rýchlych; hrany kreslí s lemom (pomáha `--limit`) |
 | 4xNomosWebPhoto_RealPLKSR, 4xNomosUni_span_multijpg | 6–8 s | rýchle |
 | 4xNomos2_hq_mosr | ~6 s | veľmi dobrý, ale kreslí mozaikový vzor (artefakty) |
 | 4xRealWebPhoto_v4_dat2, 4xNomos2_hq_dat2, 4xLexicaDAT2_otf | ~32 s | ťažké DAT modely |
+| **4xNomos8kDAT** | 19–38 s | víťaz porovnania na štyroch fotkách |
 | **4xNomos8kSCHAT-L** (https://huggingface.co/Phips/4xNomos8kSCHAT-L, 165 MB) | ~55–58 s | najlepšia kvalita v teste, lepšia než Topaz Gigapixel Standard v1; `--half` ho takmer nezrýchli |
 
 Voliteľné parametre skriptu (dopracovanie po zväčšení, v tomto poradí):
