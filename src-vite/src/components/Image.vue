@@ -497,6 +497,14 @@ const upscaleLayer = ref<UpscaleLayer | null>(null);
 const upscaleShown = ref(false);          // the result is decoded and fades in
 const upscalePending = ref(false);        // the program is working on the current photo
 const upscaleBoost = computed(() => !!upscaleLayer.value && upscaleLayer.value.path === props.filePath);
+// Pixels of the upscaled result on screen, and how many times it has more pixels than the photo (null = none shown).
+const upscaledView = computed(() => {
+  const layer = upscaleLayer.value;
+  if (!layer || !upscaleShown.value || layer.width <= 0 || layer.path !== imageFilePath.value[activeImage.value]) return null;
+  const original = imageSizeRotated.value[activeImage.value];
+  if (!original?.width) return null;
+  return { width: layer.width, height: layer.height, factor: layer.width / original.width };
+});
 const VIEWPORT_LOCK_MARK = '\uE000';   // placeholder for the lock icon inside the info tooltip text
 let skipNextZoomFitWatch = false;
 // Non-null while the displayed image comes from a saved viewport; holds the
@@ -4436,15 +4444,6 @@ function onUpscaleLoad(event: Event) {
   if (upscaleLayer.value) { upscaleLayer.value.width = img.naturalWidth; upscaleLayer.value.height = img.naturalHeight; }
   upscaleShown.value = true;
 }
-
-// Pixels of the upscaled result on screen, and how many times it has more pixels than the photo (null = none shown).
-const upscaledView = computed(() => {
-  const layer = upscaleLayer.value;
-  if (!layer || !upscaleShown.value || layer.width <= 0 || layer.path !== imageFilePath.value[activeImage.value]) return null;
-  const original = imageSizeRotated.value[activeImage.value];
-  if (!original?.width) return null;
-  return { width: layer.width, height: layer.height, factor: layer.width / original.width };
-});
 
 function dropUpscaleLayer() {
   if (upscaleLayer.value) URL.revokeObjectURL(upscaleLayer.value.url);
