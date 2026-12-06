@@ -512,7 +512,27 @@ async fn read_cached(plain: &Path, kept: &Path, manual: bool) -> Option<Vec<u8>>
 
 /// Returns the upscaled photo (JPEG bytes). With `cached_only` it never starts the program. A `manual` job
 /// (asked for by the user) goes before the automatic ones that are still waiting.
-pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: bool, manual: bool) -> Result<Vec<u8>, String> {
+pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: bool, manual: bool, fast: Option<&UpscaleSettings>) -> Result<Vec<u8>, String> {
+    let result = upscale_cached_or_run(file_path, settings, cached_only, manual).await;
+    // The better result makes the one of the fast model worthless: it is deleted from the disk.
+    if let (Ok(_), true, Some(fast)) = (&result, manual, fast) {
+        drop_fast_result(file_path, settings, fast);
+    }
+    result
+}
+
+/// Deletes the cached result of the fast model of a photo (a different file than the one of `quality`).
+fn drop_fast_result(file_path: &str, quality: &UpscaleSettings, fast: &UpscaleSettings) {
+    let (Some(quality_key), Some(fast_key)) = (cache_key(file_path, quality), cache_key(file_path, fast)) else { return };
+    if quality_key == fast_key {
+        return;
+    }
+    if let Ok(dir) = cache_dir() {
+        let _ = std::fs::remove_file(dir.join(format!("{fast_key}.jpg")));
+    }
+}
+
+async fn upscale_cached_or_run(file_path: &str, settings: &UpscaleSettings, cached_only: bool, manual: bool) -> Result<Vec<u8>, String> {
     if settings.program.trim().is_empty() {
         return Err("no upscaler program is set".to_string());
     }
@@ -593,8 +613,14 @@ pub fn clear_cache() -> usize {
 }
 
 #[tauri::command]
-pub async fn upscale_image(file_path: String, settings: UpscaleSettings, cached_only: bool, manual: Option<bool>) -> Result<tauri::ipc::Response, String> {
-    upscale(&file_path, &settings, cached_only, manual.unwrap_or(false)).await.map(tauri::ipc::Response::new)
+pub async fn upscale_image(
+    file_path: String,
+    settings: UpscaleSettings,
+    cached_only: bool,
+    manual: Option<bool>,
+    fast_settings: Option<UpscaleSettings>,
+) -> Result<tauri::ipc::Response, String> {
+    upscale(&file_path, &settings, cached_only, manual.unwrap_or(false), fast_settings.as_ref()).await.map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]

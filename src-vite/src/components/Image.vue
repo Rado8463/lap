@@ -4482,7 +4482,9 @@ function upscalePhotoReady(): boolean {
 // Two models may be set: the fast one for the automatic mode and the better one for the manual mode (shortcut, button).
 // Both results are cached separately; a saved result of the better model is looked for first.
 function requestUpscale(path: string, manual: boolean, cachedOnly: boolean) {
-  return invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings, manual), cachedOnly, manual });
+  // With a separate better model its result replaces the one of the fast model on the disk (the backend deletes it).
+  const fastSettings = manual && upscalerHasQualityModel(config.settings) ? getUpscalerSettings(config.settings, false) : null;
+  return invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings, manual), cachedOnly, manual, fastSettings });
 }
 
 async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual') {
