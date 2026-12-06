@@ -53,6 +53,7 @@ Pri teste na jednej fotke 1024 × 1536 (3×) vyšiel takto:
 Voliteľné parametre skriptu (dopracovanie po zväčšení, v tomto poradí):
 
 - `--blend 0.25` – primieša 25 % obyčajne zväčšeného originálu (vracia prirodzenú textúru, trochu znižuje ostrosť)
+- `--limit 10` – odreže svetlé a tmavé okraje (halá) pri hranách, ktoré model vykreslí (najmä dysample): nič vo výsledku nemôže byť jasnejšie ani tmavšie než okolie v obyčajne zväčšenom origináli plus 10 úrovní. `0` je prísne, 8–20 miernejšie, `--limit-radius` mení dosah (predvolene mierka). Textúra vo vnútri plôch ostáva
 - `--sharpen 60` – doostrenie (unsharp mask, v percentách), `--sharpen-radius 1.2`
 - `--grain 4` – jemné filmové zrno (smerodajná odchýlka v 8-bitových úrovniach; 2–5 je nenápadné), `--grain-size 0.8`.
   Zrno sa pridáva len do jasu a menej v tmavých a presvetlených miestach. Nepridáva detail, ale oko ho vníma ako detailnejší obraz.

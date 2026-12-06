@@ -70,6 +70,29 @@ def blur_separable(plane: np.ndarray, sigma: float) -> np.ndarray:
     return plane
 
 
+def _running_extreme(image: np.ndarray, radius: int, combine) -> np.ndarray:
+    """Minimum / maximum of every pixel's (2*radius+1)^2 neighbourhood (separable, edges replicated)."""
+    for axis in (0, 1):
+        pad = [(radius, radius) if a == axis else (0, 0) for a in (0, 1, 2)]
+        padded = np.pad(image, pad, mode="edge")
+        size = image.shape[axis]
+        take = (lambda k: padded[k:k + size]) if axis == 0 else (lambda k: padded[:, k:k + size])
+        image = take(0)
+        for k in range(1, 2 * radius + 1):
+            image = combine(image, take(k))
+    return image
+
+
+def limit_overshoot(result: np.ndarray, plain: np.ndarray, radius: int, margin: int) -> np.ndarray:
+    """result, plain: H x W x 3 uint8 (the model output and the plainly enlarged original of the same size).
+    The model draws edges with a halo (a bright line on the bright side, a dark one on the dark side). Nothing
+    in the result may be brighter / darker than the plain enlargement is anywhere within `radius` pixels, plus
+    `margin` levels. Halos are cut off; texture inside the surfaces stays untouched."""
+    low = _running_extreme(plain, radius, np.minimum).astype(np.int16) - margin
+    high = _running_extreme(plain, radius, np.maximum).astype(np.int16) + margin
+    return np.clip(result.astype(np.int16), low, high).astype(np.uint8)
+
+
 def add_grain(picture: np.ndarray, strength: float, size: float) -> np.ndarray:
     """picture: H x W x 3 float32 in 0..255. Adds luminance grain with a standard deviation of `strength`
     levels, softened by `size` (pixels) and weaker in deep shadows and highlights, as film grain is.
@@ -97,6 +120,11 @@ def main() -> int:
     parser.add_argument("--half", action="store_true", help="16-bit calculation: faster, a little less exact")
     parser.add_argument("--blend", type=float, default=0.0,
                         help="0..1: share of the plainly enlarged original mixed into the result (brings back natural texture)")
+    parser.add_argument("--limit", type=int, default=-1,
+                        help="cut halos at edges: margin in 8-bit levels over the local range of the plain enlargement "
+                             "(-1 = off, 0 = strict, 8-20 = softer)")
+    parser.add_argument("--limit-radius", type=int, default=0,
+                        help="neighbourhood radius for --limit in output pixels (0 = the scale factor)")
     parser.add_argument("--sharpen", type=float, default=0.0,
                         help="unsharp mask strength in percent (0 = off, 50-100 is moderate)")
     parser.add_argument("--sharpen-radius", type=float, default=1.2, help="unsharp mask radius in output pixels")
@@ -152,9 +180,14 @@ def main() -> int:
     if wanted != model_scale:
         picture = picture.resize((photo.shape[1] * wanted, photo.shape[0] * wanted), Image.LANCZOS)
     blend = min(max(args.blend, 0.0), 1.0)
-    if blend > 0:
+    plain = None
+    if blend > 0 or args.limit >= 0:
         with Image.open(args.input) as source:
             plain = source.convert("RGB").resize(picture.size, Image.LANCZOS)
+    if args.limit >= 0:
+        radius = args.limit_radius if args.limit_radius > 0 else max(wanted, 2)
+        picture = Image.fromarray(limit_overshoot(np.asarray(picture), np.asarray(plain), radius, args.limit))
+    if blend > 0:
         picture = Image.fromarray(
             (np.asarray(picture, dtype=np.float32) * (1 - blend) + np.asarray(plain, dtype=np.float32) * blend + 0.5)
             .astype(np.uint8))
