@@ -215,6 +215,7 @@ export { default as IconPhotoAll } from '@/assets/icons/photo-all.svg';
 export { default as IconPhotoSearch } from '@/assets/icons/photo-search.svg';
 export { default as IconSettings } from '@/assets/icons/settings.svg';
 export { default as IconSparkles } from '@/assets/icons/sparkles.svg';
+export { default as IconSparklesFilled } from '@/assets/icons/sparkles-filled.svg';
 export { default as IconTag } from '@/assets/icons/tag.svg';
 export { default as IconTagAdd } from '@/assets/icons/tag-add.svg';
 export { default as IconVideo } from '@/assets/icons/video.svg';

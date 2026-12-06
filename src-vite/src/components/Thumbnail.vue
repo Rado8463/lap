@@ -148,8 +148,9 @@
         </div>
         <!-- upscaled result in the cache (below the viewport badge) -->
         <div v-if="upscaleBadgeLevel > 0" class="thumb-badge" :title="upscaleBadgeLevel === 2 ? 'UPSCALE HQ' : 'UPSCALE LQ'">
-          <!-- HQ: filled with the yellow of the favourite star; LQ: the plain outline -->
-          <IconSparkles :class="['h-3 w-3 shrink-0', upscaleBadgeLevel === 2 ? 'text-warning fill-current' : '']" />
+          <!-- HQ: the same shape filled with the yellow of the favourite star; LQ: the plain outline -->
+          <IconSparklesFilled v-if="upscaleBadgeLevel === 2" class="h-3 w-3 shrink-0 text-warning" />
+          <IconSparkles v-else class="h-3 w-3 shrink-0" />
         </div>
       </div>
 
@@ -285,7 +286,8 @@ import {
   IconLivePhoto,
   IconBookmark,
   IconLock,
-  IconSparkles
+  IconSparkles,
+  IconSparklesFilled
 } from '@/common/icons';
 
 const props = defineProps({
