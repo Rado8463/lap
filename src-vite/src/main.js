@@ -437,6 +437,11 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-hideCursorIdle-changed', (event) => {
     config.settings.hideCursorIdle = event.payload
   })
+  for (const key of ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto']) {
+    listen(`settings-${key}-changed`, (event) => {
+      config.settings[key] = event.payload
+    })
+  }
   listen('settings-hybridTileHoverMs-changed', (event) => {
     config.settings.hybridTileHoverMs = event.payload
   })

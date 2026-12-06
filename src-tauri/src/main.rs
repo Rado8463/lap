@@ -52,6 +52,7 @@ mod t_cache_storage;
 mod t_standalone;
 mod t_startup;
 mod t_synclog;
+mod t_upscale;
 mod t_utils;
 mod t_video;
 #[cfg(target_os = "windows")]
@@ -450,6 +451,9 @@ async fn main() {
             t_startup::set_jpeg_ram,
             t_startup::get_jpeg_ram_status,
             t_startup::remove_viewport_cache,
+            t_upscale::upscale_image,
+            t_upscale::upscale_cancel,
+            t_upscale::upscale_clear_cache,
             t_startup::get_jpeg_restart_info,
             t_startup::start_jpeg_ram,
             t_cmds::prepare_motion_photo_video,

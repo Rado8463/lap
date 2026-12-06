@@ -786,6 +786,88 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.hideCursorIdle" />
             </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_auto') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_auto_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.upscalerAuto" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_program') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_program_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerProgram" placeholder="C:\Tools\realesrgan-ncnn-vulkan.exe" />
+                <button class="btn btn-sm" @click="browseUpscalerProgram">{{ $t('settings.image_view.upscaler_browse') }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_args') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_args_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-96 font-mono text-xs" spellcheck="false" v-model.lazy="config.settings.upscalerArgs" :placeholder="UPSCALER_DEFAULT_ARGS" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_model') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_model_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModel" :placeholder="UPSCALER_DEFAULT_MODEL" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_model_dir') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_model_dir_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelDir" />
+                <button class="btn btn-sm" @click="browseUpscalerModelDir">{{ $t('settings.image_view.upscaler_browse') }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_gpu') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_gpu_hint') }}
+                </div>
+              </div>
+              <input type="text" class="input input-bordered input-sm w-24" spellcheck="false" v-model.lazy="config.settings.upscalerGpu" />
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_scale') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_scale_hint') }}
+                </div>
+              </div>
+              <select class="select select-bordered select-sm min-w-24" v-model.number="config.settings.upscalerScale">
+                <option :value="2">2×</option>
+                <option :value="3">3×</option>
+                <option :value="4">4×</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscaler_cache') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscaler_cache_hint') }}
+                </div>
+              </div>
+              <button class="btn btn-sm" @click="clearUpscalerCache">{{ $t('settings.image_view.upscaler_cache_clear') }}</button>
+            </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.hybrid_tiles') }}</div>
@@ -1641,6 +1723,7 @@ import { formatFileSize, isLinux, isMac, isWin, SCALE_VALUES } from '@/common/ut
 import { useAppearance } from '@/composables/useAppearance';
 import { getShortcut, getShortcutLabels, getActiveBindings, getBindingSignature, setShortcutOverrides, SHORTCUTS, ShortcutActionId, ShortcutBinding, ShortcutModifier, ShortcutPlatform } from '@/common/shortcuts';
 import { useToast } from '@/common/toast';
+import { UPSCALER_DEFAULT_ARGS, UPSCALER_DEFAULT_MODEL, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 import { IconClose, IconRestore } from '@/common/icons';
 
 import TitleBar from '@/components/TitleBar.vue';
@@ -2225,6 +2308,7 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'meta.rotate', labelKey: 'rotate' },
       { actionId: 'meta.rotateCounterclockwise', labelKey: 'rotate_counterclockwise' },
       { actionId: 'view.toggleAfAreas', labelKey: 'toggle_af_areas' },
+      { actionId: 'view.upscale', labelKey: 'upscale' },
       { actionId: 'view.togglePlayback', labelKey: 'toggle_playback' },
       { actionId: 'view.cycleBackground', labelKey: 'cycle_background' },
       { actionId: 'view.cycleRawPreview', labelKey: 'cycle_raw_preview' },
@@ -2967,6 +3051,26 @@ watch(() => config.settings.zoomPixelated, (newValue) => {
 watch(() => config.settings.hideCursorIdle, (newValue) => {
   emit('settings-hideCursorIdle-changed', newValue !== false);
 });
+// External upscaler of small photos: every setting is sent to the other windows as it changes.
+for (const key of UPSCALER_SETTING_KEYS) {
+  watch(() => (config.settings as any)[key], (value) => emit(`settings-${key}-changed`, value));
+}
+async function browseUpscalerProgram() {
+  const selected = await openDialog({ multiple: false, directory: false });
+  if (typeof selected === 'string' && selected) config.settings.upscalerProgram = selected;
+}
+async function browseUpscalerModelDir() {
+  const selected = await openDialog({ multiple: false, directory: true });
+  if (typeof selected === 'string' && selected) config.settings.upscalerModelDir = selected;
+}
+async function clearUpscalerCache() {
+  try {
+    const removed = await invoke<number>('upscale_clear_cache');
+    toast.success(t('settings.image_view.upscaler_cache_cleared', { count: removed }));
+  } catch (error) {
+    toast.error(String(error));
+  }
+}
 watch(() => config.settings.hybridPreview, (newValue) => {
   emit('settings-hybridPreview-changed', newValue !== false);
 });

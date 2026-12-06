@@ -6332,6 +6332,12 @@ function handleLocalKeyDown(event: KeyboardEvent) {
     if (!event.repeat) void getActivePreviewMediaRef()?.toggleFullScreen?.();
     return;
   }
+  if (getActivePreviewMode() !== 'none' && matchesShortcut('view.upscale', event, shortcutPlatform)) {
+    if (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+    event.preventDefault();
+    if (!event.repeat) getActivePreviewMediaRef()?.toggleUpscale?.();
+    return;
+  }
   if (getActivePreviewMode() !== 'none' && matchesShortcut('view.toggleAfAreas', event, shortcutPlatform)) {
     if (target.tagName === 'SELECT') return;
     event.preventDefault();

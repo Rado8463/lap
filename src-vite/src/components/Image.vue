@@ -62,6 +62,13 @@
       </div>
     </transition>
 
+    <transition name="fade">
+      <div v-if="upscalePending && !offlinePreview" class="absolute left-4 bottom-4 z-60 flex items-center gap-2 rounded-box bg-base-100/70 px-3 py-2 text-sm shadow pointer-events-none" aria-live="polite">
+        <span class="loading loading-spinner loading-xs text-primary/70"></span>
+        <span>{{ $t('image_viewer.upscale_working') }}</span>
+      </div>
+    </transition>
+
     <div v-if="Number(fileType) === 3 && !offlinePreview" data-raw-preview-controls class="absolute left-4 bottom-4 z-60 flex items-center gap-2" @click.stop @dblclick.stop @mousedown.stop>
       <div class="inline-flex h-10 items-center gap-1 rounded-box bg-base-100/70 px-2 shadow" role="group" aria-label="RAW">
         <span class="px-1 text-sm font-medium">RAW</span>
@@ -118,6 +125,13 @@
           @dblclick.stop="onImageDblClick"
           @contextmenu.prevent.stop="$emit('context-menu', $event)"
         />
+        <!-- Result of the external upscaler: same box and transform as the photo, a bitmap with several times the pixels. -->
+        <div v-if="upscaleLayer && upscaleLayer.path === imageFilePath[index]"
+          :style="{ ...getImageStyle(index), imageRendering: 'auto', willChange: 'auto', backfaceVisibility: 'visible', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" aria-hidden="true">
+          <img :src="upscaleLayer.url" draggable="false" class="absolute left-0 top-0 h-full w-full"
+            :style="{ maxWidth: 'none', opacity: upscaleShown ? 1 : 0, transition: 'opacity 0.25s ease-out' }"
+            @load="upscaleShown = true" />
+        </div>
         <!-- Tiled mode (huge JPEG): the visible part decoded by the backend, over the preview. -->
         <!-- The layer stays mounted while the photo is tiled: a layer inserted in the middle of the
              0.3 s zoom transition would appear at its final transform while the preview is still moving. -->
@@ -280,6 +294,7 @@ import { useI18n } from 'vue-i18n';
 import { useToast } from '@/common/toast';
 import { createDragPreview, isWindowDragEdge, startNativeFileDrag } from '@/common/nativeDrag';
 import { getSavedViewport, setSavedViewport, removeSavedViewport, setViewportLocked, type SavedViewport } from '@/common/savedViewports';
+import { isUpscalablePath, upscalerConfigured, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 
 import { checkFileAccessibility, setPngAlphaBackground } from '@/common/api';
 import { setFileAccessibility } from '@/common/availability';
@@ -387,7 +402,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['message-from-image-viewer', 'scale', 'update:isZoomFit', 'viewport-change', 'context-menu', 'saved-viewport-change', 'viewport-lock-change']);
+const emit = defineEmits(['message-from-image-viewer', 'scale', 'update:isZoomFit', 'viewport-change', 'context-menu', 'saved-viewport-change', 'viewport-lock-change', 'upscale-change']);
 
 type AfArea = { x: number; y: number; width: number; height: number; focused: boolean | null };
 const afAreas = ref<AfArea[]>([]);
@@ -475,6 +490,12 @@ const viewportLocked = ref(false);
 const viewportInputBlocked = computed(() => viewportLocked.value && config.settings.viewportLockMode !== 1);
 let lockedSnapshot: { scale: number; normX: number; normY: number } | null = null;   // standalone viewer only
 watch(viewportLocked, (value) => emit('viewport-lock-change', value), { immediate: true });
+// Upscaled result of a small photo (external program, see the upscale block near the end of the script).
+type UpscaleLayer = { path: string; url: string };
+const upscaleLayer = ref<UpscaleLayer | null>(null);
+const upscaleShown = ref(false);          // the result is decoded and fades in
+const upscalePending = ref(false);        // the program is working on the current photo
+const upscaleBoost = computed(() => !!upscaleLayer.value && upscaleLayer.value.path === props.filePath);
 const VIEWPORT_LOCK_MARK = '\uE000';   // placeholder for the lock icon inside the info tooltip text
 let skipNextZoomFitWatch = false;
 // Non-null while the displayed image comes from a saved viewport; holds the
@@ -3341,6 +3362,8 @@ const updateZoomFit = (force: boolean = false) => {
 
 // "Don't enlarge small photos": fit-to-screen never goes above 100 % (actual pixels).
 function capFitScale(fit: number): number {
+  // A photo with an upscaled result has the detail for the enlargement, so it may fill the screen.
+  if (upscaleBoost.value) return fit;
   return config.settings.fitNoUpscale === true ? Math.min(fit, getActualSizeScale()) : fit;
 }
 
@@ -4383,6 +4406,128 @@ function clampPosition(force: boolean = false) {
   }
 };
 
+// ---- Upscaling of small photos by an external program (see t_upscale.rs and common/upscaler.ts) ----
+// The result (a bitmap with several times the pixels) is shown as a layer over the photo, in the same box, so
+// zoom, rotation and panning stay those of the original. Automatic for photos smaller than the screen (setting),
+// or by hand with the shortcut / toolbar button. A result already in the disk cache is shown at once.
+const UPSCALE_AUTO_DELAY_MS = 300;        // quick browsing does not start a job for every photo it passes
+const UPSCALE_MIN_GAIN = 1.1;             // the photo must be at least this much smaller than the screen (pixels)
+const UPSCALE_MAX_PIXELS = 8_000_000;     // same limit as the backend
+let upscaleJob = 0;
+let upscaleJobPath = '';
+let upscaleAutoTimer: ReturnType<typeof setTimeout> | null = null;
+let upscaleEvalQueued = false;
+const upscaleDismissed = new Set<string>();   // photos where the result was switched off by hand
+
+const upscaleState = computed(() => upscalePending.value ? 'pending' : upscaleBoost.value ? 'on' : 'off');
+watch(upscaleState, (value) => emit('upscale-change', value), { immediate: true });
+
+function dropUpscaleLayer() {
+  if (upscaleLayer.value) URL.revokeObjectURL(upscaleLayer.value.url);
+  upscaleLayer.value = null;
+  upscaleShown.value = false;
+}
+
+function resetUpscale() {
+  if (upscaleAutoTimer) { clearTimeout(upscaleAutoTimer); upscaleAutoTimer = null; }
+  upscaleJob++;
+  if (upscaleJobPath) { void invoke('upscale_cancel', { filePath: upscaleJobPath }).catch(() => {}); upscaleJobPath = ''; }
+  upscalePending.value = false;
+  dropUpscaleLayer();
+}
+
+// Pixel gain needed to fill the screen with the photo: above 1 the photo is smaller than the screen.
+function upscaleScreenGain(): number {
+  const size = imageSizeRotated.value[activeImage.value];
+  const box = containerSize.value;
+  if (!size.width || !size.height || !box.width || !box.height) return 0;
+  return Math.min(box.width / size.width, box.height / size.height) * (window.devicePixelRatio || 1);
+}
+
+function upscalePhotoReady(): boolean {
+  const path = props.filePath;
+  const slot = activeImage.value;
+  if (!path || !isUpscalablePath(path) || !upscalerConfigured(config.settings)) return false;
+  if (offlinePreview.value || loadError.value || imageFilePath.value[slot] !== path || !slotDecoded.value[slot]) return false;
+  const natural = imageNaturalSize.value[slot];
+  const layout = imageSize.value[slot];
+  if (!natural.width || !natural.height || natural.width * natural.height > UPSCALE_MAX_PIXELS) return false;
+  // A big photo shown through a screen-sized preview (hybrid mode) is not a small photo.
+  return !(layout.width > natural.width * 1.05);
+}
+
+async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual') {
+  const job = ++upscaleJob;
+  upscaleJobPath = path;
+  upscalePending.value = mode !== 'cache';
+  try {
+    const data = await invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings), cachedOnly: mode === 'cache' });
+    const url = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }));
+    if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
+    dropUpscaleLayer();
+    upscaleLayer.value = { path, url };
+  } catch (error) {
+    const reason = String(error);
+    if (job === upscaleJob && mode === 'manual' && reason !== 'cancelled') toast.error(t('image_viewer.upscale_failed', { reason }));
+    else if (job === upscaleJob && mode === 'auto' && reason !== 'cancelled') console.warn('Upscale failed:', reason);
+  } finally {
+    if (job === upscaleJob) { upscalePending.value = false; upscaleJobPath = ''; }
+  }
+}
+
+function evaluateUpscale() {
+  const path = props.filePath;
+  if (upscaleAutoTimer) { clearTimeout(upscaleAutoTimer); upscaleAutoTimer = null; }
+  if (!upscalePhotoReady() || upscaleDismissed.has(path)) return;
+  if (upscaleLayer.value?.path === path || (upscalePending.value && upscaleJobPath === path)) return;
+  // 1. A result from an earlier session is shown at once; 2. otherwise a small photo is upscaled (automatic mode).
+  void loadUpscale(path, 'cache').then(() => {
+    if (props.filePath !== path || upscaleLayer.value?.path === path) return;
+    if (config.settings.upscalerAuto === false || upscaleScreenGain() <= UPSCALE_MIN_GAIN) return;
+    if (upscaleAutoTimer) clearTimeout(upscaleAutoTimer);
+    upscaleAutoTimer = setTimeout(() => {
+      upscaleAutoTimer = null;
+      if (props.filePath === path && upscalePhotoReady()) void loadUpscale(path, 'auto');
+    }, UPSCALE_AUTO_DELAY_MS);
+  });
+}
+
+function queueUpscaleEvaluation() {
+  if (upscaleEvalQueued) return;
+  upscaleEvalQueued = true;
+  void nextTick(() => { upscaleEvalQueued = false; evaluateUpscale(); });
+}
+
+// Manual: shows the upscaled photo (starting the program when there is no result yet) or switches it off again.
+function toggleUpscale(): boolean {
+  const path = props.filePath;
+  if (!path) return false;
+  if (!upscalerConfigured(config.settings)) { toast.info(t('image_viewer.upscale_not_configured')); return false; }
+  if (!isUpscalablePath(path)) { toast.info(t('image_viewer.upscale_unsupported')); return false; }
+  if (upscaleBoost.value || upscalePending.value) {
+    upscaleDismissed.add(path);
+    resetUpscale();
+    toast.info(t('image_viewer.upscale_off'));
+    return false;
+  }
+  upscaleDismissed.delete(path);
+  toast.info(t('image_viewer.upscale_started'));
+  void loadUpscale(path, 'manual');
+  return true;
+}
+
+// With a result the photo may fill the screen: refit while it is in fit mode.
+watch(upscaleBoost, () => { if (isZoomFit.value && containerSize.value.width > 0) zoomFit(true); });
+watch(() => props.filePath, () => { resetUpscale(); queueUpscaleEvaluation(); });
+watch([
+  () => imageFilePath.value[activeImage.value],
+  () => slotDecoded.value[activeImage.value],
+  () => containerSize.value.width,
+  () => containerSize.value.height,
+], queueUpscaleEvaluation);
+watch(() => UPSCALER_SETTING_KEYS.map(key => (config.settings as any)[key]), () => { resetUpscale(); queueUpscaleEvaluation(); });
+onBeforeUnmount(() => resetUpscale());
+
 // Expose methods
 defineExpose({
   cycleRawPreview,
@@ -4399,6 +4544,7 @@ defineExpose({
   clearSavedViewport,
   toggleSavedViewport,
   toggleViewportLock,
+  toggleUpscale,
   isViewportLocked: () => viewportLocked.value,
   setZoomPercent,
   getZoomPercent,

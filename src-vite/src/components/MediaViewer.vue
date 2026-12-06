@@ -238,6 +238,15 @@
         />
         <TButton
           v-if="file?.file_type !== 2"
+          :icon="IconSparkles"
+          :disabled="!canInteract || !isUpscalablePath(file?.file_path || '')"
+          :selected="upscaleState !== 'off'"
+          :tooltip="upscaleState === 'off' ? $t('image_viewer.toolbar.upscale') : upscaleState === 'pending' ? $t('image_viewer.toolbar.upscale_working') : $t('image_viewer.toolbar.upscale_off')"
+          :shortcut="shortcut('view.upscale')"
+          @click.stop="toggleUpscale"
+        />
+        <TButton
+          v-if="file?.file_type !== 2"
           :icon="panMode === PAN_FREE ? IconArrowsCrossFilled : IconArrowsCross"
           :disabled="!canInteract"
           :selected="panMode !== PAN_OFF"
@@ -440,6 +449,7 @@
           @viewport-change="(e) => $emit('viewport-change', e)"
           @saved-viewport-change="(v: boolean) => hasSavedViewport = v"
           @viewport-lock-change="(v: boolean) => hasViewportLock = v"
+          @upscale-change="(v: string) => upscaleState = v"
           @message-from-image-viewer="handleMessageFromImageViewer"
           @context-menu="handleContextMenu"
           @pointerdown.capture="handleOverlayPointerDown"
@@ -513,6 +523,7 @@ import { config, libConfig } from '@/common/config';
 import { useToast } from '@/common/toast';
 import { cyclePanMode, normalizePanMode, PAN_MODE_LABEL_KEYS, PAN_FREE, PAN_OFF } from '@/common/panBeyondEdges';
 import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
+import { isUpscalablePath } from '@/common/upscaler';
 import { toggleInfoTip } from '@/common/infoTip';
 import { isWin, isMac, isLinux, getSlideShowInterval } from '@/common/utils';
 import { getShortcutLabel, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
@@ -541,6 +552,7 @@ import {
   IconUnPin,
   IconLock,
   IconUnlock,
+  IconSparkles,
   IconLockCarry,
   IconHandLock,
   IconArrowsCross,
@@ -700,6 +712,7 @@ const livePhotoVideoPath = computed(() =>
 const livePhotoViewport = ref<Record<string, number | boolean> | null>(null);
 const panMode = computed(() => normalizePanMode(config.settings.panBeyondEdges));
 const hasViewportLock = ref(false);   // the viewport of the current image is locked
+const upscaleState = ref('off');   // upscaled result of a small photo: off / pending / on
 const hasSavedViewport = ref(false);   // current image has a saved viewport (zoom + position)
 let motionPhotoVideoRequestSeq = 0;
 
@@ -1352,6 +1365,7 @@ const saveViewport = () => mediaRef.value?.saveViewport?.();
 const clearSavedViewport = () => mediaRef.value?.clearSavedViewport?.();
 const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
 const toggleViewportLock = () => mediaRef.value?.toggleViewportLock?.();
+const toggleUpscale = () => mediaRef.value?.toggleUpscale?.();
 const typeZoomDigit = (digit: string) => mediaRef.value?.typeZoomDigit?.(digit);
 const getZoomPercent = () => mediaRef.value?.getZoomPercent?.() ?? 0;
 const setZoomPercent = (percent: number) => mediaRef.value?.setZoomPercent?.(percent) ?? false;
@@ -1498,6 +1512,7 @@ defineExpose({
   clearSavedViewport,
   toggleSavedViewport,
   toggleViewportLock,
+  toggleUpscale,
   typeZoomDigit,
   getZoomPercent,
   setZoomPercent,

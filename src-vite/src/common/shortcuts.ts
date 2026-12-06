@@ -92,6 +92,7 @@ export type ShortcutActionId =
   | 'view.moveItemDown'
   | 'view.cycleRawPreview'
   | 'view.toggleAfAreas'
+  | 'view.upscale'
   | 'view.toggleFullscreen'
   | 'view.cycleBackground'
   | 'view.backgroundTheme'
@@ -630,6 +631,11 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
       { code: 'KeyF', modifiers: ['ctrl', 'meta'], platforms: ['mac'], label: '⌃⌘F' },
       { key: 'F11', platforms: ['windows', 'linux'], label: 'F11' },
     ],
+  },
+  {
+    id: 'view.upscale',
+    contexts: ['content', 'media-viewer', 'image-viewer'],
+    defaultBindings: [{ code: 'KeyU', modifiers: ['alt'], label: { mac: '⌥U', windows: 'Alt+U', linux: 'Alt+U' } }],
   },
   {
     id: 'view.toggleAfAreas',

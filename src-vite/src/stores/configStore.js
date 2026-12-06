@@ -250,6 +250,13 @@ export const useConfigStore = defineStore('configStore', {
       hybridDiskCacheAlbumsOnly: true, // ... but not for photos browsed via the Disk tab
       hybridFilter: 0,          // resize filter of the hybrid preview: 0 Lanczos, 1 Catmull-Rom (cubic), 2 Mitchell
       hybridSharpness: 40,      // sharpening (0-100) of the Lanczos-downscaled hybrid preview
+      upscalerAuto: true,       // photos smaller than the screen are upscaled automatically (needs the program below)
+      upscalerProgram: '',      // external upscaler (e.g. realesrgan-ncnn-vulkan.exe); empty = feature off
+      upscalerArgs: '',         // command template; empty = the Real-ESRGAN ncnn one (see common/upscaler.ts)
+      upscalerModel: '',        // {model}; empty = realesrgan-x4plus
+      upscalerModelDir: '',     // {model_dir}; optional
+      upscalerGpu: '',          // {gpu}: which graphics card; empty = the program's default
+      upscalerScale: 4,         // {scale}
       hideCursorIdle: true,     // Image Viewer: hide the mouse cursor after it rests for a moment (shown again by moving it)
       zoomPixelated: true,      // zoom above 100 %: show hard pixel edges (nearest neighbour, like Photoshop) instead of smoothing
       hybridTileSharpness: 20,  // sharpening (0-100) of the zoomed tiles of big JPEG/TIFF/PSD (rendered 1:1, they need less than the preview)
