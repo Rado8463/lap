@@ -254,9 +254,11 @@ def run_seedvr2(args, loaded: dict) -> None:
                 "--dit_offload_device", "cpu", "--vae_offload_device", "cpu",
             ]
             env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            # stdin=DEVNULL is essential in server mode: a child that inherits the pipe from Lap, which another thread
+            # is reading, blocks forever while Windows starts it (the card stays idle, nothing is ever printed)
             run = subprocess.run(command, cwd=str(repo), env=env, capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", timeout=SEEDVR2_TIMEOUT_SECONDS,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                 stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if run.returncode != 0 or not result.is_file():
                 text = (run.stderr or "") + "\n" + (run.stdout or "")
                 if "out of memory" in text.lower():
