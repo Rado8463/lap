@@ -3,7 +3,7 @@
 export const UPSCALER_DEFAULT_ARGS = '-i {input} -o {output} -n {model} -s {scale} -g {gpu} -f png';
 export const UPSCALER_DEFAULT_MODEL = 'realesrgan-x4plus';
 // Settings keys that change what the program produces (a change drops the shown result).
-export const UPSCALER_SETTING_KEYS = ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes'] as const;
+export const UPSCALER_SETTING_KEYS = ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelManual2', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes'] as const;
 export const UPSCALER_DEFAULT_IDLE_MINUTES = 10;
 
 const UPSCALABLE_EXTENSIONS = ['jpg', 'jpeg', 'jpe', 'png', 'webp', 'bmp'];
@@ -18,8 +18,9 @@ export function upscalerConfigured(settings: any): boolean {
 }
 
 // The object the backend command `upscale_image` expects. `manual` picks the model for photos upscaled on request
-// (shortcut, toolbar button); an empty "manual" model means the same model as the automatic one.
-export function getUpscalerSettings(settings: any, manual = false) {
+// (shortcut, toolbar button); an empty "manual" model means the same model as the automatic one. `model` forces
+// one of the manual models (see upscalerQualityModels).
+export function getUpscalerSettings(settings: any, manual = false, model?: string) {
   const scale = Math.round(Number(settings?.upscalerScale));
   const autoModel = String(settings?.upscalerModel ?? '').trim();
   const manualModel = String(settings?.upscalerModelManual ?? '').trim();
@@ -28,7 +29,7 @@ export function getUpscalerSettings(settings: any, manual = false) {
     program: String(settings?.upscalerProgram ?? '').trim(),
     args: String(settings?.upscalerArgs ?? '').trim() || UPSCALER_DEFAULT_ARGS,
     scale: scale >= 2 && scale <= 8 ? scale : 4,
-    model: (manual ? manualModel || autoModel : autoModel) || UPSCALER_DEFAULT_MODEL,
+    model: (manual ? (model || manualModel || autoModel) : autoModel) || UPSCALER_DEFAULT_MODEL,
     modelDir: String(settings?.upscalerModelDir ?? '').trim(),
     gpu: String(settings?.upscalerGpu ?? '').trim(),
     server: settings?.upscalerServer !== false,
@@ -36,9 +37,35 @@ export function getUpscalerSettings(settings: any, manual = false) {
   };
 }
 
-// True when the manual (quality) model differs from the automatic one, i.e. a manual run can improve on an automatic result.
-export function upscalerHasQualityModel(settings: any): boolean {
+// The better (manual) models: up to two, each makes its own cached result. Models equal to the automatic one are
+// left out (their result is the plain automatic one). Empty = there is only the automatic model.
+export function upscalerQualityModels(settings: any): string[] {
   const autoModel = String(settings?.upscalerModel ?? '').trim() || UPSCALER_DEFAULT_MODEL;
-  const manualModel = String(settings?.upscalerModelManual ?? '').trim();
-  return manualModel !== '' && manualModel !== autoModel;
+  const list: string[] = [];
+  for (const key of ['upscalerModelManual', 'upscalerModelManual2']) {
+    const model = String(settings?.[key] ?? '').trim();
+    if (model !== '' && model !== autoModel && !list.includes(model)) list.push(model);
+  }
+  return list;
+}
+
+// True when there is a manual (quality) model different from the automatic one, i.e. a manual run can improve on an automatic result.
+export function upscalerHasQualityModel(settings: any): boolean {
+  return upscalerQualityModels(settings).length > 0;
+}
+
+// Name of a model as shown to the user (menu, tooltip).
+export function upscalerModelLabel(model: string): string {
+  const name = String(model ?? '').trim();
+  if (/^seedvr2[-_]?3b$/i.test(name)) return 'SeedVR2 3B';
+  return name;
+}
+
+// The model last chosen for a manual upscale (the button and the shortcut use it when there is no result yet).
+const LAST_MODEL_KEY = 'lap.upscaler.lastModel';
+export function getLastUpscalerModel(): string {
+  try { return localStorage.getItem(LAST_MODEL_KEY) || ''; } catch { return ''; }
+}
+export function setLastUpscalerModel(model: string) {
+  try { localStorage.setItem(LAST_MODEL_KEY, model); } catch { /* not kept */ }
 }

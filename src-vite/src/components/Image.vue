@@ -295,7 +295,7 @@ import { useToast } from '@/common/toast';
 import { createDragPreview, isWindowDragEdge, startNativeFileDrag } from '@/common/nativeDrag';
 import { getSavedViewport, setSavedViewport, removeSavedViewport, setViewportLocked, type SavedViewport } from '@/common/savedViewports';
 import { announceUpscaleLevel } from '@/common/upscaleBadges';
-import { isUpscalablePath, upscalerConfigured, upscalerHasQualityModel, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
+import { isUpscalablePath, upscalerConfigured, upscalerHasQualityModel, upscalerQualityModels, upscalerModelLabel, getLastUpscalerModel, setLastUpscalerModel, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 
 import { checkFileAccessibility, setPngAlphaBackground } from '@/common/api';
 import { setFileAccessibility } from '@/common/availability';
@@ -494,7 +494,7 @@ const viewportInputBlocked = computed(() => viewportLocked.value && config.setti
 let lockedSnapshot: { scale: number; normX: number; normY: number } | null = null;   // standalone viewer only
 watch(viewportLocked, (value) => emit('viewport-lock-change', value), { immediate: true });
 // Upscaled result of a small photo (external program, see the upscale block near the end of the script).
-type UpscaleLayer = { path: string; url: string; quality: boolean; width: number; height: number };   // quality: made by the manual (better) model; width/height: pixels of the result (known once decoded)
+type UpscaleLayer = { path: string; url: string; quality: boolean; model: string; width: number; height: number };   // quality: made by a manual (better) model; model: the {model} that made it; width/height: pixels of the result (known once decoded)
 const upscaleLayer = ref<UpscaleLayer | null>(null);
 const upscaleShown = ref(false);          // the result is decoded and fades in
 const upscalePending = ref(false);        // the program is working on the current photo
@@ -1851,7 +1851,8 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
       case 'upscale':
         // Result of the external upscaler on screen: HQ = the better (manual) model, LQ = the fast (automatic) one.
         if (upscaleLayer.value && upscaleLayer.value.path === imageFilePath.value[index]) {
-          segments.push(!upscalerHasQualityModel(config.settings) ? 'UPSCALE' : upscaleLayer.value.quality ? 'UPSCALE HQ' : 'UPSCALE LQ');
+          const manyModels = upscalerQualityModels(config.settings).length > 1;
+          segments.push(!upscalerHasQualityModel(config.settings) ? 'UPSCALE' : upscaleLayer.value.quality ? (manyModels ? `UPSCALE HQ ${upscalerModelLabel(upscaleLayer.value.model)}` : 'UPSCALE HQ') : 'UPSCALE LQ');
         }
         break;
     }
@@ -4482,29 +4483,45 @@ function upscalePhotoReady(): boolean {
   return !(layout.width > natural.width * 1.05);
 }
 
-// Two models may be set: the fast one for the automatic mode and the better one for the manual mode (shortcut, button).
-// Both results are cached separately; a saved result of the better model is looked for first.
-function requestUpscale(path: string, manual: boolean, cachedOnly: boolean) {
-  // With a separate better model its result replaces the one of the fast model on the disk (the backend deletes it).
-  const fastSettings = manual && upscalerHasQualityModel(config.settings) ? getUpscalerSettings(config.settings, false) : null;
-  return invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings, manual), cachedOnly, manual, fastSettings });
+// Models: the fast one for the automatic mode and up to two better ones for the manual mode (shortcut, button).
+// Every model has its own cached result; the saved results of the better models are looked for first.
+const upscaleChoice = new Map<string, string>();   // photo -> the better model chosen for it (kept until the app closes)
+
+// The better models in the order they are tried: the one chosen for this photo, the one used last, then the rest.
+function upscaleModelOrder(path: string): string[] {
+  const models = upscalerQualityModels(config.settings);
+  const first = [upscaleChoice.get(path), getLastUpscalerModel()].find((model) => !!model && models.includes(model as string));
+  return first ? [first as string, ...models.filter((model) => model !== first)] : models;
 }
 
-async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual') {
+function requestUpscale(path: string, manual: boolean, cachedOnly: boolean, model?: string) {
+  // With a separate better model its result replaces the one of the fast model on the disk (the backend deletes it).
+  const fastSettings = manual && upscalerHasQualityModel(config.settings) ? getUpscalerSettings(config.settings, false) : null;
+  return invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings, manual, model), cachedOnly, manual, fastSettings });
+}
+
+async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual', model?: string) {
   const job = ++upscaleJob;
   upscaleJobPath = path;
   upscaleJobMode = mode;
   upscalePending.value = mode !== 'cache';
   const separate = upscalerHasQualityModel(config.settings);
   try {
-    let data: ArrayBuffer;
+    let data: ArrayBuffer | undefined;
     let quality = true;
+    let usedModel = getUpscalerSettings(config.settings, false).model;
     if (mode === 'cache') {
       if (separate) {
-        try {
-          data = await requestUpscale(path, true, true);
-        } catch {
-          if (job !== upscaleJob || props.filePath !== path) return;
+        for (const candidate of upscaleModelOrder(path)) {
+          try {
+            data = await requestUpscale(path, true, true, candidate);
+            usedModel = candidate;
+            break;
+          } catch {
+            if (job !== upscaleJob || props.filePath !== path) return;
+          }
+        }
+        if (!data) {
           data = await requestUpscale(path, false, true);
           quality = false;
         }
@@ -4512,15 +4529,36 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual') {
         data = await requestUpscale(path, false, true);
       }
     } else if (mode === 'manual') {
-      data = await requestUpscale(path, true, false);
+      if (separate) {
+        // Without a given model a saved result of any better model is shown first, otherwise the preferred model works.
+        if (!model) {
+          for (const candidate of upscaleModelOrder(path)) {
+            try {
+              data = await requestUpscale(path, true, true, candidate);
+              usedModel = candidate;
+              break;
+            } catch {
+              if (job !== upscaleJob || props.filePath !== path) return;
+            }
+          }
+        }
+        if (!data) {
+          usedModel = model || upscaleModelOrder(path)[0];
+          data = await requestUpscale(path, true, false, usedModel);
+        }
+        upscaleChoice.set(path, usedModel);
+        setLastUpscalerModel(usedModel);
+      } else {
+        data = await requestUpscale(path, true, false);
+      }
     } else {
       data = await requestUpscale(path, false, false);
       quality = !separate;
     }
-    const url = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }));
+    const url = URL.createObjectURL(new Blob([data!], { type: 'image/jpeg' }));
     if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
     dropUpscaleLayer();
-    upscaleLayer.value = { path, url, quality, width: 0, height: 0 };
+    upscaleLayer.value = { path, url, quality, model: usedModel, width: 0, height: 0 };
     announceUpscaleLevel(path, quality ? 2 : 1);
   } catch (error) {
     const reason = String(error);
@@ -4586,6 +4624,58 @@ function toggleUpscale(): boolean {
   return true;
 }
 
+// The menu of the toolbar button: the better models (with a mark where a result is already saved for this photo),
+// what is on screen now and whether the program is working.
+async function getUpscaleMenu() {
+  const path = props.filePath;
+  if (!path || !upscalerConfigured(config.settings) || !isUpscalablePath(path)) return null;
+  const models = upscalerQualityModels(config.settings);
+  const fast = getUpscalerSettings(config.settings, false);
+  const saved = await Promise.all(models.map(async (model) => {
+    try {
+      const levels = await invoke<number[]>('upscale_cache_levels', { filePaths: [path], fast, quality: [getUpscalerSettings(config.settings, true, model)] });
+      return levels[0] === 2;
+    } catch { return false; }
+  }));
+  const layer = upscaleLayer.value?.path === path ? upscaleLayer.value : null;
+  return {
+    models: models.map((model, index) => ({ id: model, label: upscalerModelLabel(model), saved: saved[index] })),
+    shown: layer && layer.quality ? layer.model : '',
+    active: upscaleBoost.value,
+    pending: upscalePending.value,
+  };
+}
+
+// Shows the result of one chosen model (making it when it is not saved yet).
+function selectUpscaleModel(model: string): boolean {
+  const path = props.filePath;
+  if (!path) return false;
+  if (!upscalerConfigured(config.settings)) { toast.info(t('image_viewer.upscale_not_configured')); return false; }
+  if (!isUpscalablePath(path)) { toast.info(t('image_viewer.upscale_unsupported')); return false; }
+  if (!upscalerQualityModels(config.settings).includes(model)) return false;
+  if (upscaleAutoTimer) { clearTimeout(upscaleAutoTimer); upscaleAutoTimer = null; }
+  upscaleChoice.set(path, model);
+  setLastUpscalerModel(model);
+  upscaleDismissed.delete(path);
+  const layer = upscaleLayer.value;
+  if (!upscalePending.value && upscaleBoost.value && layer && layer.quality && layer.model === model) return true;   // already on screen
+  toast.info(t('image_viewer.upscale_started'));
+  // A job that still waits is dropped (one that is running finishes and is cached).
+  const waiting = upscalePending.value && upscaleJobPath === path;
+  const dropped = waiting ? invoke('upscale_cancel', { filePath: path }).catch(() => {}) : Promise.resolve();
+  void dropped.then(() => { if (props.filePath === path) void loadUpscale(path, 'manual', model); });
+  return true;
+}
+
+// Back to the original photo (the result stays saved).
+function showUpscaleOriginal() {
+  const path = props.filePath;
+  if (!path) return;
+  upscaleDismissed.add(path);
+  resetUpscale();
+  toast.info(t('image_viewer.upscale_off'));
+}
+
 // With a result the photo may fill the screen: refit while it is in fit mode.
 watch(upscaleBoost, () => { if (isZoomFit.value && containerSize.value.width > 0) zoomFit(true); });
 watch(() => props.filePath, () => { resetUpscale(); queueUpscaleEvaluation(); });
@@ -4615,6 +4705,9 @@ defineExpose({
   toggleSavedViewport,
   toggleViewportLock,
   toggleUpscale,
+  getUpscaleMenu,
+  selectUpscaleModel,
+  showUpscaleOriginal,
   isViewportLocked: () => viewportLocked.value,
   setZoomPercent,
   getZoomPercent,

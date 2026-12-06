@@ -633,10 +633,11 @@ pub fn upscale_clear_cache() -> usize {
     clear_cache()
 }
 
-/// Which of the photos already have an upscaled result in the disk cache: 2 = one of the better (manual) model
+/// Which of the photos already have an upscaled result in the disk cache: 2 = one of the better (manual) models
 /// (or the only model), 1 = one of the fast model, 0 = none. Nothing is started; only the cache folder is looked at.
+/// `quality` lists the settings of every better model (there can be more than one, each has its own result).
 #[tauri::command]
-pub async fn upscale_cache_levels(file_paths: Vec<String>, fast: UpscaleSettings, quality: Option<UpscaleSettings>) -> Result<Vec<u8>, String> {
+pub async fn upscale_cache_levels(file_paths: Vec<String>, fast: UpscaleSettings, quality: Option<Vec<UpscaleSettings>>) -> Result<Vec<u8>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = cache_dir()?;
         let exists = |path: &str, settings: &UpscaleSettings| {
@@ -651,7 +652,7 @@ pub async fn upscale_cache_levels(file_paths: Vec<String>, fast: UpscaleSettings
         Ok(file_paths
             .iter()
             .map(|path| match &quality {
-                Some(q) if exists(path, q) => 2,
+                Some(models) if models.iter().any(|q| exists(path, q)) => 2,
                 Some(_) => u8::from(exists(path, &fast)),
                 None => if exists(path, &fast) { 2 } else { 0 },
             })

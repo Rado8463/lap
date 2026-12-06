@@ -448,7 +448,7 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-hideCursorIdle-changed', (event) => {
     config.settings.hideCursorIdle = event.payload
   })
-  for (const key of ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes']) {
+  for (const key of ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelManual2', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes']) {
     listen(`settings-${key}-changed`, (event) => {
       config.settings[key] = event.payload
     })

@@ -10,6 +10,12 @@ Lap runs it once per photo, so the command line is the whole interface:
 -g  index of the CUDA card (nvidia-smi numbers them); empty / "cpu" = processor
 Needs: torch (CUDA build), spandrel, pillow, numpy. See README.md in this folder.
 
+The model name "seedvr2-3b" does not use spandrel: it runs SeedVR2 (a diffusion model that also invents detail,
+much better for people, plastic-looking on some graphics) through seedvr2_run.py as a subprocess, once per photo,
+with a limit of output pixels and a guard that makes a lack of video memory an error instead of a frozen PC.
+Its files are looked up in --seedvr2-dir (default "seedvr2" next to this script): "repo" (the SeedVR2 program,
+numz/ComfyUI-SeedVR2_VideoUpscaler) and "models" (downloaded by it on the first use, about 8 GB).
+
 Server mode (what Lap uses when "Keep the upscaler running" is on):
 
     python lap_upscale.py --server --idle-minutes 10
@@ -25,13 +31,19 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
 MODEL_EXTENSIONS = (".safetensors", ".pth", ".pt", ".ckpt")
 MAX_LOADED_MODELS = 3
+SEEDVR2_MODELS = {"seedvr2-3b": "seedvr2_ema_3b_fp16.safetensors"}
+SEEDVR2_TIMEOUT_SECONDS = 540   # a little less than the limit of Lap (600 s), so that the error comes from here
 
 
 def find_model(name: str, model_dir: str) -> Path:
@@ -144,6 +156,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--grain", type=float, default=0.0,
                         help="film grain: standard deviation in 8-bit levels (0 = off, 2-5 is subtle)")
     parser.add_argument("--grain-size", type=float, default=0.8, help="softness of the grain in output pixels")
+    parser.add_argument("--seedvr2-dir", default="",
+                        help="folder with 'repo' and 'models' of SeedVR2 (default: 'seedvr2' next to this script)")
+    parser.add_argument("--seedvr2-max-mp", type=float, default=16.0,
+                        help="SeedVR2: most output megapixels (about 0.6 GB of video memory per megapixel; 0 = no limit)")
+    parser.add_argument("--seedvr2-memory", type=float, default=0.9,
+                        help="SeedVR2: share of the video memory the program may take (0 = no guard)")
     return parser
 
 
@@ -187,7 +205,73 @@ def release_memory() -> None:
             torch.cuda.empty_cache()
 
 
+def run_seedvr2(args, loaded: dict) -> None:
+    """Enlarges the photo with SeedVR2 in a subprocess. sharpen / grain / blend / limit do not apply to it."""
+    from PIL import Image
+
+    gpu = str(args.gpu).strip().lower()
+    if gpu in ("", "cpu"):
+        raise RuntimeError("SeedVR2 needs a CUDA video card (set the GPU index in the settings)")
+    base = Path(args.seedvr2_dir) if args.seedvr2_dir else Path(__file__).resolve().parent / "seedvr2"
+    repo, models = base / "repo", base / "models"
+    runner = Path(__file__).resolve().parent / "seedvr2_run.py"
+    if not (repo / "inference_cli.py").is_file():
+        raise FileNotFoundError(f"SeedVR2 program not found: {repo / 'inference_cli.py'}")
+    if not runner.is_file():
+        raise FileNotFoundError(f"missing {runner}")
+
+    with Image.open(args.input) as source:
+        width, height = source.size
+        photo = source.convert("RGB")
+        scale = args.scale if args.scale > 0 else 4
+        factor = float(scale)
+        if args.seedvr2_max_mp > 0:
+            pixels = width * height * factor * factor
+            if pixels > args.seedvr2_max_mp * 1e6:
+                factor = math.sqrt(args.seedvr2_max_mp * 1e6 / (width * height))
+        if factor < 1.25:
+            raise RuntimeError(f"the photo is too large for SeedVR2 (limit {args.seedvr2_max_mp:g} megapixels of output)")
+        short_side = int(round(min(width, height) * factor))
+        long_side = int(round(max(width, height) * factor))
+
+        # a model resident in this process (server mode) would take video memory SeedVR2 needs
+        loaded.clear()
+        release_memory()
+
+        output = Path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="seedvr2_", dir=str(output.parent)) as work:
+            source_png = Path(work) / "input.png"
+            photo.save(source_png, format="PNG", compress_level=1)
+            result = Path(work) / "output.png"
+            command = [
+                sys.executable, str(runner), str(repo), str(args.seedvr2_memory),
+                str(source_png), "--output", str(result), "--output_format", "png",
+                "--dit_model", SEEDVR2_MODELS[args.model.strip().lower()], "--model_dir", str(models),
+                "--resolution", str(short_side), "--max_resolution", str(long_side),
+                "--batch_size", "1", "--cuda_device", gpu, "--color_correction", "lab", "--seed", "42",
+                "--vae_encode_tiled", "--vae_decode_tiled",
+                "--dit_offload_device", "cpu", "--vae_offload_device", "cpu",
+            ]
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            run = subprocess.run(command, cwd=str(repo), env=env, capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=SEEDVR2_TIMEOUT_SECONDS,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if run.returncode != 0 or not result.is_file():
+                text = (run.stderr or "") + "\n" + (run.stdout or "")
+                if "out of memory" in text.lower():
+                    raise RuntimeError(f"SeedVR2 ran out of video memory ({short_side}x{long_side} px output; "
+                                       f"lower --seedvr2-max-mp)")
+                tail = " | ".join(line.strip() for line in text.strip().splitlines()[-6:] if line.strip())
+                raise RuntimeError(f"SeedVR2 failed (code {run.returncode}): {tail[-600:]}")
+            os.replace(result, output)
+
+
 def run_job(args, loaded: dict) -> None:
+    if args.model.strip().lower() in SEEDVR2_MODELS:
+        run_seedvr2(args, loaded)
+        return
+
     import torch
     from PIL import Image
 

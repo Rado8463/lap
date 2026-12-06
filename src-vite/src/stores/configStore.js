@@ -256,6 +256,7 @@ export const useConfigStore = defineStore('configStore', {
       upscalerArgs: '',         // command template; empty = the Real-ESRGAN ncnn one (see common/upscaler.ts)
       upscalerModel: '',        // {model} of the automatic (fast) mode; empty = realesrgan-x4plus
       upscalerModelManual: '',  // {model} of the manual mode (shortcut, button; quality); empty = same as the automatic one
+      upscalerModelManual2: '', // a second {model} for the manual mode (e.g. seedvr2-3b); the button then offers both
       upscalerModelDir: '',     // {model_dir}; optional
       upscalerGpu: '',          // {gpu}: which graphics card; empty = the program's default
       upscalerScale: 4,         // {scale}

@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { ref } from 'vue';
 import { useConfigStore } from '@/stores/configStore';
-import { UPSCALER_SETTING_KEYS, upscalerConfigured, upscalerHasQualityModel, getUpscalerSettings } from '@/common/upscaler';
+import { UPSCALER_SETTING_KEYS, upscalerConfigured, upscalerQualityModels, getUpscalerSettings } from '@/common/upscaler';
 
 // 0 = no result, 1 = result of the fast (automatic) model, 2 = result of the better (manual) model, or the only model.
 export type UpscaleLevel = 0 | 1 | 2;
@@ -37,11 +37,11 @@ async function flush() {
   const paths = Array.from(queued).slice(0, 400);
   paths.forEach((path) => queued.delete(path));
   try {
-    const separate = upscalerHasQualityModel(settings);
+    const qualityModels = upscalerQualityModels(settings);
     const result = await invoke<number[]>('upscale_cache_levels', {
       filePaths: paths,
       fast: getUpscalerSettings(settings, false),
-      quality: separate ? getUpscalerSettings(settings, true) : null,
+      quality: qualityModels.length > 0 ? qualityModels.map((model) => getUpscalerSettings(settings, true, model)) : null,
     });
     if (key !== settingsKey) return;   // the settings changed meanwhile: these answers are stale
     paths.forEach((path, index) => levels.set(path, (result[index] === 2 ? 2 : result[index] === 1 ? 1 : 0) as UpscaleLevel));

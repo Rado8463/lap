@@ -79,6 +79,28 @@ Voliteľné parametre skriptu (dopracovanie po zväčšení, v tomto poradí):
 - `--grain 4` – jemné filmové zrno (smerodajná odchýlka v 8-bitových úrovniach; 2–5 je nenápadné), `--grain-size 0.8`.
   Zrno sa pridáva len do jasu a menej v tmavých a presvetlených miestach. Nepridáva detail, ale oko ho vníma ako detailnejší obraz.
 
+## SeedVR2 3B (druhý ručný model)
+
+`-m seedvr2-3b` nespustí spandrel, ale SeedVR2 (difúzny model, https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler, Apache 2.0)
+cez `seedvr2_run.py` ako podproces – pri každej fotke zvlášť, nikdy nezostáva v pamäti. Detail si „domyslí“, preto je u fotiek
+s ľuďmi (tváre, vlasy) o triedu lepší než Nomos; na grafike a fotkách z Pinterestu pôsobí plasticky, tam ostáva lepší 4xNomos8kDAT.
+V Lape ho zadaj v Settings > Upscaling ako „Model (ruční, druhý)“ = `seedvr2-3b`; tlačidlo v lište potom ponúkne oba modely
+a výsledok každého sa uloží zvlášť (môžeš ich porovnať). Automatický rýchly model ostáva Nomos.
+
+Súbory (predvolene priečinok `seedvr2` vedľa skriptu, alebo `--seedvr2-dir`):
+
+- `repo` – rozbalený zdrojový kód SeedVR2 (`inference_cli.py` a ďalšie), nainštalované závislosti musia byť v rovnakom venv
+- `models` – váhy (`seedvr2_ema_3b_fp16.safetensors` 6,8 GB a `ema_vae_fp16.safetensors`), stiahne ich program pri prvom použití
+
+Obmedzenia a ochrana:
+
+- `--seedvr2-max-mp 16` – najviac 16 Mpx výstupu (spotreba VRAM je asi 0,6 GB na Mpx; pri 4× zväčšení veľkej fotky sa mierka
+  automaticky zníži). Fotka, ktorú by to zmenšilo pod 1,25×, skončí chybou. Dlaždicovanie sa nepoužíva.
+- `--seedvr2-memory 0.9` – podiel VRAM, ktorý smie podproces zabrať (`torch.cuda.set_per_process_memory_fraction`). Pri
+  nedostatku pamäte vznikne obyčajná chyba „out of memory“ namiesto zaseknutia ovládača a celého PC.
+- V režime servera sa pred spustením SeedVR2 uvoľnia modely načítané v procese (Nomos sa potom načíta znova, ~4 s).
+- `--sharpen`, `--grain`, `--blend`, `--limit` sa pri SeedVR2 ignorujú. Trvá ~40 s na fotku (RTX 3090), limit Lapu je 10 minút.
+
 ## Čo čakať
 
 - Bez servera každé spustenie načíta PyTorch a model znova (asi 4 s navyše). Hotová fotka je v cache a otvorí sa okamžite.

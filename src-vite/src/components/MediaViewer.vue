@@ -236,15 +236,16 @@
           :shortcut="shortcut('view.viewportLockCarry')"
           @click.stop="toast.info($t(toggleViewportLockCarry(config) ? 'image_viewer.viewport_lock_carry_on' : 'image_viewer.viewport_lock_carry_off'))"
         />
-        <TButton
-          v-if="file?.file_type !== 2"
-          :icon="IconSparkles"
-          :disabled="!canInteract || !isUpscalablePath(file?.file_path || '')"
-          :selected="upscaleState !== 'off'"
-          :tooltip="upscaleState === 'off' ? $t('image_viewer.toolbar.upscale') : upscaleState === 'pending' ? $t('image_viewer.toolbar.upscale_working') : $t('image_viewer.toolbar.upscale_off')"
-          :shortcut="shortcut('view.upscale')"
-          @click.stop="toggleUpscale"
-        />
+        <div v-if="file?.file_type !== 2" data-upscale-button class="inline-flex" @contextmenu.prevent.stop="openUpscaleMenu">
+          <TButton
+            :icon="IconSparkles"
+            :disabled="!canInteract || !isUpscalablePath(file?.file_path || '')"
+            :selected="upscaleState !== 'off'"
+            :tooltip="upscaleState === 'off' ? $t('image_viewer.toolbar.upscale') : upscaleState === 'pending' ? $t('image_viewer.toolbar.upscale_working') : $t('image_viewer.toolbar.upscale_off')"
+            :shortcut="shortcut('view.upscale')"
+            @click.stop="onUpscaleButton"
+          />
+        </div>
         <TButton
           v-if="file?.file_type !== 2"
           :icon="panMode === PAN_FREE ? IconArrowsCrossFilled : IconArrowsCross"
@@ -502,6 +503,15 @@
     </template>
 
     <ContextMenu
+      ref="upscaleContextMenuRef"
+      class="absolute h-0 w-0 overflow-hidden pointer-events-none"
+      :menuItems="upscaleMenuItems"
+      @open-change="handleMenuOpenChange"
+    >
+      <template #trigger><span /></template>
+    </ContextMenu>
+
+    <ContextMenu
       ref="backgroundContextMenuRef"
       class="absolute h-0 w-0 overflow-hidden pointer-events-none"
       :menuItems="viewBackgroundMenuItems"
@@ -515,7 +525,7 @@
 
 <script setup lang="ts">
 import { OVERLAY_CLICK_MOVE_TOLERANCE } from '@/common/constants';
-import { defineAsyncComponent, ref, computed, watch, onMounted, onUpdated, onBeforeUnmount, type Component, type CSSProperties } from 'vue';
+import { defineAsyncComponent, ref, computed, watch, onMounted, onUpdated, onBeforeUnmount, nextTick, type Component, type CSSProperties } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { runPreviewWindowOperation, recoverPreviewWindowFocus } from '@/common/previewWindow';
@@ -1366,6 +1376,43 @@ const clearSavedViewport = () => mediaRef.value?.clearSavedViewport?.();
 const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
 const toggleViewportLock = () => mediaRef.value?.toggleViewportLock?.();
 const toggleUpscale = () => mediaRef.value?.toggleUpscale?.();
+
+// The upscale button: with two better models and no saved result the click asks which model to use (the same menu
+// opens on a right click); otherwise it switches between the original and the upscaled photo.
+const upscaleContextMenuRef = ref<any>(null);
+const upscaleMenuItems = ref<any[]>([]);
+
+const buildUpscaleMenuItems = (info: any) => {
+  const items: any[] = info.models.map((model: any) => ({
+    label: model.saved ? `${model.label} (${t('image_viewer.upscale_model_saved')})` : model.label,
+    icon: info.shown === model.id ? IconDot : null,
+    action: () => mediaRef.value?.selectUpscaleModel?.(model.id),
+  }));
+  if (info.active || info.pending) {
+    items.push({ label: t('image_viewer.upscale_show_original'), icon: !info.active ? IconDot : null, action: () => mediaRef.value?.showUpscaleOriginal?.() });
+  }
+  return items;
+};
+
+const showUpscaleMenu = (info: any) => {
+  upscaleMenuItems.value = buildUpscaleMenuItems(info);
+  const box = (document.querySelector('[data-upscale-button]') as HTMLElement | null)?.getBoundingClientRect();
+  void nextTick(() => upscaleContextMenuRef.value?.open(box ? box.left : 80, box ? box.bottom + 4 : 60));
+};
+
+const onUpscaleButton = async () => {
+  const info = await mediaRef.value?.getUpscaleMenu?.();
+  if (info && info.models.length > 1 && !info.active && !info.pending && !info.models.some((model: any) => model.saved)) {
+    showUpscaleMenu(info);
+    return;
+  }
+  toggleUpscale();
+};
+
+const openUpscaleMenu = async () => {
+  const info = await mediaRef.value?.getUpscaleMenu?.();
+  if (info && info.models.length > 0) showUpscaleMenu(info);
+};
 const typeZoomDigit = (digit: string) => mediaRef.value?.typeZoomDigit?.(digit);
 const getZoomPercent = () => mediaRef.value?.getZoomPercent?.() ?? 0;
 const setZoomPercent = (percent: number) => mediaRef.value?.setZoomPercent?.(percent) ?? false;
