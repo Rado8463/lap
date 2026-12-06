@@ -470,7 +470,9 @@ const position = shallowRef([{ x: 0, y: 0 }, { x: 0, y: 0 }]); // Image position
 const scale = ref([1, 1]);                  // Image scale (zoom level)
 const minScale = ref(0.1);                    // Minimum zoom level
 const maxScale = ref(10);                   // Maximum zoom level
-const getActualSizeScale = () => 1 / (window.devicePixelRatio || 1);
+// 100 % = one real pixel of the picture per screen pixel. With an upscaled result on screen the picture is the
+// upscaled one (several times the pixels of the photo), so 100 % is a proportionally larger scale of the photo.
+const getActualSizeScale = () => (upscaledView.value?.factor || 1) / (window.devicePixelRatio || 1);
 const getDisplayScale = (scaleValue: number) => scaleValue * (window.devicePixelRatio || 1);
 const imageRotate = ref([0, 0]);            // Image rotation
 const imageNaturalSize = ref([{ width: 0, height: 0 }, { width: 0, height: 0 }]);
@@ -3300,15 +3302,16 @@ function setZoomPercent(percent: number): boolean {
   const container = containerSize.value;
   if (!(imgSize.width > 0) || !(container.width > 0) || !(percent > 0)) return false;
   const dpr = window.devicePixelRatio || 1;
-  const target = Math.min(Math.max(percent / 100 / dpr, minScale.value), maxScale.value);
+  const factor = upscaledView.value?.factor || 1;
+  const target = Math.min(Math.max(percent / 100 / dpr * factor, minScale.value), maxScale.value);
   zoomImage(container.width / 2, container.height / 2, target);
-  toast.info(t('image_viewer.zoom_set', { zoom: formatZoomPercent(target * dpr * 100) }));
+  toast.info(t('image_viewer.zoom_set', { zoom: formatZoomPercent(target * dpr * 100 / factor) }));
   return true;
 }
 
 // Current zoom in percent of the real pixels (not rounded).
 function getZoomPercent(): number {
-  return (scale.value[activeImage.value] || 0) * (window.devicePixelRatio || 1) * 100;
+  return (scale.value[activeImage.value] || 0) * (window.devicePixelRatio || 1) * 100 / (upscaledView.value?.factor || 1);
 }
 
 function commitZoomDigits() {
