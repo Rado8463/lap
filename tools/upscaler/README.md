@@ -29,7 +29,7 @@ Ak dôjde pamäť karty, pridaj `--tile 256`; na rýchlejší (menej presný) v�
 | Položka | Hodnota |
 |---|---|
 | Program | `C:\LapUpscaler\venv\Scripts\python.exe` |
-| Argumenty | `C:\LapUpscaler\lap_upscale.py -i {input} -o {output} -m {model} --model-dir {model_dir} -s {scale} -g {gpu} --grain 4` |
+| Argumenty | `C:\LapUpscaler\lap_upscale.py -i {input} -o {output} -m {model} --model-dir {model_dir} -s {scale} -g {gpu} --sharpen 20 --grain 4` |
 | Model | `4xNomos2_realplksr_dysample` (rýchly, asi 8 s; viď „Modely“ nižšie) |
 | Priečinok s modelmi | `C:\LapUpscaler\models` |
 | Grafická karta | `0` (číslo z konca inštalácie) |
@@ -39,7 +39,7 @@ Ručné zväčšenie: **Alt+U** alebo tlačidlo s iskrami v hornej lište (rovna
 
 ## Modely a dopracovanie obrazu
 
-Odporúčané: `4xNomos2_realplksr_dysample` (https://huggingface.co/Phips/4xNomos2_realplksr_dysample, 30 MB) s `--grain 4`.
+Odporúčané: `4xNomos2_realplksr_dysample` (https://huggingface.co/Phips/4xNomos2_realplksr_dysample, 30 MB) s `--sharpen 20 --grain 4` (`--sharpen 60` spolu so zrnom bolo príliš ostré).
 Pri teste na jednej fotke 1024 × 1536 (3×) vyšiel takto:
 
 | Model | Čas | Poznámka |
