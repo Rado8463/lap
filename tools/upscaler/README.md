@@ -29,13 +29,32 @@ Ak dôjde pamäť karty, pridaj `--tile 256`; na rýchlejší (menej presný) v�
 | Položka | Hodnota |
 |---|---|
 | Program | `C:\LapUpscaler\venv\Scripts\python.exe` |
-| Argumenty | `C:\LapUpscaler\lap_upscale.py -i {input} -o {output} -m {model} --model-dir {model_dir} -s {scale} -g {gpu}` |
-| Model | `4xRealWebPhoto_v4_dat2` |
+| Argumenty | `C:\LapUpscaler\lap_upscale.py -i {input} -o {output} -m {model} --model-dir {model_dir} -s {scale} -g {gpu} --grain 4` |
+| Model | `4xNomos2_realplksr_dysample` (rýchly, asi 8 s; viď „Modely“ nižšie) |
 | Priečinok s modelmi | `C:\LapUpscaler\models` |
 | Grafická karta | `0` (číslo z konca inštalácie) |
 | Mierka | `4×` |
 
 Ručné zväčšenie: **Alt+U** alebo tlačidlo s iskrami v hornej lište (rovnaká skratka výsledok zase vypne).
+
+## Modely a dopracovanie obrazu
+
+Odporúčané: `4xNomos2_realplksr_dysample` (https://huggingface.co/Phips/4xNomos2_realplksr_dysample, 30 MB) s `--grain 4`.
+Pri teste na jednej fotke 1024 × 1536 (3×) vyšiel takto:
+
+| Model | Čas | Poznámka |
+|---|---|---|
+| 4xNomos2_realplksr_dysample | ~8 s | najlepší dojem v teste |
+| 4xNomosWebPhoto_RealPLKSR, 4xNomosUni_span_multijpg | 6–8 s | rýchle |
+| 4xNomos2_hq_mosr | ~6 s | veľmi dobrý, ale kreslí mozaikový vzor (artefakty) |
+| 4xRealWebPhoto_v4_dat2, 4xNomos2_hq_dat2, 4xLexicaDAT2_otf | ~32 s | ťažké DAT modely |
+
+Voliteľné parametre skriptu (dopracovanie po zväčšení, v tomto poradí):
+
+- `--blend 0.25` – primieša 25 % obyčajne zväčšeného originálu (vracia prirodzenú textúru, trochu znižuje ostrosť)
+- `--sharpen 60` – doostrenie (unsharp mask, v percentách), `--sharpen-radius 1.2`
+- `--grain 4` – jemné filmové zrno (smerodajná odchýlka v 8-bitových úrovniach; 2–5 je nenápadné), `--grain-size 0.8`.
+  Zrno sa pridáva len do jasu a menej v tmavých a presvetlených miestach. Nepridáva detail, ale oko ho vníma ako detailnejší obraz.
 
 ## Čo čakať
 
