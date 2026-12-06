@@ -1,0 +1,125 @@
+"""Upscaler for Lap: enlarges one photo with a PyTorch model through spandrel (Real-ESRGAN, DAT, HAT, SwinIR, ...).
+
+Lap runs it once per photo, so the command line is the whole interface:
+
+    python lap_upscale.py -i input.png -o output.png -m 4xRealWebPhoto_v4_dat2 --model-dir C:\\LapUpscaler\\models -s 4 -g 0
+
+-m  model file (full path) or a name; a name is looked up in --model-dir (and in the "models" folder next to
+    this script) with the extensions .safetensors, .pth, .pt, .ckpt
+-s  wanted scale; when the model has another scale the result is resized to it
+-g  index of the CUDA card (nvidia-smi numbers them); empty / "cpu" = processor
+Needs: torch (CUDA build), spandrel, pillow, numpy. See README.md in this folder.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+
+MODEL_EXTENSIONS = (".safetensors", ".pth", ".pt", ".ckpt")
+
+
+def find_model(name: str, model_dir: str) -> Path:
+    direct = Path(name)
+    if direct.is_file():
+        return direct
+    folders = [Path(model_dir)] if model_dir else []
+    folders.append(Path(__file__).resolve().parent / "models")
+    for folder in folders:
+        for extension in ("",) + MODEL_EXTENSIONS:
+            candidate = folder / (name + extension)
+            if candidate.is_file():
+                return candidate
+    raise FileNotFoundError(f"model '{name}' not found (looked in: {', '.join(str(f) for f in folders)})")
+
+
+def upscale_tiled(image: np.ndarray, run_tile, scale: int, tile: int, pad: int) -> np.ndarray:
+    """image: H x W x 3 float32 in 0..1. run_tile(patch) returns the patch enlarged `scale` times.
+    The photo is cut into tiles; every tile is processed with `pad` extra pixels around it, which are cut off
+    again, so the seams between tiles do not show."""
+    height, width = image.shape[:2]
+    out = np.empty((height * scale, width * scale, 3), dtype=np.float32)
+    for top in range(0, height, tile):
+        for left in range(0, width, tile):
+            bottom = min(top + tile, height)
+            right = min(left + tile, width)
+            y0, y1 = max(top - pad, 0), min(bottom + pad, height)
+            x0, x1 = max(left - pad, 0), min(right + pad, width)
+            result = run_tile(image[y0:y1, x0:x1])
+            cy, cx = (top - y0) * scale, (left - x0) * scale
+            out[top * scale:bottom * scale, left * scale:right * scale] = \
+                result[cy:cy + (bottom - top) * scale, cx:cx + (right - left) * scale]
+    return out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Upscale a photo for Lap")
+    parser.add_argument("-i", "--input", required=True)
+    parser.add_argument("-o", "--output", required=True)
+    parser.add_argument("-m", "--model", required=True)
+    parser.add_argument("--model-dir", default="")
+    parser.add_argument("-s", "--scale", type=int, default=0)
+    parser.add_argument("-g", "--gpu", default="0")
+    parser.add_argument("--tile", type=int, default=384, help="tile size in input pixels (smaller = less video memory)")
+    parser.add_argument("--pad", type=int, default=32, help="overlap around a tile, cut off after processing")
+    parser.add_argument("--half", action="store_true", help="16-bit calculation: faster, a little less exact")
+    args = parser.parse_args()
+
+    import torch
+    from PIL import Image
+    from spandrel import ImageModelDescriptor, ModelLoader
+
+    gpu = str(args.gpu).strip().lower()
+    if gpu in ("", "cpu") or not torch.cuda.is_available():
+        device = torch.device("cpu")
+    else:
+        device = torch.device(f"cuda:{int(gpu)}")
+
+    model_path = find_model(args.model, args.model_dir)
+    model = ModelLoader().load_from_file(str(model_path))
+    if not isinstance(model, ImageModelDescriptor):
+        raise SystemExit("the model is not an image-to-image model")
+    model.to(device).eval()
+    use_half = args.half and device.type == "cuda" and model.supports_half
+    if use_half:
+        model.half()
+    dtype = torch.float16 if use_half else torch.float32
+    model_scale = int(model.scale)
+    requirements = getattr(model, "size_requirements", None)
+    multiple = max(int(getattr(requirements, "multiple_of", 1) or 1), 1)
+    minimum = int(getattr(requirements, "minimum", 0) or 0)
+    square = bool(getattr(requirements, "square", False))
+
+    def run_tile(patch: np.ndarray) -> np.ndarray:
+        height, width = patch.shape[:2]
+        tensor = torch.from_numpy(np.ascontiguousarray(patch.transpose(2, 0, 1))).unsqueeze(0)
+        target_h = max(-(-height // multiple) * multiple, minimum)
+        target_w = max(-(-width // multiple) * multiple, minimum)
+        if square:
+            target_h = target_w = max(target_h, target_w)
+        if (target_h, target_w) != (height, width):
+            tensor = torch.nn.functional.pad(tensor, (0, target_w - width, 0, target_h - height), mode="replicate")
+        with torch.inference_mode():
+            result = model(tensor.to(device, dtype))
+        result = result[:, :, : height * model_scale, : width * model_scale]
+        return result.float().clamp_(0, 1).squeeze(0).permute(1, 2, 0).cpu().numpy()
+
+    with Image.open(args.input) as source:
+        photo = np.asarray(source.convert("RGB"), dtype=np.float32) / 255.0
+    result = upscale_tiled(photo, run_tile, model_scale, max(args.tile, 64), max(args.pad, 0))
+    picture = Image.fromarray((result * 255.0 + 0.5).astype(np.uint8))
+    wanted = args.scale if args.scale > 0 else model_scale
+    if wanted != model_scale:
+        picture = picture.resize((photo.shape[1] * wanted, photo.shape[0] * wanted), Image.LANCZOS)
+    picture.save(args.output, format="PNG", compress_level=1)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:  # Lap shows the last lines of stderr
+        print(f"lap_upscale: {error}", file=sys.stderr)
+        sys.exit(1)
