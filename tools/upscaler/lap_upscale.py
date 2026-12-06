@@ -101,7 +101,7 @@ def main() -> int:
             target_h = target_w = max(target_h, target_w)
         if (target_h, target_w) != (height, width):
             tensor = torch.nn.functional.pad(tensor, (0, target_w - width, 0, target_h - height), mode="replicate")
-        with torch.inference_mode():
+        with torch.no_grad():   # not inference_mode: DAT updates a cached tensor in place
             result = model(tensor.to(device, dtype))
         result = result[:, :, : height * model_scale, : width * model_scale]
         return result.float().clamp_(0, 1).squeeze(0).permute(1, 2, 0).cpu().numpy()
