@@ -1854,7 +1854,7 @@
       "upscaler_idle": "Ukončit po nečinnosti (minuty)",
       "upscaler_idle_hint": "Po tolika minutách bez fotky program skončí a uvolní paměť grafické karty. 0 = až při zavření Lapu.",
       "upscaler_cache": "Zvětšené fotky na disku",
-      "upscaler_cache_hint": "Výsledky se ukládají (nejvýše 300 souborů nebo 3 GB, nejstarší se mažou jako první), takže se fotka zvětšuje jen jednou.",
+      "upscaler_cache_hint": "Výsledky se ukládají (nejvýše 300 souborů nebo 3 GB, nejstarší se mažou jako první), takže se fotka zvětšuje jen jednou. Výsledky ručního modelu se automaticky nikdy nemažou.",
       "upscaler_cache_clear": "Smazat vše",
       "upscaler_cache_cleared": "Smazáno zvětšených fotek: {count}",
       "hybrid_tiles": "Dlaždicové zobrazení velkých JPEG, PSD/PSB a TIFF",

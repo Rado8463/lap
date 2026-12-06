@@ -22,6 +22,8 @@ const MAX_INPUT_PIXELS: u64 = 8_000_000;
 const MAX_OUTPUT_EDGE: u32 = 8192;
 const JOB_TIMEOUT_SECS: u64 = 600;
 const OUTPUT_JPEG_QUALITY: u8 = 95;
+/// Results of manual jobs (the better model) are kept for good: the cache limits never remove them.
+const KEPT_SUFFIX: &str = "-hq";
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -143,12 +145,18 @@ fn touch(path: &Path) {
     }
 }
 
+/// A result of a manual job (see `KEPT_SUFFIX`).
+fn is_kept(path: &Path) -> bool {
+    path.file_stem().and_then(|s| s.to_str()).map(|s| s.ends_with(KEPT_SUFFIX)).unwrap_or(false)
+}
+
 fn prune_cache() {
     let Ok(dir) = cache_dir() else { return };
     let Ok(read) = std::fs::read_dir(&dir) else { return };
     let mut files: Vec<(SystemTime, u64, PathBuf)> = read
         .flatten()
         .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("jpg"))
+        .filter(|e| !is_kept(&e.path()))
         .filter_map(|e| {
             let meta = e.metadata().ok()?;
             Some((meta.modified().ok()?, meta.len(), e.path()))
@@ -484,6 +492,24 @@ fn unregister_job(file_path: &str, flag: &Arc<AtomicBool>) {
     }
 }
 
+/// The cached result under either name. A manual job that finds the plain file (the same model made it for an
+/// automatic job) turns it into a kept one.
+async fn read_cached(plain: &Path, kept: &Path, manual: bool) -> Option<Vec<u8>> {
+    for (candidate, is_plain) in [(kept, false), (plain, true)] {
+        if let Ok(bytes) = tokio::fs::read(candidate).await {
+            if bytes.len() > 1024 {
+                if manual && is_plain && std::fs::rename(candidate, kept).is_ok() {
+                    touch(kept);
+                } else {
+                    touch(candidate);
+                }
+                return Some(bytes);
+            }
+        }
+    }
+    None
+}
+
 /// Returns the upscaled photo (JPEG bytes). With `cached_only` it never starts the program. A `manual` job
 /// (asked for by the user) goes before the automatic ones that are still waiting.
 pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: bool, manual: bool) -> Result<Vec<u8>, String> {
@@ -492,12 +518,12 @@ pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: b
     }
     let key = cache_key(file_path, settings).ok_or_else(|| "file not found".to_string())?;
     let dir = cache_dir()?;
-    let target = dir.join(format!("{key}.jpg"));
-    if let Ok(bytes) = tokio::fs::read(&target).await {
-        if bytes.len() > 1024 {
-            touch(&target);
-            return Ok(bytes);
-        }
+    let plain = dir.join(format!("{key}.jpg"));
+    let kept = dir.join(format!("{key}{KEPT_SUFFIX}.jpg"));
+    // Manual jobs write the file that is never pruned; a result is looked for under both names.
+    let target = if manual { kept.clone() } else { plain.clone() };
+    if let Some(bytes) = read_cached(&plain, &kept, manual).await {
+        return Ok(bytes);
     }
     if cached_only {
         return Err("not cached".to_string());
@@ -528,10 +554,8 @@ pub async fn upscale(file_path: &str, settings: &UpscaleSettings, cached_only: b
             return Err("cancelled".to_string());
         }
         // Another job may have produced the same result while this one waited.
-        if let Ok(bytes) = tokio::fs::read(&target).await {
-            if bytes.len() > 1024 {
-                return Ok(bytes);
-            }
+        if let Some(bytes) = read_cached(&plain, &kept, manual).await {
+            return Ok(bytes);
         }
         run_program(file_path, settings, &target, &dir).await?;
         let bytes = tokio::fs::read(&target).await.map_err(|e| format!("read result: {e}"))?;
@@ -591,7 +615,11 @@ pub async fn upscale_cache_levels(file_paths: Vec<String>, fast: UpscaleSettings
         let dir = cache_dir()?;
         let exists = |path: &str, settings: &UpscaleSettings| {
             cache_key(path, settings)
-                .map(|key| std::fs::metadata(dir.join(format!("{key}.jpg"))).map(|m| m.len() > 1024).unwrap_or(false))
+                .map(|key| {
+                    [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")]
+                        .iter()
+                        .any(|name| std::fs::metadata(dir.join(name)).map(|m| m.len() > 1024).unwrap_or(false))
+                })
                 .unwrap_or(false)
         };
         Ok(file_paths
@@ -651,6 +679,12 @@ mod tests {
         // the job gets what follows the script
         let args = build_args(r"C:\x\lap_upscale.py -i {input} -m {model}", "in.png", "out.png", &settings());
         assert_eq!(&args[server_prefix(r"C:\x\lap_upscale.py -i {input} -m {model}").len()..], ["-i", "in.png", "-m", "realesrgan-x4plus"]);
+    }
+
+    #[test]
+    fn manual_results_are_kept_by_name() {
+        assert!(is_kept(Path::new("cache/0123abcd-hq.jpg")));
+        assert!(!is_kept(Path::new("cache/0123abcd.jpg")));
     }
 
     #[test]
