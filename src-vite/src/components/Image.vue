@@ -1030,19 +1030,28 @@ async function getEffectiveThumbnailSrc() {
 // for a square photo (long side = size x sqrt(ratio)), but at most NAV_ADAPTIVE_MAX_GROWTH x the chosen size
 // and at most a third of the viewer.
 const NAV_ADAPTIVE_MAX_GROWTH = 1.6;
-// Ultra wide (or ultra tall) photos get a navigator that is up to 35 % bigger than that: the boost starts at 3:1
-// and grows evenly to the full 35 % at 4:1 (no jump at one ratio).
-const NAV_ULTRAWIDE_START = 3;
-const NAV_ULTRAWIDE_FULL = 4;
-const NAV_ULTRAWIDE_BOOST = 1.35;
+// Ultra wide (or ultra tall) photos get a bigger navigator on top of that: from 2.8:1 on, growing evenly between
+// these points (aspect ratio, extra size); beyond the last one it stays there.
+const NAV_ULTRAWIDE_BOOST: Array<[number, number]> = [[2.8, 0.25], [3, 0.30], [3.5, 0.35], [4, 0.40]];
+function navUltraWideBoost(ratio: number): number {
+  const points = NAV_ULTRAWIDE_BOOST;
+  if (ratio < points[0][0]) return 0;
+  for (let i = 1; i < points.length; i++) {
+    if (ratio <= points[i][0]) {
+      const [x0, y0] = points[i - 1];
+      const [x1, y1] = points[i];
+      return y0 + (y1 - y0) * (ratio - x0) / (x1 - x0);
+    }
+  }
+  return points[points.length - 1][1];
+}
 const navContainerSize = computed(() => {
   const max_size = config.settings.navigatorViewSize;
   const aspectRatio = imageSizeRotated.value[activeImage.value].width / imageSizeRotated.value[activeImage.value].height;
   let longSide = max_size;
   if (config.settings.navigatorAdaptiveSize !== false && Number.isFinite(aspectRatio) && aspectRatio > 0) {
     const ratio = aspectRatio >= 1 ? aspectRatio : 1 / aspectRatio;
-    const ramp = Math.max(0, Math.min(1, (ratio - NAV_ULTRAWIDE_START) / (NAV_ULTRAWIDE_FULL - NAV_ULTRAWIDE_START)));
-    longSide = max_size * Math.min(Math.sqrt(ratio), NAV_ADAPTIVE_MAX_GROWTH) * (1 + (NAV_ULTRAWIDE_BOOST - 1) * ramp);
+    longSide = max_size * Math.min(Math.sqrt(ratio), NAV_ADAPTIVE_MAX_GROWTH) * (1 + navUltraWideBoost(ratio));
     const room = aspectRatio >= 1 ? containerSize.value.width : containerSize.value.height;
     if (room > 0) longSide = Math.max(max_size, Math.min(longSide, room / 3));
   }
