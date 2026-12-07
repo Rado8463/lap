@@ -1445,6 +1445,8 @@
     "upscale_improving": "Upscaling with the quality model…",
     "upscale_model_menu_title": "Upscale with",
     "upscale_model_saved": "saved",
+    "upscale_deleted": "Upscaled result deleted",
+    "upscale_delete_result": "Delete this saved upscaled result",
     "upscale_show_original": "Original photo",
     "upscale_started": "Upscaling the photo…",
     "upscale_off": "Upscaled version switched off",

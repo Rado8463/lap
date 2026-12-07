@@ -1377,8 +1377,8 @@ const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
 const toggleViewportLock = () => mediaRef.value?.toggleViewportLock?.();
 const toggleUpscale = () => mediaRef.value?.toggleUpscale?.();
 
-// The upscale button: with two better models and no saved result the click asks which model to use (the same menu
-// opens on a right click); otherwise it switches between the original and the upscaled photo.
+// The upscale button: a click (or a right click) opens the menu of the better models, where a saved result can also
+// be deleted (the X). Without a better model the click switches between the original and the upscaled photo.
 const upscaleContextMenuRef = ref<any>(null);
 const upscaleMenuItems = ref<any[]>([]);
 
@@ -1387,6 +1387,7 @@ const buildUpscaleMenuItems = (info: any) => {
     label: model.saved ? `${model.label} (${t('image_viewer.upscale_model_saved')})` : model.label,
     icon: info.shown === model.id ? IconDot : null,
     action: () => mediaRef.value?.selectUpscaleModel?.(model.id),
+    ...(model.saved ? { remove: () => mediaRef.value?.deleteUpscaleResult?.(model.id), removeTitle: t('image_viewer.upscale_delete_result') } : {}),
   }));
   if (info.active || info.pending) {
     items.push({ label: t('image_viewer.upscale_show_original'), icon: !info.active ? IconDot : null, action: () => mediaRef.value?.showUpscaleOriginal?.() });
@@ -1402,7 +1403,7 @@ const showUpscaleMenu = (info: any) => {
 
 const onUpscaleButton = async () => {
   const info = await mediaRef.value?.getUpscaleMenu?.();
-  if (info && info.models.length > 1 && !info.active && !info.pending && !info.models.some((model: any) => model.saved)) {
+  if (info && info.models.length > 0) {
     showUpscaleMenu(info);
     return;
   }

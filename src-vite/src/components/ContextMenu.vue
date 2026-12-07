@@ -57,6 +57,16 @@
                   <span class="ml-2 mr-4">{{ item.label }}</span>
                   <span v-if="item.count != null" class="ml-auto sidebar-item-count">{{ item.count }}</span>
                   <span v-else-if="item.shortcut && !item.children?.length" class="ml-auto text-base-content/30">{{ item.shortcut }}</span>
+                  <!-- optional trailing action of the item (e.g. delete); it does not run the item itself -->
+                  <span
+                    v-if="item.remove"
+                    role="button"
+                    class="ml-auto -mr-1 p-0.5 rounded shrink-0 text-base-content/40 hover:text-error hover:bg-base-100/40 cursor-pointer"
+                    :title="item.removeTitle"
+                    @click.stop="handleRemoveClick(item)"
+                  >
+                    <IconClose class="t-icon-size-sm" />
+                  </span>
                   <IconRight v-if="item.children?.length" class="ml-auto size-3 shrink-0" aria-hidden="true"/>
                 </div>
               </button>
@@ -115,7 +125,7 @@
 import { ref, shallowRef, onBeforeUnmount, nextTick, watch, computed, markRaw } from 'vue';
 
 import TButton from '@/components/TButton.vue';
-import { IconRight } from '@/common/icons';
+import { IconRight, IconClose } from '@/common/icons';
 
 // Props
 const props = defineProps({
@@ -406,6 +416,13 @@ const handleLeafClick = (item) => {
     activeSubmenuItem.value = null;
     isDropDown.value = false;
   }
+};
+
+const handleRemoveClick = (item) => {
+  if (typeof item.remove !== 'function') return;
+  item.remove();
+  activeSubmenuItem.value = null;
+  isDropDown.value = false;
 };
 
 const handleMainItemClick = (index, item, event) => {

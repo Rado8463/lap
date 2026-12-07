@@ -623,6 +623,17 @@ pub async fn upscale_image(
     upscale(&file_path, &settings, cached_only, manual.unwrap_or(false), fast_settings.as_ref()).await.map(tauri::ipc::Response::new)
 }
 
+/// Deletes the saved result of one model for one photo (the viewer menu); returns whether a file was removed.
+#[tauri::command]
+pub fn upscale_delete_result(file_path: String, settings: UpscaleSettings) -> bool {
+    let (Ok(dir), Some(key)) = (cache_dir(), cache_key(&file_path, &settings)) else { return false };
+    let mut removed = false;
+    for name in [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")] {
+        removed |= std::fs::remove_file(dir.join(name)).is_ok();
+    }
+    removed
+}
+
 #[tauri::command]
 pub fn upscale_cancel(file_path: String) {
     cancel(&file_path);

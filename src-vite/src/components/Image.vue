@@ -4667,6 +4667,33 @@ function selectUpscaleModel(model: string): boolean {
   return true;
 }
 
+// Deletes the saved result of one model for this photo (the X in the viewer menu).
+async function deleteUpscaleResult(model: string) {
+  const path = props.filePath;
+  if (!path || !upscalerQualityModels(config.settings).includes(model)) return;
+  const settings = getUpscalerSettings(config.settings, true, model);
+  try {
+    await invoke('upscale_delete_result', { filePath: path, settings });
+    if (props.filePath !== path) return;
+    if (upscaleChoice.get(path) === model) upscaleChoice.delete(path);
+    // The deleted result may be on screen right now.
+    const layer = upscaleLayer.value;
+    if (layer && layer.path === path && layer.quality && layer.model === model) {
+      upscaleDismissed.add(path);
+      resetUpscale();
+    }
+    const levels = await invoke<number[]>('upscale_cache_levels', {
+      filePaths: [path],
+      fast: getUpscalerSettings(config.settings, false),
+      quality: upscalerQualityModels(config.settings).map((m) => getUpscalerSettings(config.settings, true, m)),
+    });
+    announceUpscaleLevel(path, (levels[0] === 2 ? 2 : levels[0] === 1 ? 1 : 0) as 0 | 1 | 2);
+    toast.info(t('image_viewer.upscale_deleted'));
+  } catch (error) {
+    toast.warning(String(error));
+  }
+}
+
 // Back to the original photo (the result stays saved).
 function showUpscaleOriginal() {
   const path = props.filePath;
@@ -4707,6 +4734,7 @@ defineExpose({
   toggleUpscale,
   getUpscaleMenu,
   selectUpscaleModel,
+  deleteUpscaleResult,
   showUpscaleOriginal,
   isViewportLocked: () => viewportLocked.value,
   setZoomPercent,
