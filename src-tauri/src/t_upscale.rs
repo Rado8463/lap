@@ -59,7 +59,8 @@ fn cache_dir() -> Result<PathBuf, String> {
     crate::t_config::get_app_data_dir().map(|dir| dir.join(CACHE_FOLDER))
 }
 
-fn cache_key(file_path: &str, settings: &UpscaleSettings) -> Option<String> {
+/// `with_args`: the command line arguments are part of the key (the older cache files were named so).
+fn cache_key_with(file_path: &str, settings: &UpscaleSettings, with_args: bool) -> Option<String> {
     let meta = std::fs::metadata(file_path).ok()?;
     let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
     let mut hasher = blake3::Hasher::new();
@@ -67,13 +68,46 @@ fn cache_key(file_path: &str, settings: &UpscaleSettings) -> Option<String> {
     hasher.update(&[0]);
     hasher.update(&mtime.to_le_bytes());
     hasher.update(&meta.len().to_le_bytes());
-    for part in [&settings.program, &settings.args, &settings.model, &settings.model_dir] {
+    let args = if with_args { settings.args.as_str() } else { "" };
+    for part in [settings.program.as_str(), args, settings.model.as_str(), settings.model_dir.as_str()] {
         hasher.update(&[0]);
         hasher.update(part.as_bytes());
     }
     hasher.update(&[0]);
     hasher.update(&settings.scale.to_le_bytes());
     Some(hasher.finalize().to_hex()[..32].to_string())
+}
+
+/// The cache key of a photo and a model. The arguments are not part of it: changing a tuning option (like
+/// --sharp) must not hide the results that were made before; a result is deleted from the model menu to make a new one.
+fn cache_key(file_path: &str, settings: &UpscaleSettings) -> Option<String> {
+    cache_key_with(file_path, settings, false)
+}
+
+fn usable_result(path: &Path) -> bool {
+    std::fs::metadata(path).map(|m| m.len() > 1024).unwrap_or(false)
+}
+
+/// The cached result of a photo and a model: the kept file first, then the plain one. A result that was named
+/// by the older rule (the arguments in the key) is renamed to the current name when it is found.
+fn resolve_cached(dir: &Path, file_path: &str, settings: &UpscaleSettings) -> Option<PathBuf> {
+    let key = cache_key(file_path, settings)?;
+    let names = |key: &str| [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")];
+    if let Some(found) = names(&key).iter().map(|name| dir.join(name)).find(|path| usable_result(path)) {
+        return Some(found);
+    }
+    let legacy = cache_key_with(file_path, settings, true)?;
+    if legacy == key {
+        return None;
+    }
+    for (old, new) in names(&legacy).iter().zip(names(&key).iter()) {
+        let old = dir.join(old);
+        if usable_result(&old) {
+            let new = dir.join(new);
+            return Some(if std::fs::rename(&old, &new).is_ok() { new } else { old });
+        }
+    }
+    None
 }
 
 /// Splits a command line into arguments; quotes group words with spaces.
@@ -529,6 +563,9 @@ fn drop_fast_result(file_path: &str, quality: &UpscaleSettings, fast: &UpscaleSe
     }
     if let Ok(dir) = cache_dir() {
         let _ = std::fs::remove_file(dir.join(format!("{fast_key}.jpg")));
+        if let Some(legacy) = cache_key_with(file_path, fast, true) {
+            let _ = std::fs::remove_file(dir.join(format!("{legacy}.jpg")));
+        }
     }
 }
 
@@ -538,6 +575,7 @@ async fn upscale_cached_or_run(file_path: &str, settings: &UpscaleSettings, cach
     }
     let key = cache_key(file_path, settings).ok_or_else(|| "file not found".to_string())?;
     let dir = cache_dir()?;
+    let _ = resolve_cached(&dir, file_path, settings);   // brings a result with the older name to the current one
     let plain = dir.join(format!("{key}.jpg"));
     let kept = dir.join(format!("{key}{KEPT_SUFFIX}.jpg"));
     // Manual jobs write the file that is never pruned; a result is looked for under both names.
@@ -627,9 +665,13 @@ pub async fn upscale_image(
 #[tauri::command]
 pub fn upscale_delete_result(file_path: String, settings: UpscaleSettings) -> bool {
     let (Ok(dir), Some(key)) = (cache_dir(), cache_key(&file_path, &settings)) else { return false };
+    let mut keys = vec![key];
+    keys.extend(cache_key_with(&file_path, &settings, true));
     let mut removed = false;
-    for name in [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")] {
-        removed |= std::fs::remove_file(dir.join(name)).is_ok();
+    for key in keys {
+        for name in [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")] {
+            removed |= std::fs::remove_file(dir.join(name)).is_ok();
+        }
     }
     removed
 }
@@ -655,12 +697,7 @@ pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quali
     tauri::async_runtime::spawn_blocking(move || {
         let dir = cache_dir()?;
         let find = |settings: &UpscaleSettings| -> Option<String> {
-            let key = cache_key(&file_path, settings)?;
-            [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")]
-                .iter()
-                .map(|name| dir.join(name))
-                .find(|path| std::fs::metadata(path).map(|m| m.len() > 1024).unwrap_or(false))
-                .map(|path| path.to_string_lossy().into_owned())
+            resolve_cached(&dir, &file_path, settings).map(|path| path.to_string_lossy().into_owned())
         };
         let mut candidates: Vec<&UpscaleSettings> = quality.iter().flatten().collect();
         candidates.push(&fast);
@@ -672,13 +709,7 @@ pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quali
 
 /// A usable result of this model for the photo is in the cache folder (kept or plain name).
 fn cached_result_exists(dir: &Path, path: &str, settings: &UpscaleSettings) -> bool {
-    cache_key(path, settings)
-        .map(|key| {
-            [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")]
-                .iter()
-                .any(|name| std::fs::metadata(dir.join(name)).map(|m| m.len() > 1024).unwrap_or(false))
-        })
-        .unwrap_or(false)
+    resolve_cached(dir, path, settings).is_some()
 }
 
 /// Whether the cache folder holds any usable result at all (then the photos have to be looked at one by one).
@@ -739,15 +770,7 @@ pub async fn upscale_sync_flags(params: crate::t_sqlite::QueryParams, fast: Upsc
 pub async fn upscale_cache_levels(file_paths: Vec<String>, fast: UpscaleSettings, quality: Option<Vec<UpscaleSettings>>) -> Result<Vec<u8>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = cache_dir()?;
-        let exists = |path: &str, settings: &UpscaleSettings| {
-            cache_key(path, settings)
-                .map(|key| {
-                    [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")]
-                        .iter()
-                        .any(|name| std::fs::metadata(dir.join(name)).map(|m| m.len() > 1024).unwrap_or(false))
-                })
-                .unwrap_or(false)
-        };
+        let exists = |path: &str, settings: &UpscaleSettings| resolve_cached(&dir, path, settings).is_some();
         Ok(file_paths
             .iter()
             .map(|path| match &quality {
