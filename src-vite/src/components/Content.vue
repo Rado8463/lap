@@ -3407,31 +3407,50 @@ function scheduleLayoutRefresh() {
 }
 const gap = 8;                    // Gap between items (must match GridView)
 const gridSizeProfile = computed(() => thumbnailProfile(config.settings.thumbnailSize));
-// The thumbnail size is remembered separately for every grid style (card / tile / justified / masonry), and
-// (when "sizePerFolder" is on) separately for every folder / Library item, so a folder of portrait photos
-// can keep bigger thumbnails than one of landscape photos. A folder that was never resized follows the
-// general value of the style.
+// The thumbnail size is remembered separately for every grid style (card / tile / justified / masonry).
+// The "default" size of a style applies to every folder. With "sizePerFolder" on, a folder of an Album or a
+// Library item that was resized to something else than the default is remembered (grid.folderSizes); a folder that
+// goes back to the default is forgotten again. In the Disk tab a resize is not remembered at all (the next folder
+// shows the default), and in the other views (search, tags, calendar, ...) it changes the default itself.
 const FOLDER_SIZES_MAX = 400;
-const sizeFolderKey = computed(() => config.settings.grid.sizePerFolder === false ? null : currentAlbumStateKey());
+const sizeContext = computed<'folder' | 'disk' | 'default'>(() => {
+  if (config.settings.grid.sizePerFolder === false) return 'default';
+  if (config.main.sidebarIndex === SIDEBAR.DISK || (config.main.sidebarIndex === SIDEBAR.ALBUM && config.main.diskTreeActive)) return 'disk';
+  return currentAlbumStateKey() ? 'folder' : 'default';
+});
+const sizeFolderKey = computed(() => sizeContext.value === 'folder' ? currentAlbumStateKey() : null);
+// Resize in the Disk tab: kept only while that folder stays open.
+const diskTempSize = ref<{ style: number; value: number } | null>(null);
+watch(() => [sizeContext.value, libConfig.album.id, libConfig.album.folderPath, libConfig.album.selected], () => { diskTempSize.value = null; });
+function defaultSizePosition(style: number): number {
+  const own = config.settings.grid.sizePositions?.[style];
+  return typeof own === 'number' ? own : config.settings.grid.sizePosition;
+}
 const activeSizePosition = computed({
   get: () => {
     const style = config.settings.grid.style;
+    if (sizeContext.value === 'disk') {
+      return diskTempSize.value && diskTempSize.value.style === style ? diskTempSize.value.value : defaultSizePosition(style);
+    }
     const key = sizeFolderKey.value;
     const folderOwn = key ? config.settings.grid.folderSizes?.[key]?.[style] : undefined;
-    if (typeof folderOwn === 'number') return folderOwn;
-    const own = config.settings.grid.sizePositions?.[style];
-    return typeof own === 'number' ? own : config.settings.grid.sizePosition;
+    return typeof folderOwn === 'number' ? folderOwn : defaultSizePosition(style);
   },
   set: (value: number) => {
     const style = config.settings.grid.style;
+    if (sizeContext.value === 'disk') {
+      diskTempSize.value = { style, value };
+      return;
+    }
     const key = sizeFolderKey.value;
     if (key) {
       const all: Record<string, Array<number | null>> = { ...(config.settings.grid.folderSizes || {}) };
       const list = Array.isArray(all[key]) ? [...all[key]] : [];
       for (let i = 0; i < 4; i++) if (typeof list[i] !== 'number') list[i] = null;
-      list[style] = value;
+      // Back to the default (same slider position): the folder is not remembered for this style any more.
+      list[style] = Math.round(value * 100) === Math.round(defaultSizePosition(style) * 100) ? null : value;
       delete all[key]; // re-inserted last = most recently used
-      all[key] = list;
+      if (list.some((item) => typeof item === 'number')) all[key] = list;
       const keys = Object.keys(all);
       for (const old of keys.slice(0, Math.max(0, keys.length - FOLDER_SIZES_MAX))) delete all[old];
       config.settings.grid.folderSizes = all;

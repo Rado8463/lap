@@ -1699,7 +1699,7 @@
       "show_upscale_badges": "Show upscale badges",
       "show_upscale_badges_hint": "A sparkles badge under the viewport badge marks a photo that has an upscaled result saved (yellow = better model, plain = fast model).",
       "size_per_folder": "Remember thumbnail size for each folder",
-      "size_per_folder_hint": "The thumbnail size set with the slider is kept separately for every folder (and each grid style), so a folder of portrait photos can have bigger thumbnails than one of landscape photos. A folder you never resized uses the general size.",
+      "size_per_folder_hint": "A folder (Album, Library item) that you resize to something other than the default size is remembered; all other folders use the default. The Disk tab always starts with the default and forgets a resize.",
       "justified_last_row_match": "Last row of the Justified view as tall as the others",
       "justified_last_row_match_hint": "The last, incomplete row keeps the height of the row above it, so its thumbnails are not larger than the rest.",
       "thumbnail_badge_options": [

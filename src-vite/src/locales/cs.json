@@ -1697,7 +1697,7 @@
       "show_upscale_badges": "Zobrazit odznaky zvětšení",
       "show_upscale_badges_hint": "Jiskřičky pod odznakem zobrazení označují fotku s uloženým zvětšeným výsledkem (žlutá = lepší model, obyčejná = rychlý model).",
       "size_per_folder": "Pamatovat velikost náhledů pro každou složku",
-      "size_per_folder_hint": "Velikost náhledů nastavená posuvníkem se pamatuje zvlášť pro každou složku (a každý styl mřížky), takže složka s portréty může mít větší náhledy než složka s fotkami na šířku. Složka, jejíž velikost jste nikdy neměnili, používá obecnou velikost.",
+      "size_per_folder_hint": "Složka (Album, položka Knihovny), jejíž velikost náhledů změníte na jinou než výchozí, se zapamatuje; ostatní složky používají výchozí velikost. Záložka Disk začíná vždy s výchozí velikostí a změnu si nepamatuje.",
       "justified_last_row_match": "Poslední řádek zarovnaného zobrazení stejně vysoký",
       "justified_last_row_match_hint": "Poslední, nedokončený řádek má výšku řádku nad sebou, takže jeho náhledy nejsou větší než ostatní.",
       "thumbnail_badge_options": [
