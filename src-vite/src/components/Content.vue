@@ -928,7 +928,7 @@ import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { WebviewWindow, getCurrentWebviewWindow, getAllWebviewWindows } from '@tauri-apps/api/webviewWindow';
 import { PREVIEW_WINDOW_FOCUS_RESTORED } from '@/common/previewWindow';
 import { useI18n } from 'vue-i18n';
-import { syncUpscaledFlags } from '@/common/upscaleBadges';
+import { syncUpscaledFlags, upscaleResultPath } from '@/common/upscaleBadges';
 import { upscalerConfigured } from '@/common/upscaler';
 import { useToast } from '@/common/toast';
 import { useUIStore } from '@/stores/uiStore';
@@ -5758,6 +5758,22 @@ async function handleTimelineSelectItem(index: number) {
   });
 }
 
+// Shows the upscaled (cached) result of the focused photo in the file explorer, with the file selected.
+async function revealUpscaledResult() {
+  const file = fileList.value[selectedItemIndex.value];
+  if (!file?.file_path) return;
+  if (!upscalerConfigured(config.settings as any)) {
+    toast.info(t('image_viewer.upscale_no_result'));
+    return;
+  }
+  const resultPath = await upscaleResultPath(file.file_path);
+  if (!resultPath) {
+    toast.info(t('image_viewer.upscale_no_result'));
+    return;
+  }
+  revealPath(resultPath);
+}
+
 function currentOriginalsUnavailable() {
   if (selectMode.value && selectionHasUnavailable.value) return true;
   const files = selectMode.value ? getActionableSelectedItems() : [fileList.value[selectedItemIndex.value]];
@@ -5936,6 +5952,7 @@ function handleItemAction(payload: { action: string, index: number }) {
       }
     },
     'reveal': () => revealPath(fileList.value[selectedItemIndex.value].file_path),
+    'reveal-upscaled': () => void revealUpscaledResult(),
     'convert-to-jpeg': () => void openConvertDialog(),
     'add-restart-markers': () => void addRestartMarkersToSelection(),
     'refresh-file-info': () => selectMode.value ? startSelectedFileRefresh() : void updateFile(fileList.value[selectedItemIndex.value], true),
@@ -6359,6 +6376,13 @@ function handleLocalKeyDown(event: KeyboardEvent) {
     event.preventDefault();
     if (selectMode.value && selectedCount.value === 0) return;
     void openInExternalApp();
+    return;
+  }
+
+  if (matchesShortcut('file.revealUpscaled', event, shortcutPlatform)) {
+    event.preventDefault();
+    if (selectMode.value && selectedCount.value === 0) return;
+    void revealUpscaledResult();
     return;
   }
 

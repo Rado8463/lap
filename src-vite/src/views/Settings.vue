@@ -2392,6 +2392,7 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'file.copyPath', labelKey: 'copy_file_path' },
       { actionId: 'file.paste', labelKey: 'paste_file' },
       { actionId: 'file.reveal', labelKey: 'reveal_in_file_manager' },
+      { actionId: 'file.revealUpscaled', labelKey: 'reveal_upscaled_in_file_manager' },
       { actionId: 'file.trash', labelKey: 'move_to_trash' },
       { actionId: 'file.deletePermanently', labelKey: 'delete_permanently' },
     ],
@@ -2551,6 +2552,9 @@ watch(() => config.settings.shortcutOverrides, (newValue) => {
 function getShortcutActionLabelKey(item: ShortcutDisplayItem): string {
   if (item.actionId === 'file.reveal' && shortcutPlatform === 'mac') {
     return 'reveal_in_finder';
+  }
+  if (item.actionId === 'file.revealUpscaled' && shortcutPlatform === 'mac') {
+    return 'reveal_upscaled_in_finder';
   }
   return item.labelKey;
 }

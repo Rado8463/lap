@@ -31,6 +31,7 @@ import {
 } from '@/common/icons';
 
 import { isPreviewOnlyDocument } from '@/common/utils';
+import { upscalerConfigured } from '@/common/upscaler';
 
 const OPEN_IN_APP_LABELS = {
   generic: ['open_in_app', 'Open in external app...'],
@@ -362,6 +363,12 @@ export const useFileMenuItems = (
         label: isMac ? localeMsg.value.menu.file.reveal_in_finder : localeMsg.value.menu.file.reveal_in_file_explorer,
         shortcut: shortcut('file.reveal'),
         action: createAction('reveal')
+      },
+      {
+        label: isMac ? localeMsg.value.menu.file.reveal_upscaled_in_finder : localeMsg.value.menu.file.reveal_upscaled_in_file_explorer,
+        shortcut: shortcut('file.revealUpscaled'),
+        hidden: !upscalerConfigured(config.settings as any),
+        action: createAction('reveal-upscaled')
       },
       { label: "-", action: null },
       {

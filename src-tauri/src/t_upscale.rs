@@ -647,6 +647,29 @@ pub fn upscale_clear_cache() -> usize {
     removed
 }
 
+/// Path of an existing upscaled result of the photo in the cache folder, so it can be shown in the file explorer.
+/// The better (manual) models are tried first, in the given order (a kept result before a plain one), the fast
+/// model last. `None` when the photo has no result.
+#[tauri::command]
+pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quality: Option<Vec<UpscaleSettings>>) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = cache_dir()?;
+        let find = |settings: &UpscaleSettings| -> Option<String> {
+            let key = cache_key(&file_path, settings)?;
+            [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")]
+                .iter()
+                .map(|name| dir.join(name))
+                .find(|path| std::fs::metadata(path).map(|m| m.len() > 1024).unwrap_or(false))
+                .map(|path| path.to_string_lossy().into_owned())
+        };
+        let mut candidates: Vec<&UpscaleSettings> = quality.iter().flatten().collect();
+        candidates.push(&fast);
+        Ok(candidates.into_iter().find_map(find))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// A usable result of this model for the photo is in the cache folder (kept or plain name).
 fn cached_result_exists(dir: &Path, path: &str, settings: &UpscaleSettings) -> bool {
     cache_key(path, settings)

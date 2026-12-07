@@ -35,6 +35,7 @@ export type ShortcutActionId =
   | 'file.trash'
   | 'file.deletePermanently'
   | 'file.reveal'
+  | 'file.revealUpscaled'
   | 'file.searchSimilar'
   | 'meta.favorite'
   | 'meta.rating.clear'
@@ -308,6 +309,13 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     contexts: ['content'],
     defaultBindings: [
       { code: 'KeyR', modifiers: ['cmdOrCtrl'], label: { mac: '⌘R', windows: 'Ctrl+R', linux: 'Ctrl+R' } },
+    ],
+  },
+  {
+    id: 'file.revealUpscaled',
+    contexts: ['content'],
+    defaultBindings: [
+      { code: 'KeyR', modifiers: ['cmdOrCtrl', 'shift'], label: { mac: '⇧⌘R', windows: 'Ctrl+Shift+R', linux: 'Ctrl+Shift+R' } },
     ],
   },
   {

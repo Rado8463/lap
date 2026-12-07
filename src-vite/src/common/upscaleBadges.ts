@@ -92,6 +92,23 @@ export function resetUpscaleLevels(notify = false) {
   if (notify) void emit('upscale-levels-reset').catch(() => {});
 }
 
+// Path of the upscaled result of a photo in the cache folder (a better model first, the fast model last), or null
+// when there is none.
+export async function upscaleResultPath(path: string): Promise<string | null> {
+  const settings = useConfigStore().settings as any;
+  if (!path || !upscalerConfigured(settings)) return null;
+  try {
+    const qualityModels = upscalerQualityModels(settings);
+    return await invoke<string | null>('upscale_result_path', {
+      filePath: path,
+      fast: getUpscalerSettings(settings, false),
+      quality: qualityModels.length > 0 ? qualityModels.map((model) => getUpscalerSettings(settings, true, model)) : null,
+    });
+  } catch {
+    return null;
+  }
+}
+
 // Refreshes the "upscaled" flag of the photos of a view (the query the file list uses) from the cache folder, so the
 // upscaled filter and grouping can be done by the database. Resolves to false when it could not be done.
 export async function syncUpscaledFlags(params: any): Promise<boolean> {
