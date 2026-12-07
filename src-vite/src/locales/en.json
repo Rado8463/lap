@@ -1851,7 +1851,7 @@
       "upscaler_model_manual_hint": "Value of {'{model}'} for photos upscaled on request (shortcut or toolbar button): the slower, better model, e.g. 4xNomos8kDAT. If a fast result is shown, the shortcut replaces it with this one, and a saved result of this model is shown first when you open a photo.",
       "upscaler_model_manual_placeholder": "same as the automatic model",
       "upscaler_model_manual2": "Models (manual, more)",
-      "upscaler_model_manual2_hint": "More models for photos upscaled on request, separated by commas, e.g. seedvr2-3b@3, seedvr2-3b@4 (SeedVR2 3B: much better for people, needs a lot of video memory, so the output is limited to about 16 megapixels). \"@3\" gives a model its own scale (otherwise the scale above applies). With more manual models the toolbar button asks which one to use, and the result of each is kept so you can compare them.",
+      "upscaler_model_manual2_hint": "More models for photos upscaled on request, separated by commas, e.g. seedvr2-3b{'@'}3, seedvr2-3b{'@'}4 (SeedVR2 3B: much better for people, needs a lot of video memory, so the output is limited to about 16 megapixels). \"{'@'}3\" gives a model its own scale (otherwise the scale above applies). With more manual models the toolbar button asks which one to use, and the result of each is kept so you can compare them.",
       "upscaler_model_manual2_placeholder": "none",
       "upscaler_model_dir": "Model folder",
       "upscaler_model_dir_hint": "Value of {'{model_dir}'} (optional; add \"-m {'{model_dir}'}\" to the arguments to use it).",
