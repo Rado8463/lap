@@ -520,6 +520,11 @@
       "range_clear": "Zrušit",
       "formats": "Formáty souborů",
       "all_formats": "Všechny formáty",
+      "upscaled_only": "Jen zvětšené",
+      "not_upscaled_only": "Jen nezvětšené",
+      "group_upscaled": "Zvětšení",
+      "group_upscaled_yes": "Zvětšené",
+      "group_upscaled_no": "Nezvětšené",
       "favorites_only": "Jen oblíbené",
       "rated_only": "Jen s hodnocením",
       "show_selection_panel": "Otevřít panel výběru",
@@ -537,7 +542,8 @@
         "Rok",
         "Typ souboru",
         "Výběr fotografií",
-        "Album"
+        "Album",
+        "Zvětšení"
       ],
       "sort_type_options": [
         "Datum pořízení",
@@ -1690,6 +1696,8 @@
       "show_viewport_badges_hint": "Zámek pod hodnocením označuje fotku se zamknutým zobrazením, záložka fotku s uloženým zobrazením.",
       "show_upscale_badges": "Zobrazit odznaky zvětšení",
       "show_upscale_badges_hint": "Jiskřičky pod odznakem zobrazení označují fotku s uloženým zvětšeným výsledkem (žlutá = lepší model, obyčejná = rychlý model).",
+      "size_per_folder": "Pamatovat velikost náhledů pro každou složku",
+      "size_per_folder_hint": "Velikost náhledů nastavená posuvníkem se pamatuje zvlášť pro každou složku (a každý styl mřížky), takže složka s portréty může mít větší náhledy než složka s fotkami na šířku. Složka, jejíž velikost jste nikdy neměnili, používá obecnou velikost.",
       "justified_last_row_match": "Poslední řádek zarovnaného zobrazení stejně vysoký",
       "justified_last_row_match_hint": "Poslední, nedokončený řádek má výšku řádku nad sebou, takže jeho náhledy nejsou větší než ostatní.",
       "thumbnail_badge_options": [

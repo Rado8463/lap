@@ -2230,9 +2230,17 @@ pub struct QueryParams {
     /// Toolbar "find file": only files whose name contains this text (case-insensitive).
     #[serde(default)]
     pub name_filter: String,
+    /// Photos with an upscaled result in the upscaler cache: 1 = only those, 0 = only the others, -1 = all.
+    /// The flag in `afiles.upscaled` is refreshed from the cache by `AFile::set_upscaled_flags`.
+    #[serde(default = "default_upscaled_filter")]
+    pub upscaled: i64,
 }
 
 fn default_culling_flag() -> i64 {
+    -1
+}
+
+fn default_upscaled_filter() -> i64 {
     -1
 }
 
@@ -2347,6 +2355,7 @@ const GROUP_BY_DATE_YEAR: i64 = 8;
 const GROUP_BY_FILE_TYPE: i64 = 9;
 const GROUP_BY_CULLING: i64 = 10;
 const GROUP_BY_ALBUM: i64 = 11;
+const GROUP_BY_UPSCALED: i64 = 12;
 
 /// Define the AI image search parameters struct
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -4933,6 +4942,7 @@ impl AFile {
         list_params.size_max = 0;
         list_params.pixels_min = 0;
         list_params.pixels_max = 0;
+        list_params.upscaled = -1;
         list_params.is_favorite = false;
         list_params.search_file_type = 0;
         let current = Self::get_query_file_ids(&list_params)?;
@@ -5897,6 +5907,12 @@ impl AFile {
             sql_params.push(Box::new(params.culling_flag));
         }
 
+        if params.upscaled == 1 {
+            conditions.push("COALESCE(a.upscaled, 0) = 1".to_string());
+        } else if params.upscaled == 0 {
+            conditions.push("COALESCE(a.upscaled, 0) = 0".to_string());
+        }
+
         if params.tag_id > 0 {
             conditions.push("EXISTS (WITH RECURSIVE descendants(id) AS (SELECT id FROM atags WHERE id=? UNION ALL SELECT t.id FROM atags t JOIN descendants d ON t.parent_id=d.id) SELECT 1 FROM afile_tags ft JOIN descendants d ON d.id=ft.tag_id WHERE ft.file_id=a.id)".to_string());
             sql_params.push(Box::new(params.tag_id));
@@ -6061,6 +6077,11 @@ impl AFile {
                 "CAST(COALESCE(a.culling_flag, 0) AS TEXT)".to_string(),
                 "0".to_string(),
             )),
+            // Two groups: photos with an upscaled result in the upscaler cache, and the others.
+            GROUP_BY_UPSCALED => Some((
+                "CASE WHEN COALESCE(a.upscaled, 0) = 1 THEN '1' ELSE '0' END".to_string(),
+                "0".to_string(),
+            )),
             // One group per album (named after the album); ordered like the album sidebar.
             GROUP_BY_ALBUM => Some((
                 "COALESCE(c.name, 'unknown-album')".to_string(),
@@ -6097,6 +6118,7 @@ impl AFile {
             GROUP_BY_RATING => "CAST(group_id AS INTEGER) DESC".to_string(),
             GROUP_BY_FILE_TYPE => "CASE WHEN group_id = 'unknown-format' THEN 1 ELSE 0 END, label COLLATE NOCASE ASC".to_string(),
             GROUP_BY_CULLING => "CASE group_id WHEN '1' THEN 0 WHEN '2' THEN 1 ELSE 2 END".to_string(),
+            GROUP_BY_UPSCALED => "CASE group_id WHEN '1' THEN 0 ELSE 1 END".to_string(),
             GROUP_BY_ALBUM => "MAX(group_sort) ASC, label COLLATE NOCASE ASC".to_string(),
             GROUP_BY_LOCATION | GROUP_BY_CAMERA | GROUP_BY_LENS => match category_sort {
                 1 => "CASE WHEN group_id LIKE 'unknown-%' THEN 1 ELSE 0 END, MAX(group_sort) COLLATE NOCASE DESC, label COLLATE NOCASE DESC".to_string(),
@@ -6399,6 +6421,71 @@ impl AFile {
             .iter()
             .position(|id| *id == file_id)
             .map(|index| preceding_count + index as i64))
+    }
+
+    /// Id and full path of every file of the view that `params` describes, ignoring the upscaled filter
+    /// and the grouping (the upscaler cache is compared with exactly these files).
+    pub fn get_query_file_paths(params: &QueryParams) -> Result<Vec<(i64, String)>, String> {
+        let mut scope = params.clone();
+        scope.upscaled = -1;
+        scope.group_by = 0;
+        let (joins, where_clause, sql_params) = Self::build_search_query_parts(&scope);
+        let mut query = format!(
+            "SELECT a.id, b.path, a.name
+             FROM afiles a
+             LEFT JOIN afolders b ON a.folder_id = b.id
+             LEFT JOIN albums c ON b.album_id = c.id
+             {joins}{where_clause}"
+        );
+        if scope.person_id > 0 {
+            query.push_str(" GROUP BY a.id");
+        }
+        let final_params: Vec<&dyn ToSql> = sql_params.iter().map(|p| p.as_ref()).collect();
+        let conn = open_conn()?;
+        let mut stmt = conn.prepare(&query).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(&final_params[..], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut files = Vec::new();
+        for row in rows {
+            let (id, folder, name) = row.map_err(|e| e.to_string())?;
+            files.push((id, t_utils::get_file_path(&folder, &name)));
+        }
+        Ok(files)
+    }
+
+    /// Stores which of the given files have an upscaled result in the upscaler cache. Only rows whose flag
+    /// changes are written; returns how many were changed.
+    pub fn set_upscaled_flags(on: &[i64], off: &[i64]) -> Result<usize, String> {
+        let mut conn = open_conn()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut changed = 0;
+        for (value, ids) in [(1, on), (0, off)] {
+            for chunk in ids.chunks(500) {
+                let list = chunk.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+                changed += tx
+                    .execute(
+                        &format!("UPDATE afiles SET upscaled = {value} WHERE id IN ({list}) AND COALESCE(upscaled, 0) <> {value}"),
+                        [],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(changed)
+    }
+
+    /// Clears the upscaled flag of every file (the upscaler cache was emptied).
+    pub fn clear_upscaled_flags() -> Result<usize, String> {
+        let conn = open_conn()?;
+        conn.execute("UPDATE afiles SET upscaled = 0 WHERE upscaled <> 0", [])
+            .map_err(|e| e.to_string())
     }
 
     pub fn get_query_file_ids(params: &QueryParams) -> Result<Vec<i64>, String> {
@@ -10923,6 +11010,7 @@ fn create_db_internal() -> Result<(), String> {
             is_favorite INTEGER,
             rating INTEGER NOT NULL DEFAULT 0,
             culling_flag INTEGER NOT NULL DEFAULT 0,
+            upscaled INTEGER NOT NULL DEFAULT 0,
             rotate INTEGER,
             comments TEXT,
             has_tags INTEGER,
@@ -11024,6 +11112,11 @@ fn create_db_internal() -> Result<(), String> {
     );
     let _ = conn.execute(
         "ALTER TABLE afiles ADD COLUMN culling_flag INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    // 1 = the photo has an upscaled result in the upscaler cache (filled in by the upscaler, see t_upscale.rs).
+    let _ = conn.execute(
+        "ALTER TABLE afiles ADD COLUMN upscaled INTEGER NOT NULL DEFAULT 0",
         [],
     );
 

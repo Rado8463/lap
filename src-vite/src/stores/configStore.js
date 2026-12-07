@@ -67,6 +67,7 @@ export const useConfigStore = defineStore('configStore', {
     search: {
       maxSearchHistory: 20,     // max search history
       favoritesOnly: false,    // limit the current view to favorite files
+      upscaled: -1,            // upscaled filter: 1 = only photos with an upscaled result, 0 = only those without, -1 = all
       fileType: 0,              // filter file type bitmask (0: all, 1: image, 2: video, 4: raw)
       sortType: 0,              // sort type (default to time)
       sortOrder: 0,             // sort order(0: ascending, 1: descending)
@@ -76,7 +77,7 @@ export const useConfigStore = defineStore('configStore', {
       mpMin: 0,                 // resolution filter in megapixels (0: no limit)
       mpMax: 0,
       groupBy: 0,               // result grouping: 0=none, 1=folder, 2=day, 3=month, 4=rating, 5=location, 6=camera, 7=lens, 8=year, 9=file type, 10=culling
-      perTab: {},               // filter/sort/group of the sidebar tabs that are not active: { [sidebarIndex]: { fileType, formats, sizeMin, sizeMax, mpMin, mpMax, favoritesOnly, sortType, sortOrder, groupBy } }
+      perTab: {},               // filter/sort/group of the sidebar tabs that are not active: { [sidebarIndex]: { fileType, formats, sizeMin, sizeMax, mpMin, mpMax, favoritesOnly, upscaled, sortType, sortOrder, groupBy } }
     },
 
     calendar: {
@@ -198,6 +199,8 @@ export const useConfigStore = defineStore('configStore', {
       grid: {
         sizePosition: 0,         // grid size slider position (0-1); fallback for styles without their own value
         sizePositions: [],       // grid size slider position per style (index = style), unset = sizePosition
+        sizePerFolder: true,     // remember the thumbnail size separately for every folder / library item
+        folderSizes: {},         // { [album state key]: [position per style, null = follows the general value] }, most recent last
         style: 0,                // 0: card view, 1: tile view, 2: justified view, 3: masonry view
         viewMode: 'grid',        // grid | filmstrip | map
         scaling: 1,              // 0: Fit Entire Image, 1: Crop to Fill, 2: Stretch to Fill

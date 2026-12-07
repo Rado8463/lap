@@ -455,6 +455,7 @@ async fn main() {
             t_upscale::upscale_cancel,
             t_upscale::upscale_clear_cache,
             t_upscale::upscale_cache_levels,
+            t_upscale::upscale_sync_flags,
             t_startup::get_jpeg_restart_info,
             t_startup::start_jpeg_ram,
             t_cmds::prepare_motion_photo_video,

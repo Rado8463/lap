@@ -88,6 +88,7 @@
           <template #trigger-suffix>
             <IconHeartFilled v-if="activeFavoritesOnly" class="w-4 h-4 shrink-0" />
             <span v-if="activeFormats.length > 0" class="text-xs font-semibold">{{ activeFormats.length === 1 ? activeFormats[0] : activeFormats.length }}</span>
+            <IconSparklesFilled v-if="activeUpscaledFilter !== -1" class="w-4 h-4 shrink-0" />
             <span v-if="activeSizeRange[0] > 0 || activeSizeRange[1] > 0" class="text-xs font-semibold">MB</span>
             <span v-if="activeMpRange[0] > 0 || activeMpRange[1] > 0" class="text-xs font-semibold">MP</span>
             <template v-if="activeRatedOnly">
@@ -115,6 +116,19 @@
                 <IconStarFilled v-for="n in stars" :key="n" class="w-3.5 h-3.5" />
               </span>
             </button>
+            <template v-if="upscaledFilterAvailable">
+              <div class="mx-2 my-1 border-t border-base-content/10"></div>
+              <button class="p-1 flex items-center text-sm whitespace-nowrap rounded-box hover:bg-base-100/30 hover:text-base-content cursor-pointer"
+                role="menuitemcheckbox" :aria-checked="activeUpscaledFilter === 1" @click="setUpscaledFilter(1)">
+                <span class="w-5"><IconOk v-if="activeUpscaledFilter === 1" class="w-4 h-4" /></span>
+                <span class="mr-4">{{ $t('toolbar.filter.upscaled_only') }}</span>
+              </button>
+              <button class="p-1 flex items-center text-sm whitespace-nowrap rounded-box hover:bg-base-100/30 hover:text-base-content cursor-pointer"
+                role="menuitemcheckbox" :aria-checked="activeUpscaledFilter === 0" @click="setUpscaledFilter(0)">
+                <span class="w-5"><IconOk v-if="activeUpscaledFilter === 0" class="w-4 h-4" /></span>
+                <span class="mr-4">{{ $t('toolbar.filter.not_upscaled_only') }}</span>
+              </button>
+            </template>
             <FormatFilterItems
               v-if="formatFilterAvailable"
               :model-value="activeFormats"
@@ -914,6 +928,8 @@ import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { WebviewWindow, getCurrentWebviewWindow, getAllWebviewWindows } from '@tauri-apps/api/webviewWindow';
 import { PREVIEW_WINDOW_FOCUS_RESTORED } from '@/common/previewWindow';
 import { useI18n } from 'vue-i18n';
+import { syncUpscaledFlags } from '@/common/upscaleBadges';
+import { upscalerConfigured } from '@/common/upscaler';
 import { useToast } from '@/common/toast';
 import { useUIStore } from '@/stores/uiStore';
 import { getAlbum, getAllAlbums, recountAlbum, getQueryCountAndSum, getQueryTimeLine, getQueryFiles, getFilesByIds, getGroupedQueryRows, getGroupedFilePosition, getGroupFileIds, getQueryFileIds, syncAlbumFolderMtimes, reconcileRawJpegPairs,
@@ -999,6 +1015,7 @@ import {
   IconCard,
   IconTile,
   IconJustified,
+  IconSparklesFilled,
   IconFilmstrip,
   IconMapDefault,
   IconMultiSelect,
@@ -2389,6 +2406,7 @@ function formatGroupLabel(label: string) {
   if (groupBy === GROUP.FOLDER) return formatFolderGroupLabel(label);
   if (groupBy === GROUP.RATING) return formatRatingGroupLabel(label);
   if (groupBy === GROUP.CULLING) return formatCullingGroupLabel(label);
+  if (groupBy === GROUP.UPSCALED) return t(label === '1' ? 'toolbar.filter.group_upscaled_yes' : 'toolbar.filter.group_upscaled_no');
   if (groupBy === GROUP.FILE_TYPE) {
     // Groups are graphic file formats (JPEG, PNG, PSD, ...); the label is the format itself.
     if (label === 'unknown-format') return localeMsg.value.toolbar.filter?.file_type_other || 'Other';
@@ -3389,16 +3407,39 @@ function scheduleLayoutRefresh() {
 }
 const gap = 8;                    // Gap between items (must match GridView)
 const gridSizeProfile = computed(() => thumbnailProfile(config.settings.thumbnailSize));
-// The thumbnail size is remembered separately for every grid style (card / tile / justified / masonry).
+// The thumbnail size is remembered separately for every grid style (card / tile / justified / masonry), and
+// (when "sizePerFolder" is on) separately for every folder / Library item, so a folder of portrait photos
+// can keep bigger thumbnails than one of landscape photos. A folder that was never resized follows the
+// general value of the style.
+const FOLDER_SIZES_MAX = 400;
+const sizeFolderKey = computed(() => config.settings.grid.sizePerFolder === false ? null : currentAlbumStateKey());
 const activeSizePosition = computed({
   get: () => {
-    const own = config.settings.grid.sizePositions?.[config.settings.grid.style];
+    const style = config.settings.grid.style;
+    const key = sizeFolderKey.value;
+    const folderOwn = key ? config.settings.grid.folderSizes?.[key]?.[style] : undefined;
+    if (typeof folderOwn === 'number') return folderOwn;
+    const own = config.settings.grid.sizePositions?.[style];
     return typeof own === 'number' ? own : config.settings.grid.sizePosition;
   },
   set: (value: number) => {
+    const style = config.settings.grid.style;
+    const key = sizeFolderKey.value;
+    if (key) {
+      const all: Record<string, Array<number | null>> = { ...(config.settings.grid.folderSizes || {}) };
+      const list = Array.isArray(all[key]) ? [...all[key]] : [];
+      for (let i = 0; i < 4; i++) if (typeof list[i] !== 'number') list[i] = null;
+      list[style] = value;
+      delete all[key]; // re-inserted last = most recently used
+      all[key] = list;
+      const keys = Object.keys(all);
+      for (const old of keys.slice(0, Math.max(0, keys.length - FOLDER_SIZES_MAX))) delete all[old];
+      config.settings.grid.folderSizes = all;
+      return;
+    }
     const list = Array.isArray(config.settings.grid.sizePositions) ? [...config.settings.grid.sizePositions] : [];
     for (let i = 0; i < 4; i++) if (typeof list[i] !== 'number') list[i] = config.settings.grid.sizePosition;
-    list[config.settings.grid.style] = value;
+    list[style] = value;
     config.settings.grid.sizePositions = list;
   },
 });
@@ -4776,6 +4817,7 @@ const dedupSourceVersion = ref(0);
 // Store current query params for virtual scrolling
 const currentQueryParams = ref({
   searchFileType: 0,
+  upscaled: -1,
   formats: [] as string[],
   sizeMin: 0,
   sizeMax: 0,
@@ -8132,7 +8174,7 @@ const nameFilterInputRef = ref<HTMLInputElement | null>(null);
 let nameFilterTimer: ReturnType<typeof setTimeout> | null = null;
 
 const SEARCH_TAB_DEFAULTS = { fileType: 5, // images + RAW, no video
-   formats: [] as string[], sizeMin: 0, sizeMax: 0, mpMin: 0, mpMax: 0, favoritesOnly: false, sortType: 0, sortOrder: 0, groupBy: 0 };
+   formats: [] as string[], sizeMin: 0, sizeMax: 0, mpMin: 0, mpMax: 0, favoritesOnly: false, upscaled: -1, sortType: 0, sortOrder: 0, groupBy: 0 };
 watch(
   () => config.main.sidebarIndex,
   (next, previous) => {
@@ -8144,6 +8186,7 @@ watch(
       formats: [...(search.formats || [])],
       sizeMin: search.sizeMin, sizeMax: search.sizeMax, mpMin: search.mpMin, mpMax: search.mpMax,
       favoritesOnly: search.favoritesOnly,
+      upscaled: search.upscaled,
       sortType: search.sortType,
       sortOrder: search.sortOrder,
       groupBy: search.groupBy,
@@ -8158,6 +8201,7 @@ watch(
     search.mpMin = saved.mpMin ?? 0;
     search.mpMax = saved.mpMax ?? 0;
     search.favoritesOnly = saved.favoritesOnly ?? SEARCH_TAB_DEFAULTS.favoritesOnly;
+    search.upscaled = saved.upscaled ?? SEARCH_TAB_DEFAULTS.upscaled;
     search.sortType = saved.sortType ?? SEARCH_TAB_DEFAULTS.sortType;
     search.sortOrder = saved.sortOrder ?? SEARCH_TAB_DEFAULTS.sortOrder;
     search.groupBy = saved.groupBy ?? SEARCH_TAB_DEFAULTS.groupBy;
@@ -8193,7 +8237,7 @@ watch(
     libConfig.camera.make, libConfig.camera.model,                                    // camera 
     config.camera.isCamera, (libConfig.camera as any).lensMake, (libConfig.camera as any).lensModel, // lens
     // format, size and resolution filters (keep last: the indexes above are referenced)
-    `${(config.search.formats || []).join(',')}|${config.search.sizeMin}-${config.search.sizeMax}|${config.search.mpMin}-${config.search.mpMax}`,
+    `${(config.search.formats || []).join(',')}|${config.search.sizeMin}-${config.search.sizeMax}|${config.search.mpMin}-${config.search.mpMax}|${config.search.upscaled ?? -1}`,
     appliedNameFilter.value, // find file text
   ], 
   (values, previousValues) => {
@@ -9239,6 +9283,7 @@ async function getFileList(
     mpMin = Number(config.search.mpMin) || 0,
     mpMax = Number(config.search.mpMax) || 0,
     nameFilter = appliedNameFilter.value,
+    upscaled = activeUpscaledFilter.value,
   } = {},
   requestId: number,
   sourceContext: { source: 'collection' | 'smart'; collectionId?: number | null; smartParams?: any } | null = null,
@@ -9289,6 +9334,7 @@ async function getFileList(
     pixelsMin: sourceContext ? 0 : Math.round(mpMin * 1_000_000),
     pixelsMax: sourceContext ? 0 : Math.round(mpMax * 1_000_000),
     nameFilter: sourceContext ? '' : nameFilter,
+    upscaled: sourceContext ? -1 : upscaled,
   };
 
   if (sourceContext?.source === 'smart') {
@@ -9299,6 +9345,12 @@ async function getFileList(
   isLoading.value = true;
 
   try {
+    // The upscaled filter and grouping are done by the database from a flag that is refreshed from the cache here.
+    if (!sourceContext && (currentQueryParams.value.upscaled !== -1 || effectiveGroupBy.value === GROUP.UPSCALED)) {
+      await syncUpscaledFlags(currentQueryParams.value);
+      if (requestId !== currentContentRequestId) return;
+    }
+
     if (await initializeGroupedFileList(requestId)) return;
 
     // Get count and sum first
@@ -12423,9 +12475,24 @@ const activeSizeRange = computed<[number, number]>(() =>
 const activeMpRange = computed<[number, number]>(() =>
   formatFilterAvailable.value ? [Number(config.search.mpMin) || 0, Number(config.search.mpMax) || 0] : [0, 0]
 );
-// Any of the extra toolbar filters (format, size, resolution) narrows the view.
+// Upscaled filter (1 = only photos with an upscaled result, 0 = only those without, -1 = all); it needs the
+// configured upscaler and applies to plain query views only.
+const upscaledFilterAvailable = computed(() => formatFilterAvailable.value && upscalerConfigured(config.settings as any));
+const activeUpscaledFilter = computed(() => {
+  if (!upscaledFilterAvailable.value) return -1;
+  const value = Number(config.search.upscaled ?? -1);
+  return value === 0 || value === 1 ? value : -1;
+});
+function setUpscaledFilter(value: number) {
+  if (isScanStreamingMode.value) return;
+  rememberFocusedFileForPresentationRefresh();
+  config.search.upscaled = activeUpscaledFilter.value === value ? -1 : value;
+}
+
+// Any of the extra toolbar filters (format, size, resolution, upscaled) narrows the view.
 const hasExtraToolbarFilters = computed(() =>
-  activeFormats.value.length > 0
+  activeUpscaledFilter.value !== -1
+  || activeFormats.value.length > 0
   || (formatFilterAvailable.value && appliedNameFilter.value !== '')
   || activeSizeRange.value[0] > 0 || activeSizeRange.value[1] > 0
   || activeMpRange.value[0] > 0 || activeMpRange.value[1] > 0
@@ -12732,11 +12799,14 @@ const groupOptions = computed(() => {
 
   return [
     ...options,
-    ...[GROUP.FOLDER, GROUP.ALBUM, GROUP.FILE_TYPE, GROUP.DAY, GROUP.MONTH, GROUP.YEAR, GROUP.RATING, GROUP.CULLING, GROUP.LOCATION, GROUP.CAMERA, GROUP.LENS]
+    ...[GROUP.FOLDER, GROUP.ALBUM, GROUP.FILE_TYPE, GROUP.DAY, GROUP.MONTH, GROUP.YEAR, GROUP.RATING, GROUP.CULLING, GROUP.UPSCALED, GROUP.LOCATION, GROUP.CAMERA, GROUP.LENS]
       .filter(value => value !== GROUP.ALBUM || config.main.sidebarIndex === SIDEBAR.LIBRARY)
+      // Upscaled grouping needs the configured upscaler and a plain query view (not a smart album).
+      .filter(value => value !== GROUP.UPSCALED || Number(config.search.groupBy) === GROUP.UPSCALED
+        || (upscalerConfigured(config.settings as any) && !isSmartAlbumView.value && currentQuerySource.value === 'query'))
       // Location is no longer offered (kept only while it is still the active grouping).
       .filter(value => value !== GROUP.LOCATION || Number(config.search.groupBy) === GROUP.LOCATION)
-      .map(value => ({ label: groupTypeLabels.value[value], value }))
+      .map(value => ({ label: groupTypeLabels.value[value] || (value === GROUP.UPSCALED ? t('toolbar.filter.group_upscaled') : ''), value }))
       .filter(option => option.label),
   ];
 });

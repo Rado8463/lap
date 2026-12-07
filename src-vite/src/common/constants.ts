@@ -73,6 +73,7 @@ export const GROUP = {
   FILE_TYPE: 9,
   CULLING: 10,
   ALBUM: 11,
+  UPSCALED: 12,
 } as const;
 
 export type Group = (typeof GROUP)[keyof typeof GROUP];

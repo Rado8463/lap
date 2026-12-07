@@ -91,3 +91,21 @@ export function resetUpscaleLevels(notify = false) {
   reset();
   if (notify) void emit('upscale-levels-reset').catch(() => {});
 }
+
+// Refreshes the "upscaled" flag of the photos of a view (the query the file list uses) from the cache folder, so the
+// upscaled filter and grouping can be done by the database. Resolves to false when it could not be done.
+export async function syncUpscaledFlags(params: any): Promise<boolean> {
+  const settings = useConfigStore().settings as any;
+  if (!upscalerConfigured(settings)) return false;
+  try {
+    const qualityModels = upscalerQualityModels(settings);
+    await invoke('upscale_sync_flags', {
+      params,
+      fast: getUpscalerSettings(settings, false),
+      quality: qualityModels.length > 0 ? qualityModels.map((model) => getUpscalerSettings(settings, true, model)) : null,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

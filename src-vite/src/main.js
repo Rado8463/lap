@@ -343,6 +343,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-gridJustifiedLastRowMatch-changed', (event) => {
     config.settings.grid.justifiedLastRowMatch = event.payload
   })
+  listen('settings-gridSizePerFolder-changed', (event) => {
+    config.settings.grid.sizePerFolder = event.payload
+  })
   listen('settings-gridViewportBadges-changed', (event) => {
     config.settings.grid.viewportBadges = event.payload
   })

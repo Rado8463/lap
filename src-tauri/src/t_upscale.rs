@@ -630,7 +630,72 @@ pub fn upscale_cancel(file_path: String) {
 
 #[tauri::command]
 pub fn upscale_clear_cache() -> usize {
-    clear_cache()
+    let removed = clear_cache();
+    // No photo has a result any more.
+    let _ = crate::t_sqlite::AFile::clear_upscaled_flags();
+    removed
+}
+
+/// A usable result of this model for the photo is in the cache folder (kept or plain name).
+fn cached_result_exists(dir: &Path, path: &str, settings: &UpscaleSettings) -> bool {
+    cache_key(path, settings)
+        .map(|key| {
+            [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")]
+                .iter()
+                .any(|name| std::fs::metadata(dir.join(name)).map(|m| m.len() > 1024).unwrap_or(false))
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the cache folder holds any usable result at all (then the photos have to be looked at one by one).
+fn cache_has_results(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|read| {
+            read.flatten().any(|e| {
+                e.path().extension().and_then(|x| x.to_str()) == Some("jpg") && e.metadata().map(|m| m.len() > 1024).unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Brings the `upscaled` flag of the photos of the current view (the same query as the file list, without the
+/// upscaled filter) in line with the upscaler cache, so the "upscaled" filter and grouping can be done by the
+/// database. A photo counts as upscaled when the fast model or any of the better models has a result for it.
+/// Returns the number of photos that have a result.
+#[tauri::command]
+pub async fn upscale_sync_flags(params: crate::t_sqlite::QueryParams, fast: UpscaleSettings, quality: Option<Vec<UpscaleSettings>>) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let files = crate::t_sqlite::AFile::get_query_file_paths(&params)?;
+        let dir = cache_dir()?;
+        let mut models: Vec<UpscaleSettings> = quality.unwrap_or_default();
+        models.push(fast);
+        let upscaled: Vec<bool> = if files.is_empty() || !cache_has_results(&dir) {
+            vec![false; files.len()]
+        } else {
+            // One stat per photo; spread over a few threads for big views.
+            let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
+            let chunk = ((files.len() + threads - 1) / threads).max(1);
+            let mut result = vec![false; files.len()];
+            std::thread::scope(|scope| {
+                for (part, out) in files.chunks(chunk).zip(result.chunks_mut(chunk)) {
+                    let dir = &dir;
+                    let models = &models;
+                    scope.spawn(move || {
+                        for ((_, path), flag) in part.iter().zip(out.iter_mut()) {
+                            *flag = models.iter().any(|m| cached_result_exists(dir, path, m));
+                        }
+                    });
+                }
+            });
+            result
+        };
+        let on: Vec<i64> = files.iter().zip(&upscaled).filter(|(_, u)| **u).map(|((id, _), _)| *id).collect();
+        let off: Vec<i64> = files.iter().zip(&upscaled).filter(|(_, u)| !**u).map(|((id, _), _)| *id).collect();
+        crate::t_sqlite::AFile::set_upscaled_flags(&on, &off)?;
+        Ok(on.len())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Which of the photos already have an upscaled result in the disk cache: 2 = one of the better (manual) models

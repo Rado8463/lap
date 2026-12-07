@@ -520,6 +520,11 @@
       "range_clear": "Clear",
       "formats": "File formats",
       "all_formats": "All formats",
+      "upscaled_only": "Upscaled only",
+      "not_upscaled_only": "Not upscaled only",
+      "group_upscaled": "Upscaling",
+      "group_upscaled_yes": "Upscaled",
+      "group_upscaled_no": "Not upscaled",
       "favorites_only": "Favorites only",
       "rated_only": "Rated only",
       "show_selection_panel": "Open selection panel",
@@ -537,7 +542,8 @@
         "Year",
         "File type",
         "Culling",
-        "Album"
+        "Album",
+        "Upscaled"
       ],
       "sort_type_options": [
         "Taken Date",
@@ -1692,6 +1698,8 @@
       "show_viewport_badges_hint": "A lock under the rating marks a photo with a locked viewport, a bookmark one with a saved viewport.",
       "show_upscale_badges": "Show upscale badges",
       "show_upscale_badges_hint": "A sparkles badge under the viewport badge marks a photo that has an upscaled result saved (yellow = better model, plain = fast model).",
+      "size_per_folder": "Remember thumbnail size for each folder",
+      "size_per_folder_hint": "The thumbnail size set with the slider is kept separately for every folder (and each grid style), so a folder of portrait photos can have bigger thumbnails than one of landscape photos. A folder you never resized uses the general size.",
       "justified_last_row_match": "Last row of the Justified view as tall as the others",
       "justified_last_row_match_hint": "The last, incomplete row keeps the height of the row above it, so its thumbnails are not larger than the rest.",
       "thumbnail_badge_options": [
