@@ -295,7 +295,7 @@ import { useToast } from '@/common/toast';
 import { createDragPreview, isWindowDragEdge, startNativeFileDrag } from '@/common/nativeDrag';
 import { getSavedViewport, setSavedViewport, removeSavedViewport, setViewportLocked, type SavedViewport } from '@/common/savedViewports';
 import { announceUpscaleLevel } from '@/common/upscaleBadges';
-import { isUpscalablePath, upscalerConfigured, upscalerHasQualityModel, upscalerQualityModels, upscalerModelLabel, getLastUpscalerModel, setLastUpscalerModel, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
+import { isUpscalablePath, upscalerConfigured, upscalerHasQualityModel, upscalerQualityModels, upscalerModelLabel, getLastUpscalerModel, setLastUpscalerModel, getUpscaleChoice, setUpscaleChoice, forgetUpscaleChoice, getUpscalerSettings, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 
 import { checkFileAccessibility, setPngAlphaBackground } from '@/common/api';
 import { setFileAccessibility } from '@/common/availability';
@@ -4485,12 +4485,11 @@ function upscalePhotoReady(): boolean {
 
 // Models: the fast one for the automatic mode and up to two better ones for the manual mode (shortcut, button).
 // Every model has its own cached result; the saved results of the better models are looked for first.
-const upscaleChoice = new Map<string, string>();   // photo -> the better model chosen for it (kept until the app closes)
 
 // The better models in the order they are tried: the one chosen for this photo, the one used last, then the rest.
 function upscaleModelOrder(path: string): string[] {
   const models = upscalerQualityModels(config.settings);
-  const first = [upscaleChoice.get(path), getLastUpscalerModel()].find((model) => !!model && models.includes(model as string));
+  const first = [getUpscaleChoice(path), getLastUpscalerModel()].find((model) => !!model && models.includes(model as string));
   return first ? [first as string, ...models.filter((model) => model !== first)] : models;
 }
 
@@ -4546,7 +4545,7 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual', mode
           usedModel = model || upscaleModelOrder(path)[0];
           data = await requestUpscale(path, true, false, usedModel);
         }
-        upscaleChoice.set(path, usedModel);
+        setUpscaleChoice(path, usedModel);
         setLastUpscalerModel(usedModel);
       } else {
         data = await requestUpscale(path, true, false);
@@ -4559,6 +4558,7 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual', mode
     if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
     dropUpscaleLayer();
     upscaleLayer.value = { path, url, quality, model: usedModel, width: 0, height: 0 };
+    if (quality && separate) setUpscaleChoice(path, usedModel);   // the model shown last is remembered for this photo
     announceUpscaleLevel(path, quality ? 2 : 1);
   } catch (error) {
     const reason = String(error);
@@ -4654,7 +4654,7 @@ function selectUpscaleModel(model: string): boolean {
   if (!isUpscalablePath(path)) { toast.info(t('image_viewer.upscale_unsupported')); return false; }
   if (!upscalerQualityModels(config.settings).includes(model)) return false;
   if (upscaleAutoTimer) { clearTimeout(upscaleAutoTimer); upscaleAutoTimer = null; }
-  upscaleChoice.set(path, model);
+  setUpscaleChoice(path, model);
   setLastUpscalerModel(model);
   upscaleDismissed.delete(path);
   const layer = upscaleLayer.value;
@@ -4675,7 +4675,7 @@ async function deleteUpscaleResult(model: string) {
   try {
     await invoke('upscale_delete_result', { filePath: path, settings });
     if (props.filePath !== path) return;
-    if (upscaleChoice.get(path) === model) upscaleChoice.delete(path);
+    forgetUpscaleChoice(path, model);
     // The deleted result may be on screen right now.
     const layer = upscaleLayer.value;
     if (layer && layer.path === path && layer.quality && layer.model === model) {

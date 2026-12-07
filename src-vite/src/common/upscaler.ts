@@ -81,3 +81,37 @@ export function getLastUpscalerModel(): string {
 export function setLastUpscalerModel(model: string) {
   try { localStorage.setItem(LAST_MODEL_KEY, model); } catch { /* not kept */ }
 }
+
+// The better model shown last for each photo (kept between runs and shared by all windows). A photo shows the result
+// of its own model again when it is opened; the model used last (above) only decides for photos without a choice.
+const PHOTO_MODEL_KEY = 'lap.upscaler.photoModels';
+const PHOTO_MODEL_LIMIT = 2000;
+function readPhotoModels(): Record<string, string> {
+  try {
+    const data = JSON.parse(localStorage.getItem(PHOTO_MODEL_KEY) || '{}');
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch { return {}; }
+}
+function writePhotoModels(data: Record<string, string>) {
+  try { localStorage.setItem(PHOTO_MODEL_KEY, JSON.stringify(data)); } catch { /* not kept */ }
+}
+export function getUpscaleChoice(path: string): string {
+  const model = readPhotoModels()[path];
+  return typeof model === 'string' ? model : '';
+}
+export function setUpscaleChoice(path: string, model: string) {
+  if (!path || !model) return;
+  const data = readPhotoModels();
+  if (data[path] === model) return;
+  delete data[path];   // the newest entry goes last
+  data[path] = model;
+  const keys = Object.keys(data);
+  for (const key of keys.slice(0, Math.max(0, keys.length - PHOTO_MODEL_LIMIT))) delete data[key];
+  writePhotoModels(data);
+}
+export function forgetUpscaleChoice(path: string, model?: string) {
+  const data = readPhotoModels();
+  if (!(path in data) || (model && data[path] !== model)) return;
+  delete data[path];
+  writePhotoModels(data);
+}
