@@ -1030,13 +1030,18 @@ async function getEffectiveThumbnailSrc() {
 // for a square photo (long side = size x sqrt(ratio)), but at most NAV_ADAPTIVE_MAX_GROWTH x the chosen size
 // and at most a third of the viewer.
 const NAV_ADAPTIVE_MAX_GROWTH = 1.6;
+// Ultra wide (or ultra tall) photos, over 3:1, get a navigator that is 35 % bigger than that.
+const NAV_ULTRAWIDE_RATIO = 3;
+const NAV_ULTRAWIDE_BOOST = 1.35;
 const navContainerSize = computed(() => {
   const max_size = config.settings.navigatorViewSize;
   const aspectRatio = imageSizeRotated.value[activeImage.value].width / imageSizeRotated.value[activeImage.value].height;
   let longSide = max_size;
   if (config.settings.navigatorAdaptiveSize !== false && Number.isFinite(aspectRatio) && aspectRatio > 0) {
     const ratio = aspectRatio >= 1 ? aspectRatio : 1 / aspectRatio;
-    longSide = max_size * Math.min(Math.sqrt(ratio), NAV_ADAPTIVE_MAX_GROWTH);
+    longSide = max_size * (ratio > NAV_ULTRAWIDE_RATIO
+      ? NAV_ADAPTIVE_MAX_GROWTH * NAV_ULTRAWIDE_BOOST
+      : Math.min(Math.sqrt(ratio), NAV_ADAPTIVE_MAX_GROWTH));
     const room = aspectRatio >= 1 ? containerSize.value.width : containerSize.value.height;
     if (room > 0) longSide = Math.max(max_size, Math.min(longSide, room / 3));
   }

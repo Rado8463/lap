@@ -239,7 +239,7 @@ export const useConfigStore = defineStore('configStore', {
       slideShowInterval: 1,      // slide show interval in seconds [1, 3, 5, 10, 30, 60]
       slideShowTransition: 0,    // 0: Slide, 1: Fade, 2: None
       navigatorViewMode: 0,      // 0: Auto, 1: Always show, 2: Always hide, 3: With the mouse cursor (hidden together with it)
-      navigatorViewSize: 240,    // navigator view size (160, 240, 320, 400)
+      navigatorViewSize: 240,    // navigator view size (160, 240, 265, 300, 320, 400)
       navigatorAdaptiveSize: true, // wide / tall photos get a larger navigator (about the same area as a square one)
       navigatorSharpnessGrid: false,
       rasterWarm: false,        // invisible pre-rendering of neighbours / 1:1 zoom (off by default: measured slower)

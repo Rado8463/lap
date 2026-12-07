@@ -1579,6 +1579,8 @@
       "navigator_view_size_options": [
         "Petit (160 px)",
         "Moyen (240 px)",
+        "Moyen+ (265 px)",
+        "Grand− (300 px)",
         "Grand (320 px)",
         "Très grand (400 px)"
       ],

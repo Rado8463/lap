@@ -1578,6 +1578,8 @@
       "navigator_view_size_options": [
         "Nhỏ (160 px)",
         "Vừa (240 px)",
+        "Vừa+ (265 px)",
+        "Lớn− (300 px)",
         "Lớn (320 px)",
         "Rất lớn (400 px)"
       ],
