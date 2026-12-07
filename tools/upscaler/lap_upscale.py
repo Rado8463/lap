@@ -60,15 +60,24 @@ SEEDVR2_TIMEOUT_SECONDS = 540   # a little less than the limit of Lap (600 s), s
 
 
 def split_seedvr2(model: str, default_seed: int = 42, default_swap: int = 0):
-    """"seedvr2-7b#7~16" -> ("seedvr2-7b", 7, 16): a SeedVR2 model name may carry its own seed (#, a different seed
-    gives a different, equally valid result) and the number of transformer blocks kept in the system memory (~, saves
-    video memory, costs time), in any order. Every name has its own cached result in Lap, so they can be compared.
-    Returns (None, 0, 0) when the name is not a SeedVR2 model."""
-    match = re.fullmatch(r"([^#~]+)((?:[#~]\d+)*)", model.strip().lower())
-    if not match or match.group(1).strip() not in SEEDVR2_MODELS:
-        return None, 0, 0
-    options = {sign: int(number) for sign, number in re.findall(r"([#~])(\d+)", match.group(2))}
-    return match.group(1).strip(), options.get("#", default_seed), options.get("~", default_swap)
+    """"seedvr2-7b#7~16g3" -> ("seedvr2-7b", 7, 16, 3.0): a SeedVR2 model name may carry its own seed (#, a different
+    seed gives a different, equally valid result), the number of transformer blocks kept in the system memory (~,
+    saves video memory, costs time) and film grain added to the result (g, standard deviation in 8-bit levels), in any
+    order. Every name has its own cached result in Lap, so they can be compared.
+    Returns (None, 0, 0, 0.0) when the name is not a SeedVR2 model."""
+    text = model.strip().lower()
+    for name in sorted(SEEDVR2_MODELS, key=len, reverse=True):
+        if not text.startswith(name):
+            continue
+        rest = text[len(name):]
+        if not re.fullmatch(r"(?:[#~]\d+|g\d+(?:\.\d+)?)*", rest):
+            continue
+        seed = re.search(r"#(\d+)", rest)
+        swap = re.search(r"~(\d+)", rest)
+        grain = re.search(r"g(\d+(?:\.\d+)?)", rest)
+        return (name, int(seed.group(1)) if seed else default_seed, int(swap.group(1)) if swap else default_swap,
+                float(grain.group(1)) if grain else 0.0)
+    return None, 0, 0, 0.0
 
 
 def find_model(name: str, model_dir: str) -> Path:
@@ -375,7 +384,13 @@ def run_seedvr2(args, loaded: dict) -> None:
                     raise RuntimeError(f"SeedVR2 ran out of video memory ({short_side}x{long_side} px output; "
                                        f"lower --seedvr2-max-mp)")
                 raise RuntimeError(f"SeedVR2 failed ({failure})")
-            os.replace(result, output)
+            grain = split_seedvr2(args.model)[3]
+            if grain > 0:
+                with Image.open(result) as enlarged:
+                    grained = add_grain(np.asarray(enlarged.convert("RGB"), dtype=np.float32), grain, args.grain_size)
+                Image.fromarray((np.clip(grained, 0, 255) + 0.5).astype(np.uint8)).save(output, format="PNG", compress_level=1)
+            else:
+                os.replace(result, output)
 
 
 def run_job(args, loaded: dict) -> None:
