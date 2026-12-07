@@ -56,7 +56,8 @@ export function createDragPreview(image?: HTMLImageElement | null): number[] {
   return Array.from(atob(fallback.toDataURL('image/png').split(',')[1]), c => c.charCodeAt(0));
 }
 
-export async function startNativeFileDrag(paths: string[], preview: number[]): Promise<void> {
+// `keepOnBlur`: the drag is handed over because the window is losing focus (Alt+Tab), so losing focus must not cancel it.
+export async function startNativeFileDrag(paths: string[], preview: number[], options: { keepOnBlur?: boolean } = {}): Promise<void> {
   if (paths.length > MAX_NATIVE_DRAG_FILES) throw new Error(`At most ${MAX_NATIVE_DRAG_FILES} files can be dragged out at once`);
   if (isNativeFileDragActive()) return;
   active = true;
@@ -69,7 +70,7 @@ export async function startNativeFileDrag(paths: string[], preview: number[]): P
   };
   window.addEventListener('pointerup', cancel, true);
   window.addEventListener('pointercancel', cancel, true);
-  window.addEventListener('blur', cancel);
+  if (!options.keepOnBlur) window.addEventListener('blur', cancel);
   try {
     await sharedStateReady;
     await new Promise<void>((resolve, reject) => {
@@ -87,7 +88,7 @@ export async function startNativeFileDrag(paths: string[], preview: number[]): P
   } finally {
     window.removeEventListener('pointerup', cancel, true);
     window.removeEventListener('pointercancel', cancel, true);
-    window.removeEventListener('blur', cancel);
+    if (!options.keepOnBlur) window.removeEventListener('blur', cancel);
     active = false;
   }
 }

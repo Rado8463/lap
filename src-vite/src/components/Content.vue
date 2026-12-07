@@ -3807,6 +3807,8 @@ function removeDragGhost() {
   setPointerDropTarget(null);
   document.removeEventListener('pointermove', updateContentDragPosition);
   document.documentElement.removeEventListener('mouseleave', onContentWindowLeave);
+  window.removeEventListener('blur', onContentWindowBlur);
+  document.removeEventListener('keydown', onContentDragAltKey);
   document.removeEventListener('keydown', updateDragGhostModifier);
   document.removeEventListener('keyup', updateDragGhostModifier);
 }
@@ -4025,7 +4027,20 @@ function onContentWindowLeave(event: MouseEvent) {
   if (isContentInternalDrag.value && (event.buttons & 1)) void handOffNativeDrag();
 }
 
-async function handOffNativeDrag() {
+// The window loses focus while a photo is being dragged (Alt+Tab to another application, a click on the taskbar):
+// hand the drag over to the system, so the photo can still be dropped in the other application. The button is
+// still held then (a release ends the internal drag first).
+function onContentWindowBlur() {
+  if (isContentInternalDrag.value) void handOffNativeDrag(true);
+}
+
+// Alt is pressed during the drag (the start of Alt+Tab): hand the drag over before the window switcher takes the
+// focus. Alt is no drop modifier on Windows and Linux (the copy modifier is Ctrl).
+function onContentDragAltKey(event: KeyboardEvent) {
+  if (!isMac && event.key === 'Alt' && !event.repeat && isContentInternalDrag.value) void handOffNativeDrag(true);
+}
+
+async function handOffNativeDrag(keepOnBlur = false) {
   const exceedsLimit = pointerDragUsesSelection && selectedCount.value > MAX_NATIVE_DRAG_FILES;
   const filesPromise = nativeDragFiles;
   const preview = nativeDragPreview;
@@ -4047,7 +4062,7 @@ async function handOffNativeDrag() {
       toast.warning(t('offline.requires_original'));
       return;
     }
-    await startNativeFileDrag(files.map(file => file.file_path), preview);
+    await startNativeFileDrag(files.map(file => file.file_path), preview, { keepOnBlur });
   } catch (error) {
     console.error('Native file drag failed:', error);
     toast.error(t('tooltip.drag_out.failed'));
@@ -4492,6 +4507,8 @@ function markContentInternalDrag({
   void tauriEmit('content-items-drag-state', { dragging: true });
   document.addEventListener('pointermove', updateContentDragPosition);
   document.documentElement.addEventListener('mouseleave', onContentWindowLeave);
+  window.addEventListener('blur', onContentWindowBlur);
+  document.addEventListener('keydown', onContentDragAltKey);
   document.addEventListener('keydown', updateDragGhostModifier);
   document.addEventListener('keyup', updateDragGhostModifier);
   updateContentDragPosition(event);
