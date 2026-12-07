@@ -82,7 +82,10 @@ Voliteľné parametre skriptu (dopracovanie po zväčšení, v tomto poradí):
 ## SeedVR2 3B (druhý ručný model)
 
 `-m seedvr2-3b` nespustí spandrel, ale SeedVR2 (difúzny model, https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler, Apache 2.0)
-cez `seedvr2_run.py` ako podproces – pri každej fotke zvlášť, nikdy nezostáva v pamäti. Detail si „domyslí“, preto je u fotiek
+cez `seedvr2_run.py` ako podproces. V režime servera ostáva tento pracovný proces (worker) bežať medzi fotkami: modely SeedVR2 sú v systémovej
+pamäti (RAM, asi 8 GB) a pamäť grafickej karty sa po každej fotke uvoľní (v kľude ~1 GB), takže ďalšia fotka nečaká na načítanie
+modelu (31 s namiesto 40 s). Bez servera sa spustí podproces pre každú fotku zvlášť. Výsledok je pri rovnakej fotke a mierke
+bit po bite rovnaký (seed 42). Detail si „domyslí“, preto je u fotiek
 s ľuďmi (tváre, vlasy) o triedu lepší než Nomos; na grafike a fotkách z Pinterestu pôsobí plasticky, tam ostáva lepší 4xNomos8kDAT.
 V Lape ho zadaj v Settings > Upscaling ako „Model (ruční, druhý)“ = `seedvr2-3b`; tlačidlo v lište potom ponúkne oba modely
 a výsledok každého sa uloží zvlášť (môžeš ich porovnať). Automatický rýchly model ostáva Nomos.
@@ -98,7 +101,8 @@ Obmedzenia a ochrana:
   automaticky zníži). Fotka, ktorú by to zmenšilo pod 1,25×, skončí chybou. Dlaždicovanie sa nepoužíva.
 - `--seedvr2-memory 0.9` – podiel VRAM, ktorý smie podproces zabrať (`torch.cuda.set_per_process_memory_fraction`). Pri
   nedostatku pamäte vznikne obyčajná chyba „out of memory“ namiesto zaseknutia ovládača a celého PC.
-- V režime servera sa pred spustením SeedVR2 uvoľnia modely načítané v procese (Nomos sa potom načíta znova, ~4 s).
+- V režime servera sa pred spustením SeedVR2 uvoľnia modely načítané v procese (Nomos sa potom načíta znova, ~4 s). Worker sa ukončí s
+  serverom (zatvorenie Lapu alebo čas bez fotky) a pri každej chybe (napr. nedostatok pamäte) sa spustí nový.
 - `--sharpen`, `--grain`, `--blend`, `--limit` sa pri SeedVR2 ignorujú. Trvá ~40 s na fotku (RTX 3090), limit Lapu je 10 minút.
 
 ## Čo čakať

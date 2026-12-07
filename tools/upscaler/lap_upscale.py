@@ -29,6 +29,7 @@ The program ends when stdin is closed (Lap quit) or after --idle-minutes without
 from __future__ import annotations
 
 import argparse
+import atexit
 import gc
 import json
 import math
@@ -36,6 +37,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +45,8 @@ import numpy as np
 MODEL_EXTENSIONS = (".safetensors", ".pth", ".pt", ".ckpt")
 MAX_LOADED_MODELS = 3
 SEEDVR2_MODELS = {"seedvr2-3b": "seedvr2_ema_3b_fp16.safetensors"}
+SERVER_MODE = False          # set by serve(): SeedVR2 then keeps a worker process (and its models) between photos
+SEEDVR2_WORKER: dict = {}   # "proc" and "key" of the running worker
 SEEDVR2_TIMEOUT_SECONDS = 540   # a little less than the limit of Lap (600 s), so that the error comes from here
 
 
@@ -205,6 +209,71 @@ def release_memory() -> None:
             torch.cuda.empty_cache()
 
 
+def stop_seedvr2_worker() -> None:
+    proc = SEEDVR2_WORKER.pop("proc", None)
+    SEEDVR2_WORKER.pop("key", None)
+    if proc is None:
+        return
+    try:
+        proc.stdin.close()                       # the worker ends when its stdin is closed
+        proc.wait(timeout=10)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+atexit.register(stop_seedvr2_worker)
+
+
+def ask_seedvr2_worker(runner: Path, repo: Path, fraction: float, gpu: str, argv: list) -> dict:
+    """Sends one photo to the SeedVR2 worker (started on the first use) and returns its reply."""
+    key = (str(repo), fraction, gpu)
+    for attempt in (1, 2):
+        fresh = False
+        proc = SEEDVR2_WORKER.get("proc")
+        if proc is None or proc.poll() is not None or SEEDVR2_WORKER.get("key") != key:
+            stop_seedvr2_worker()
+            proc = subprocess.Popen(
+                [sys.executable, str(runner), "--worker", str(repo), str(fraction), gpu],
+                cwd=str(repo), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1"),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            SEEDVR2_WORKER["proc"], SEEDVR2_WORKER["key"] = proc, key
+            fresh = True
+        answer: dict = {}
+
+        def read_reply() -> None:
+            try:
+                answer["line"] = proc.stdout.readline()
+            except Exception:
+                answer["line"] = ""
+
+        reader = threading.Thread(target=read_reply, daemon=True)
+        reader.start()
+        try:
+            proc.stdin.write(json.dumps({"id": attempt, "argv": argv}) + "\n")
+            proc.stdin.flush()
+        except Exception:
+            answer["line"] = ""
+        reader.join(SEEDVR2_TIMEOUT_SECONDS)
+        if reader.is_alive():
+            stop_seedvr2_worker()
+            raise RuntimeError("SeedVR2 did not finish in time")
+        line = answer.get("line", "")
+        if line:
+            reply = json.loads(line)
+            if not reply.get("ok"):
+                stop_seedvr2_worker()            # a failed run (out of memory, ...) can leave the models in a bad state
+            return reply
+        stop_seedvr2_worker()
+        if fresh:
+            return {"ok": False, "error": "the SeedVR2 worker ended unexpectedly"}
+        # an old worker had died (e.g. killed): start a new one once
+    return {"ok": False, "error": "the SeedVR2 worker ended unexpectedly"}
+
+
 def run_seedvr2(args, loaded: dict) -> None:
     """Enlarges the photo with SeedVR2 in a subprocess. sharpen / grain / blend / limit do not apply to it."""
     from PIL import Image
@@ -244,8 +313,7 @@ def run_seedvr2(args, loaded: dict) -> None:
             source_png = Path(work) / "input.png"
             photo.save(source_png, format="PNG", compress_level=1)
             result = Path(work) / "output.png"
-            command = [
-                sys.executable, str(runner), str(repo), str(args.seedvr2_memory),
+            cli_args = [
                 str(source_png), "--output", str(result), "--output_format", "png",
                 "--dit_model", SEEDVR2_MODELS[args.model.strip().lower()], "--model_dir", str(models),
                 "--resolution", str(short_side), "--max_resolution", str(long_side),
@@ -253,19 +321,27 @@ def run_seedvr2(args, loaded: dict) -> None:
                 "--vae_encode_tiled", "--vae_decode_tiled",
                 "--dit_offload_device", "cpu", "--vae_offload_device", "cpu",
             ]
-            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-            # stdin=DEVNULL is essential in server mode: a child that inherits the pipe from Lap, which another thread
-            # is reading, blocks forever while Windows starts it (the card stays idle, nothing is ever printed)
-            run = subprocess.run(command, cwd=str(repo), env=env, capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace", timeout=SEEDVR2_TIMEOUT_SECONDS,
-                                 stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if run.returncode != 0 or not result.is_file():
-                text = (run.stderr or "") + "\n" + (run.stdout or "")
-                if "out of memory" in text.lower():
+            failure = ""
+            if SERVER_MODE:
+                reply = ask_seedvr2_worker(runner, repo, args.seedvr2_memory, gpu, cli_args)
+                if not reply.get("ok") or not result.is_file():
+                    failure = str(reply.get("error") or "SeedVR2 produced no output")
+            else:
+                command = [sys.executable, str(runner), str(repo), str(args.seedvr2_memory)] + cli_args
+                env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+                # stdin=DEVNULL: a child that inherits a pipe another thread is reading would block while Windows starts it
+                run = subprocess.run(command, cwd=str(repo), env=env, capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace", timeout=SEEDVR2_TIMEOUT_SECONDS,
+                                     stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if run.returncode != 0 or not result.is_file():
+                    text = (run.stderr or "") + "\n" + (run.stdout or "")
+                    tail = " | ".join(line.strip() for line in text.strip().splitlines()[-6:] if line.strip())
+                    failure = f"code {run.returncode}: {tail[-600:]}"
+            if failure:
+                if "out of memory" in failure.lower():
                     raise RuntimeError(f"SeedVR2 ran out of video memory ({short_side}x{long_side} px output; "
                                        f"lower --seedvr2-max-mp)")
-                tail = " | ".join(line.strip() for line in text.strip().splitlines()[-6:] if line.strip())
-                raise RuntimeError(f"SeedVR2 failed (code {run.returncode}): {tail[-600:]}")
+                raise RuntimeError(f"SeedVR2 failed ({failure})")
             os.replace(result, output)
 
 
@@ -336,6 +412,8 @@ def serve(idle_minutes: float) -> int:
     import queue
     import threading
 
+    global SERVER_MODE
+    SERVER_MODE = True
     protocol = sys.stdout
     sys.stdout = sys.stderr                     # nothing a library prints may get into the protocol channel
     for stream, errors in ((sys.stdin, "strict"), (sys.stderr, "replace")):
