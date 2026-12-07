@@ -17,19 +17,28 @@ export function upscalerConfigured(settings: any): boolean {
   return String(settings?.upscalerProgram ?? '').trim() !== '';
 }
 
+// A model may carry its own scale: "seedvr2-3b@3" is the model seedvr2-3b enlarging 3 times (the scale of the
+// settings applies without the "@"). Every combination makes its own cached result.
+export function parseUpscalerModel(spec: string): { model: string; scale: number } {
+  const match = /^(.*?)\s*@\s*(\d)$/.exec(String(spec ?? '').trim());
+  const scale = match ? Number(match[2]) : 0;
+  return { model: (match ? match[1] : String(spec ?? '')).trim(), scale: scale >= 2 && scale <= 8 ? scale : 0 };
+}
+
 // The object the backend command `upscale_image` expects. `manual` picks the model for photos upscaled on request
 // (shortcut, toolbar button); an empty "manual" model means the same model as the automatic one. `model` forces
-// one of the manual models (see upscalerQualityModels).
+// one of the manual models (see upscalerQualityModels), possibly with its own scale ("name@3").
 export function getUpscalerSettings(settings: any, manual = false, model?: string) {
-  const scale = Math.round(Number(settings?.upscalerScale));
+  const own = model ? parseUpscalerModel(model) : null;
+  const scale = own?.scale || Math.round(Number(settings?.upscalerScale));
   const autoModel = String(settings?.upscalerModel ?? '').trim();
-  const manualModel = String(settings?.upscalerModelManual ?? '').trim();
+  const manualModel = String(settings?.upscalerModelManual ?? '').split(/[,;]/)[0].trim();
   const idle = Math.round(Number(settings?.upscalerIdleMinutes));
   return {
     program: String(settings?.upscalerProgram ?? '').trim(),
     args: String(settings?.upscalerArgs ?? '').trim() || UPSCALER_DEFAULT_ARGS,
     scale: scale >= 2 && scale <= 8 ? scale : 4,
-    model: (manual ? (model || manualModel || autoModel) : autoModel) || UPSCALER_DEFAULT_MODEL,
+    model: (manual ? (own?.model || parseUpscalerModel(manualModel).model || autoModel) : autoModel) || UPSCALER_DEFAULT_MODEL,
     modelDir: String(settings?.upscalerModelDir ?? '').trim(),
     gpu: String(settings?.upscalerGpu ?? '').trim(),
     server: settings?.upscalerServer !== false,
@@ -37,14 +46,17 @@ export function getUpscalerSettings(settings: any, manual = false, model?: strin
   };
 }
 
-// The better (manual) models: up to two, each makes its own cached result. Models equal to the automatic one are
-// left out (their result is the plain automatic one). Empty = there is only the automatic model.
+// The better (manual) models: each makes its own cached result. Both manual fields may hold several entries
+// separated by commas ("seedvr2-3b@3, seedvr2-3b@4"). Entries equal to the automatic model are left out (their
+// result is the plain automatic one). Empty = there is only the automatic model.
 export function upscalerQualityModels(settings: any): string[] {
   const autoModel = String(settings?.upscalerModel ?? '').trim() || UPSCALER_DEFAULT_MODEL;
   const list: string[] = [];
   for (const key of ['upscalerModelManual', 'upscalerModelManual2']) {
-    const model = String(settings?.[key] ?? '').trim();
-    if (model !== '' && model !== autoModel && !list.includes(model)) list.push(model);
+    for (const part of String(settings?.[key] ?? '').split(/[,;]/)) {
+      const model = part.trim();
+      if (model !== '' && model !== autoModel && !list.includes(model)) list.push(model);
+    }
   }
   return list;
 }
@@ -56,9 +68,9 @@ export function upscalerHasQualityModel(settings: any): boolean {
 
 // Name of a model as shown to the user (menu, tooltip).
 export function upscalerModelLabel(model: string): string {
-  const name = String(model ?? '').trim();
-  if (/^seedvr2[-_]?3b$/i.test(name)) return 'SeedVR2 3B';
-  return name;
+  const { model: name, scale } = parseUpscalerModel(model);
+  const label = /^seedvr2[-_]?3b$/i.test(name) ? 'SeedVR2 3B' : name;
+  return scale ? `${label} ${scale}×` : label;
 }
 
 // The model last chosen for a manual upscale (the button and the shortcut use it when there is no result yet).
