@@ -1030,8 +1030,10 @@ async function getEffectiveThumbnailSrc() {
 // for a square photo (long side = size x sqrt(ratio)), but at most NAV_ADAPTIVE_MAX_GROWTH x the chosen size
 // and at most a third of the viewer.
 const NAV_ADAPTIVE_MAX_GROWTH = 1.6;
-// Ultra wide (or ultra tall) photos, over 3:1, get a navigator that is 35 % bigger than that.
-const NAV_ULTRAWIDE_RATIO = 3;
+// Ultra wide (or ultra tall) photos get a navigator that is up to 35 % bigger than that: the boost starts at 3:1
+// and grows evenly to the full 35 % at 4:1 (no jump at one ratio).
+const NAV_ULTRAWIDE_START = 3;
+const NAV_ULTRAWIDE_FULL = 4;
 const NAV_ULTRAWIDE_BOOST = 1.35;
 const navContainerSize = computed(() => {
   const max_size = config.settings.navigatorViewSize;
@@ -1039,9 +1041,8 @@ const navContainerSize = computed(() => {
   let longSide = max_size;
   if (config.settings.navigatorAdaptiveSize !== false && Number.isFinite(aspectRatio) && aspectRatio > 0) {
     const ratio = aspectRatio >= 1 ? aspectRatio : 1 / aspectRatio;
-    longSide = max_size * (ratio > NAV_ULTRAWIDE_RATIO
-      ? NAV_ADAPTIVE_MAX_GROWTH * NAV_ULTRAWIDE_BOOST
-      : Math.min(Math.sqrt(ratio), NAV_ADAPTIVE_MAX_GROWTH));
+    const ramp = Math.max(0, Math.min(1, (ratio - NAV_ULTRAWIDE_START) / (NAV_ULTRAWIDE_FULL - NAV_ULTRAWIDE_START)));
+    longSide = max_size * Math.min(Math.sqrt(ratio), NAV_ADAPTIVE_MAX_GROWTH) * (1 + (NAV_ULTRAWIDE_BOOST - 1) * ramp);
     const room = aspectRatio >= 1 ? containerSize.value.width : containerSize.value.height;
     if (room > 0) longSide = Math.max(max_size, Math.min(longSide, room / 3));
   }
