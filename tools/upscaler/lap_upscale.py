@@ -34,6 +34,7 @@ import gc
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -58,14 +59,16 @@ SEEDVR2_WORKER: dict = {}   # "proc" and "key" of the running worker
 SEEDVR2_TIMEOUT_SECONDS = 540   # a little less than the limit of Lap (600 s), so that the error comes from here
 
 
-def split_seedvr2(model: str, default_seed: int = 42):
-    """"seedvr2-7b#7" -> ("seedvr2-7b", 7): a SeedVR2 model name may carry its own seed (a different seed gives a
-    different, equally valid result; every name has its own cached result in Lap, so they can be compared).
-    Returns (None, 0) when the name is not a SeedVR2 model."""
-    name, _, seed = model.strip().lower().partition("#")
-    if name not in SEEDVR2_MODELS:
-        return None, 0
-    return name, (int(seed) if seed.strip().isdigit() else default_seed)
+def split_seedvr2(model: str, default_seed: int = 42, default_swap: int = 0):
+    """"seedvr2-7b#7~16" -> ("seedvr2-7b", 7, 16): a SeedVR2 model name may carry its own seed (#, a different seed
+    gives a different, equally valid result) and the number of transformer blocks kept in the system memory (~, saves
+    video memory, costs time), in any order. Every name has its own cached result in Lap, so they can be compared.
+    Returns (None, 0, 0) when the name is not a SeedVR2 model."""
+    match = re.fullmatch(r"([^#~]+)((?:[#~]\d+)*)", model.strip().lower())
+    if not match or match.group(1).strip() not in SEEDVR2_MODELS:
+        return None, 0, 0
+    options = {sign: int(number) for sign, number in re.findall(r"([#~])(\d+)", match.group(2))}
+    return match.group(1).strip(), options.get("#", default_seed), options.get("~", default_swap)
 
 
 def find_model(name: str, model_dir: str) -> Path:
@@ -254,7 +257,8 @@ def ask_seedvr2_worker(runner: Path, repo: Path, fraction: float, gpu: str, argv
     """Sends one photo to the SeedVR2 worker (started on the first use) and returns its reply."""
     # another SeedVR2 model (3B <-> 7B) gets its own worker, so the models of the other one are freed
     dit = argv[argv.index("--dit_model") + 1] if "--dit_model" in argv else ""
-    key = (str(repo), fraction, gpu, dit)
+    swap = argv[argv.index("--blocks_to_swap") + 1] if "--blocks_to_swap" in argv else ""
+    key = (str(repo), fraction, gpu, dit, swap)
     for attempt in (1, 2):
         fresh = False
         proc = SEEDVR2_WORKER.get("proc")
@@ -340,15 +344,16 @@ def run_seedvr2(args, loaded: dict) -> None:
             result = Path(work) / "output.png"
             cli_args = [
                 str(source_png), "--output", str(result), "--output_format", "png",
-                "--dit_model", SEEDVR2_MODELS[split_seedvr2(args.model, args.seedvr2_seed)[0]], "--model_dir", str(models),
+                "--dit_model", SEEDVR2_MODELS[split_seedvr2(args.model)[0]], "--model_dir", str(models),
                 "--resolution", str(short_side), "--max_resolution", str(long_side),
                 "--batch_size", "1", "--cuda_device", gpu, "--color_correction", "lab",
-                "--seed", str(split_seedvr2(args.model, args.seedvr2_seed)[1]),
+                "--seed", str(split_seedvr2(args.model, args.seedvr2_seed, args.seedvr2_swap)[1]),
                 "--vae_encode_tiled", "--vae_decode_tiled",
                 "--dit_offload_device", "cpu", "--vae_offload_device", "cpu",
             ]
-            if args.seedvr2_swap > 0:
-                cli_args += ["--blocks_to_swap", str(args.seedvr2_swap)]
+            swap = split_seedvr2(args.model, args.seedvr2_seed, args.seedvr2_swap)[2]
+            if swap > 0:
+                cli_args += ["--blocks_to_swap", str(swap)]
             failure = ""
             if SERVER_MODE:
                 reply = ask_seedvr2_worker(runner, repo, args.seedvr2_memory, gpu, cli_args)

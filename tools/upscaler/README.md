@@ -118,4 +118,4 @@ Obmedzenia a ochrana:
 variant), `seedvr2-7b-fp8` a `seedvr2-7b-sharp-fp8` (polovičná veľkosť a VRAM). V Settings > Upscaling ich zadaj medzi ručné modely
 (napr. `seedvr2-7b@3`). Váhy sa sťahujú do `seedvr2/models` (pri prvom použití Lap čaká na stiahnutie, preto ich stiahni vopred).
 Seed: predvolene 42; vlastný seed sa zadá v názve modelu, napr. `seedvr2-7b#7@3` (každý názov má vlastný uložený výsledok, takže ich možno porovnať), alebo globálne `--seedvr2-seed 7` v argumentoch.
-Ak 7B na tvojej karte nestačí na pamäť, pridaj do argumentov `--seedvr2-swap 16` (časť blokov ostane v RAM) alebo použi `-fp8`.
+Ak 7B na tvojej karte nestačí na pamäť (typicky fp16 pri výstupe nad ~10 Mpx), pridaj do názvu modelu `~16` (časť blokov ostane v RAM), napr. `seedvr2-7b~16@4`, alebo globálne `--seedvr2-swap 16` v argumentoch, alebo použi `-fp8`. Seed (`#7`) a swap (`~16`) sa dajú spojiť: `seedvr2-7b#7~16@4`.
