@@ -44,7 +44,15 @@ import numpy as np
 
 MODEL_EXTENSIONS = (".safetensors", ".pth", ".pt", ".ckpt")
 MAX_LOADED_MODELS = 3
-SEEDVR2_MODELS = {"seedvr2-3b": "seedvr2_ema_3b_fp16.safetensors"}
+SEEDVR2_MODELS = {
+    "seedvr2-3b": "seedvr2_ema_3b_fp16.safetensors",
+    # 7B: about 2.5x bigger (16.5 GB in fp16), more detail; "sharp" is the variant with a sharper result,
+    # "fp8" the same model in half the size (and video memory) for a small loss
+    "seedvr2-7b": "seedvr2_ema_7b_fp16.safetensors",
+    "seedvr2-7b-sharp": "seedvr2_ema_7b_sharp_fp16.safetensors",
+    "seedvr2-7b-fp8": "seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
+    "seedvr2-7b-sharp-fp8": "seedvr2_ema_7b_sharp_fp8_e4m3fn_mixed_block35_fp16.safetensors",
+}
 SERVER_MODE = False          # set by serve(): SeedVR2 then keeps a worker process (and its models) between photos
 SEEDVR2_WORKER: dict = {}   # "proc" and "key" of the running worker
 SEEDVR2_TIMEOUT_SECONDS = 540   # a little less than the limit of Lap (600 s), so that the error comes from here
@@ -164,6 +172,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="folder with 'repo' and 'models' of SeedVR2 (default: 'seedvr2' next to this script)")
     parser.add_argument("--seedvr2-max-mp", type=float, default=16.0,
                         help="SeedVR2: most output megapixels (about 0.6 GB of video memory per megapixel; 0 = no limit)")
+    parser.add_argument("--seedvr2-swap", type=int, default=0,
+                        help="SeedVR2: transformer blocks kept in the system memory while working (0 = none, up to 36 "
+                             "for 7B); saves video memory, costs time")
     parser.add_argument("--seedvr2-memory", type=float, default=0.9,
                         help="SeedVR2: share of the video memory the program may take (0 = no guard)")
     return parser
@@ -229,7 +240,9 @@ atexit.register(stop_seedvr2_worker)
 
 def ask_seedvr2_worker(runner: Path, repo: Path, fraction: float, gpu: str, argv: list) -> dict:
     """Sends one photo to the SeedVR2 worker (started on the first use) and returns its reply."""
-    key = (str(repo), fraction, gpu)
+    # another SeedVR2 model (3B <-> 7B) gets its own worker, so the models of the other one are freed
+    dit = argv[argv.index("--dit_model") + 1] if "--dit_model" in argv else ""
+    key = (str(repo), fraction, gpu, dit)
     for attempt in (1, 2):
         fresh = False
         proc = SEEDVR2_WORKER.get("proc")
@@ -321,6 +334,8 @@ def run_seedvr2(args, loaded: dict) -> None:
                 "--vae_encode_tiled", "--vae_decode_tiled",
                 "--dit_offload_device", "cpu", "--vae_offload_device", "cpu",
             ]
+            if args.seedvr2_swap > 0:
+                cli_args += ["--blocks_to_swap", str(args.seedvr2_swap)]
             failure = ""
             if SERVER_MODE:
                 reply = ask_seedvr2_worker(runner, repo, args.seedvr2_memory, gpu, cli_args)
