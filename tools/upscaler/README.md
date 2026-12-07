@@ -117,4 +117,5 @@ Obmedzenia a ochrana:
 Ďalšie modely SeedVR2 (väčší DiT, viac detailov, ale viac VRAM): `seedvr2-7b` (fp16, 16,5 GB), `seedvr2-7b-sharp` (ostrejší
 variant), `seedvr2-7b-fp8` a `seedvr2-7b-sharp-fp8` (polovičná veľkosť a VRAM). V Settings > Upscaling ich zadaj medzi ručné modely
 (napr. `seedvr2-7b@3`). Váhy sa sťahujú do `seedvr2/models` (pri prvom použití Lap čaká na stiahnutie, preto ich stiahni vopred).
+Seed: predvolene 42; vlastný seed sa zadá v názve modelu, napr. `seedvr2-7b#7@3` (každý názov má vlastný uložený výsledok, takže ich možno porovnať), alebo globálne `--seedvr2-seed 7` v argumentoch.
 Ak 7B na tvojej karte nestačí na pamäť, pridaj do argumentov `--seedvr2-swap 16` (časť blokov ostane v RAM) alebo použi `-fp8`.

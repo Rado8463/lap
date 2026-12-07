@@ -58,6 +58,16 @@ SEEDVR2_WORKER: dict = {}   # "proc" and "key" of the running worker
 SEEDVR2_TIMEOUT_SECONDS = 540   # a little less than the limit of Lap (600 s), so that the error comes from here
 
 
+def split_seedvr2(model: str, default_seed: int = 42):
+    """"seedvr2-7b#7" -> ("seedvr2-7b", 7): a SeedVR2 model name may carry its own seed (a different seed gives a
+    different, equally valid result; every name has its own cached result in Lap, so they can be compared).
+    Returns (None, 0) when the name is not a SeedVR2 model."""
+    name, _, seed = model.strip().lower().partition("#")
+    if name not in SEEDVR2_MODELS:
+        return None, 0
+    return name, (int(seed) if seed.strip().isdigit() else default_seed)
+
+
 def find_model(name: str, model_dir: str) -> Path:
     direct = Path(name)
     if direct.is_file():
@@ -172,6 +182,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="folder with 'repo' and 'models' of SeedVR2 (default: 'seedvr2' next to this script)")
     parser.add_argument("--seedvr2-max-mp", type=float, default=16.0,
                         help="SeedVR2: most output megapixels (about 0.6 GB of video memory per megapixel; 0 = no limit)")
+    parser.add_argument("--seedvr2-seed", type=int, default=42,
+                        help="SeedVR2: random seed (a model name can carry its own: seedvr2-7b#7)")
     parser.add_argument("--seedvr2-swap", type=int, default=0,
                         help="SeedVR2: transformer blocks kept in the system memory while working (0 = none, up to 36 "
                              "for 7B); saves video memory, costs time")
@@ -328,9 +340,10 @@ def run_seedvr2(args, loaded: dict) -> None:
             result = Path(work) / "output.png"
             cli_args = [
                 str(source_png), "--output", str(result), "--output_format", "png",
-                "--dit_model", SEEDVR2_MODELS[args.model.strip().lower()], "--model_dir", str(models),
+                "--dit_model", SEEDVR2_MODELS[split_seedvr2(args.model, args.seedvr2_seed)[0]], "--model_dir", str(models),
                 "--resolution", str(short_side), "--max_resolution", str(long_side),
-                "--batch_size", "1", "--cuda_device", gpu, "--color_correction", "lab", "--seed", "42",
+                "--batch_size", "1", "--cuda_device", gpu, "--color_correction", "lab",
+                "--seed", str(split_seedvr2(args.model, args.seedvr2_seed)[1]),
                 "--vae_encode_tiled", "--vae_decode_tiled",
                 "--dit_offload_device", "cpu", "--vae_offload_device", "cpu",
             ]
@@ -361,7 +374,7 @@ def run_seedvr2(args, loaded: dict) -> None:
 
 
 def run_job(args, loaded: dict) -> None:
-    if args.model.strip().lower() in SEEDVR2_MODELS:
+    if split_seedvr2(args.model)[0]:
         run_seedvr2(args, loaded)
         return
 

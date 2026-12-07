@@ -69,9 +69,9 @@ export function upscalerHasQualityModel(settings: any): boolean {
 // Name of a model as shown to the user (menu, tooltip).
 export function upscalerModelLabel(model: string): string {
   const { model: name, scale } = parseUpscalerModel(model);
-  const seedvr = /^seedvr2[-_]?(3b|7b)((?:[-_](?:sharp|fp8))*)$/i.exec(name);
+  const seedvr = /^seedvr2[-_]?(3b|7b)((?:[-_](?:sharp|fp8))*)(?:#(\d+))?$/i.exec(name);
   const variant = seedvr ? seedvr[2].replace(/^[-_]/, '').replace(/[-_]/g, ' ') : '';
-  const label = seedvr ? `SeedVR2 ${seedvr[1].toUpperCase()}${variant ? ' ' + variant : ''}` : name;
+  const label = seedvr ? `SeedVR2 ${seedvr[1].toUpperCase()}${variant ? ' ' + variant : ''}${seedvr[3] ? ' #' + seedvr[3] : ''}` : name;
   return scale ? `${label} ${scale}×` : label;
 }
 
