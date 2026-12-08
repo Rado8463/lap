@@ -1198,7 +1198,26 @@ const showWindowControlsBar = computed(() => {
 });
 let resizeObserver: ResizeObserver | null = null;
 
+// A click on the photo that merely closes an open menu (e.g. the upscale models) must not also act on the photo (step
+// zoom, drag, loupe): the menu closes on mousedown, so swallow that press and the mouseup/click that follow it.
+const swallowMenuClosingClick = (event: MouseEvent) => {
+  if (event.button !== 0 || !hasOpenMenu.value) return;
+  const target = event.target as Node | null;
+  if (!target || !mediaAreaRef.value?.contains(target)) return;
+  event.stopPropagation();
+  const eat = (e: Event) => e.stopPropagation();
+  const done = () => {
+    document.removeEventListener('mouseup', eat, true);
+    document.removeEventListener('click', done, true);
+    clearTimeout(timer);
+  };
+  const timer = setTimeout(done, 800);
+  document.addEventListener('mouseup', eat, true);
+  document.addEventListener('click', (e) => { e.stopPropagation(); done(); }, { capture: true, once: true });
+};
+
 onMounted(() => {
+  document.addEventListener('mousedown', swallowMenuClosingClick, true);
   resizeObserver = new ResizeObserver((entries) => {
     measureRawControls();
     for (const entry of entries) {
@@ -1224,6 +1243,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', swallowMenuClosingClick, true);
   clearStatusFeedback();
   previewDisposed = true;
   stopPreviewResizeListener();

@@ -1014,14 +1014,14 @@
                 <button class="btn btn-sm" @click="browseUpscalerProgram">{{ $t('settings.image_view.upscaler_browse') }}</button>
               </div>
             </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+            <div class="flex flex-col gap-2 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.upscaler_args') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.upscaler_args_hint') }}
                 </div>
               </div>
-              <input type="text" class="input input-bordered input-sm w-96 font-mono text-xs" spellcheck="false" v-model.lazy="config.settings.upscalerArgs" :placeholder="UPSCALER_DEFAULT_ARGS" />
+              <input type="text" class="input input-bordered input-sm w-full font-mono text-xs" spellcheck="false" v-model.lazy="config.settings.upscalerArgs" :placeholder="UPSCALER_DEFAULT_ARGS" />
             </div>
             <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
@@ -1041,14 +1041,14 @@
               </div>
               <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelManual" :placeholder="$t('settings.image_view.upscaler_model_manual_placeholder')" />
             </div>
-            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+            <div class="flex flex-col gap-2 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.upscaler_model_manual2') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.upscaler_model_manual2_hint') }}
                 </div>
               </div>
-              <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscalerModelManual2" :placeholder="$t('settings.image_view.upscaler_model_manual2_placeholder')" />
+              <input type="text" class="input input-bordered input-sm w-full" spellcheck="false" v-model.lazy="config.settings.upscalerModelManual2" :placeholder="$t('settings.image_view.upscaler_model_manual2_placeholder')" />
             </div>
             <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
