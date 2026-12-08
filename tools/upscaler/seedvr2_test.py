@@ -17,6 +17,9 @@ from pathlib import Path
 UPSCALER_DIR = Path(os.environ.get("LAP_UPSCALER_DIR", r"E:\INSTALL\SOFTWARE - NEW\LapUpscaler"))
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"}
 OUT_NAME = "seedvr2_test"
+# Models to choose from by number (the names Lap understands; the first 7B-fp8 is the default).
+MODELS = ["seedvr2-7b", "seedvr2-7b-fp8", "seedvr2-7b-sharp", "seedvr2-7b-sharp-fp8", "seedvr2-3b"]
+DEFAULT_MODEL = "seedvr2-7b-fp8"
 
 
 def ask(question: str, default: str) -> str:
@@ -96,7 +99,11 @@ def main() -> int:
     print(f"Fotka: {photo.name}")
     print("Enter = predvolená hodnota v zátvorke.\n")
 
-    base = ask("Model (napr. seedvr2-7b, seedvr2-7b-fp8, seedvr2-3b)", "seedvr2-7b").lower()
+    print("Modely:")
+    for number, name in enumerate(MODELS, 1):
+        print(f"  {number}  {name}")
+    default_number = MODELS.index(DEFAULT_MODEL) + 1
+    base = MODELS[ask_number("Číslo modelu", default_number, int, 1, len(MODELS)) - 1]
     scale = ask_number("Zväčšenie (2-4)", 4, int, 1, 8)
     while True:
         try:
