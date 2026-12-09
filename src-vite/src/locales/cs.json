@@ -1886,7 +1886,7 @@
       "upscaler_idle": "Ukončit po nečinnosti (minuty)",
       "upscaler_idle_hint": "Po tolika minutách bez fotky program skončí a uvolní paměť grafické karty. 0 = až při zavření Lapu.",
       "upscale_cycle_notice": "Název výsledku po [ / ]",
-      "upscale_cycle_notice_hint": "Na který uložený výsledek klávesy [ a ] přepnuly, zobrazí se vpravo dole (např. seedvr2-7b-fp8@4 · 2/3).",
+      "upscale_cycle_notice_hint": "Na který uložený výsledek klávesy [ a ] přepnuly, zobrazí se vpravo dole (např. seedvr2-7b-fp8{'@'}4 · 2/3).",
       "upscale_cycle_notice_always": "Vždy",
       "upscale_cycle_notice_no_tooltip": "Když ho nezobrazuje informační tooltip",
       "upscale_cycle_notice_never": "Nikdy",

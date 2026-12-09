@@ -1890,7 +1890,7 @@
       "upscaler_idle": "End after idle (minutes)",
       "upscaler_idle_hint": "After this many minutes without a photo the program ends and frees the graphics card memory. 0 = only when Lap closes.",
       "upscale_cycle_notice": "Name of the result after [ / ]",
-      "upscale_cycle_notice_hint": "Which saved result the [ and ] keys switched to, shown bottom right (for example seedvr2-7b-fp8@4 · 2/3).",
+      "upscale_cycle_notice_hint": "Which saved result the [ and ] keys switched to, shown bottom right (for example seedvr2-7b-fp8{'@'}4 · 2/3).",
       "upscale_cycle_notice_always": "Always",
       "upscale_cycle_notice_no_tooltip": "When the info tooltip does not show it",
       "upscale_cycle_notice_never": "Never",
