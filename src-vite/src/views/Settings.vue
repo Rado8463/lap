@@ -1047,6 +1047,9 @@
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.upscaler_model_manual2_hint') }}
                 </div>
+                <div class="text-xs text-base-content/30 whitespace-pre-line">
+                  {{ $t('settings.image_view.upscaler_model_manual2_options') }}
+                </div>
               </div>
               <input type="text" class="input input-bordered input-sm w-full" spellcheck="false" v-model.lazy="config.settings.upscalerModelManual2" :placeholder="$t('settings.image_view.upscaler_model_manual2_placeholder')" />
             </div>

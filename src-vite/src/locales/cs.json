@@ -1868,6 +1868,7 @@
       "upscaler_model_manual_placeholder": "stejný jako automatický model",
       "upscaler_model_manual2": "Modely (ruční, další)",
       "upscaler_model_manual2_hint": "Další modely pro fotky zvětšované na požádání, oddělené čárkou, např. seedvr2-3b{'@'}3, seedvr2-3b{'@'}4 (SeedVR2 3B: u lidí mnohem lepší, potřebuje hodně paměti grafické karty, proto je výstup omezen na asi 16 megapixelů). „{'@'}3“ dá modelu vlastní měřítko (jinak platí měřítko výše). S více ručními modely se tlačítko v liště zeptá, který použít, a výsledek každého se uloží, takže je můžete porovnat.",
+      "upscaler_model_manual2_options": "Volby v názvu modelu (následují za názvem v libovolném pořadí, měřítko je poslední):\n{'@'}3 = měřítko 3× (bez něj platí měřítko výše)\n{'#'}42 = seed 42 (SeedVR2; bez něj výchozí seed)\n~12 = block swap 12 (SeedVR2; více bloků jde do RAM: méně paměti grafiky, pomalejší)\ng1.5 = k výsledku se přidá filmové zrno, směrodatná odchylka 1,5 (SeedVR2; v 8bitových úrovních)\nNázvy SeedVR2: seedvr2-3b, seedvr2-7b, za nimi případně -sharp a/nebo -fp8.\nPříklad: seedvr2-7b-fp8{'#'}42~16g1.5{'@'}3",
       "upscaler_model_manual2_placeholder": "žádný",
       "upscaler_model_dir": "Složka s modely",
       "upscaler_model_dir_hint": "Hodnota {'{model_dir}'} (volitelné; pro použití přidejte do argumentů \"-m {'{model_dir}'}\").",
