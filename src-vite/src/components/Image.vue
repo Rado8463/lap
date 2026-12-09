@@ -4665,7 +4665,7 @@ async function getUpscaleMenu() {
   const fast = getUpscalerSettings(config.settings, false);
   const saved = await Promise.all(models.map(async (model) => {
     try {
-      const levels = await invoke<number[]>('upscale_cache_levels', { filePaths: [path], fast, quality: [getUpscalerSettings(config.settings, true, model)] });
+      const levels = await invoke<number[]>('upscale_cache_levels', { filePaths: [path], fast, quality: [getUpscalerSettings(config.settings, true, model)], includeCustom: false });
       return levels[0] === 2;
     } catch { return false; }
   }));
