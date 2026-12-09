@@ -4450,7 +4450,7 @@ const UPSCALE_MIN_GAIN = 1.1;             // the photo must be at least this muc
 const UPSCALE_MAX_PIXELS = 8_000_000;     // same limit as the backend
 let upscaleJob = 0;
 let upscaleJobPath = '';
-let upscaleJobMode: 'cache' | 'auto' | 'manual' = 'cache';
+let upscaleJobMode: 'cache' | 'auto' | 'manual' | 'custom' = 'cache';
 let upscaleAutoTimer: ReturnType<typeof setTimeout> | null = null;
 let upscaleEvalQueued = false;
 const upscaleDismissed = new Set<string>();   // photos where the result was switched off by hand
@@ -4514,7 +4514,10 @@ function requestUpscale(path: string, manual: boolean, cachedOnly: boolean, mode
   return invoke<ArrayBuffer>('upscale_image', { filePath: path, settings: getUpscalerSettings(config.settings, manual, model), cachedOnly, manual, fastSettings });
 }
 
-async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual', model?: string) {
+// A result added by the user (made outside of Lap) has the model name `custom:<label>`.
+const UPSCALE_CUSTOM_PREFIX = 'custom:';
+
+async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual' | 'custom', model?: string) {
   const job = ++upscaleJob;
   upscaleJobPath = path;
   upscaleJobMode = mode;
@@ -4524,7 +4527,21 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual', mode
     let data: ArrayBuffer | undefined;
     let quality = true;
     let usedModel = getUpscalerSettings(config.settings, false).model;
-    if (mode === 'cache') {
+    // A custom result chosen for this photo is shown first (when nothing else was asked for).
+    const customChoice = mode === 'custom' ? UPSCALE_CUSTOM_PREFIX + model : (mode === 'cache' || (mode === 'manual' && !model)) ? getUpscaleChoice(path) : '';
+    if (customChoice.startsWith(UPSCALE_CUSTOM_PREFIX)) {
+      try {
+        data = await invoke<ArrayBuffer>('upscale_custom_bytes', { filePath: path, label: customChoice.slice(UPSCALE_CUSTOM_PREFIX.length) });
+        usedModel = customChoice;
+      } catch (error) {
+        if (mode === 'custom') throw error;
+        if (job !== upscaleJob || props.filePath !== path) return;
+        forgetUpscaleChoice(path, customChoice);   // the file is gone
+      }
+    }
+    if (data) {
+      // shown below
+    } else if (mode === 'cache') {
       if (separate) {
         for (const candidate of upscaleModelOrder(path)) {
           try {
@@ -4573,11 +4590,11 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual', mode
     if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
     dropUpscaleLayer();
     upscaleLayer.value = { path, url, quality, model: usedModel, width: 0, height: 0 };
-    if (quality && separate) setUpscaleChoice(path, usedModel);   // the model shown last is remembered for this photo
+    if (quality && (separate || usedModel.startsWith(UPSCALE_CUSTOM_PREFIX))) setUpscaleChoice(path, usedModel);   // the model shown last is remembered for this photo
     announceUpscaleLevel(path, quality ? 2 : 1);
   } catch (error) {
     const reason = String(error);
-    if (job === upscaleJob && mode === 'manual' && reason !== 'cancelled') toast.error(t('image_viewer.upscale_failed', { reason }));
+    if (job === upscaleJob && (mode === 'manual' || mode === 'custom') && reason !== 'cancelled') toast.error(t('image_viewer.upscale_failed', { reason }));
     else if (job === upscaleJob && mode === 'auto' && reason !== 'cancelled') console.warn('Upscale failed:', reason);
   } finally {
     if (job === upscaleJob) { upscalePending.value = false; upscaleJobPath = ''; }
@@ -4653,7 +4670,10 @@ async function getUpscaleMenu() {
     } catch { return false; }
   }));
   const layer = upscaleLayer.value?.path === path ? upscaleLayer.value : null;
+  let custom: string[] = [];
+  try { custom = await invoke<string[]>('upscale_list_custom', { filePath: path }); } catch { /* none */ }
   return {
+    custom: custom.map((label) => ({ id: label, label })),
     models: models.map((model, index) => ({ id: model, label: upscalerModelLabel(model), saved: saved[index] })),
     shown: layer && layer.quality ? layer.model : '',
     active: upscaleBoost.value,
@@ -4709,6 +4729,70 @@ async function deleteUpscaleResult(model: string) {
   }
 }
 
+// Shows one custom result of this photo (a picture added by the user).
+function selectUpscaleCustom(label: string): boolean {
+  const path = props.filePath;
+  if (!path || !label) return false;
+  if (upscaleAutoTimer) { clearTimeout(upscaleAutoTimer); upscaleAutoTimer = null; }
+  setUpscaleChoice(path, UPSCALE_CUSTOM_PREFIX + label);
+  upscaleDismissed.delete(path);
+  const layer = upscaleLayer.value;
+  if (!upscalePending.value && upscaleBoost.value && layer && layer.quality && layer.model === UPSCALE_CUSTOM_PREFIX + label) return true;
+  const waiting = upscalePending.value && upscaleJobPath === path;
+  const dropped = waiting ? invoke('upscale_cancel', { filePath: path }).catch(() => {}) : Promise.resolve();
+  void dropped.then(() => { if (props.filePath === path) void loadUpscale(path, 'custom', label); });
+  return true;
+}
+
+// The level of the photo (none / fast model / better result) after its results changed.
+async function refreshUpscaleLevel(path: string) {
+  const levels = await invoke<number[]>('upscale_cache_levels', {
+    filePaths: [path],
+    fast: getUpscalerSettings(config.settings, false),
+    quality: upscalerQualityModels(config.settings).map((m) => getUpscalerSettings(config.settings, true, m)),
+  });
+  announceUpscaleLevel(path, (levels[0] === 2 ? 2 : levels[0] === 1 ? 1 : 0) as 0 | 1 | 2);
+}
+
+// Adds pictures made outside of Lap (for example by a test script) to the results of this photo; the first one that
+// was accepted is shown.
+async function addUpscaleCustom(sources: string[]) {
+  const path = props.filePath;
+  if (!path || !sources.length) return;
+  try {
+    const results = await invoke<{ label: string; ok: boolean; error: string }[]>('upscale_add_custom', { filePath: path, sources });
+    for (const result of results.filter((r) => !r.ok)) toast.warning(t('image_viewer.upscale_custom_failed', { name: result.label, reason: result.error }));
+    const added = results.filter((r) => r.ok);
+    if (added.length === 0 || props.filePath !== path) return;
+    toast.info(t('image_viewer.upscale_custom_added', { count: added.length }));
+    await refreshUpscaleLevel(path).catch(() => {});
+    selectUpscaleCustom(added[0].label);
+  } catch (error) {
+    toast.warning(String(error));
+  }
+}
+
+// Deletes one custom result of this photo (the X in the viewer menu).
+async function deleteUpscaleCustom(label: string) {
+  const path = props.filePath;
+  if (!path || !label) return;
+  const id = UPSCALE_CUSTOM_PREFIX + label;
+  try {
+    await invoke('upscale_delete_custom', { filePath: path, label });
+    if (props.filePath !== path) return;
+    forgetUpscaleChoice(path, id);
+    const layer = upscaleLayer.value;
+    if (layer && layer.path === path && layer.model === id) {
+      upscaleDismissed.add(path);
+      resetUpscale();
+    }
+    await refreshUpscaleLevel(path);
+    toast.info(t('image_viewer.upscale_deleted'));
+  } catch (error) {
+    toast.warning(String(error));
+  }
+}
+
 // Back to the original photo (the result stays saved).
 function showUpscaleOriginal() {
   const path = props.filePath;
@@ -4750,6 +4834,9 @@ defineExpose({
   getUpscaleMenu,
   selectUpscaleModel,
   deleteUpscaleResult,
+  selectUpscaleCustom,
+  addUpscaleCustom,
+  deleteUpscaleCustom,
   showUpscaleOriginal,
   isViewportLocked: () => viewportLocked.value,
   setZoomPercent,

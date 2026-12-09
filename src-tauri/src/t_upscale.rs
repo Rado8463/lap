@@ -22,6 +22,11 @@ const MAX_INPUT_PIXELS: u64 = 8_000_000;
 const MAX_OUTPUT_EDGE: u32 = 8192;
 const JOB_TIMEOUT_SECS: u64 = 600;
 const OUTPUT_JPEG_QUALITY: u8 = 95;
+/// Results added by the user (made by a program outside of Lap) are stored with this quality.
+const CUSTOM_JPEG_QUALITY: u8 = 97;
+/// File names of the custom results: `{photo key}-c-{label}-hq.jpg` (kept for good, see `KEPT_SUFFIX`).
+const CUSTOM_INFIX: &str = "-c-";
+const CUSTOM_ASPECT_TOLERANCE: f64 = 0.02;
 /// Results of manual jobs (the better model) are kept for good: the cache limits never remove them.
 const KEPT_SUFFIX: &str = "-hq";
 
@@ -235,6 +240,11 @@ fn prepare_input(file_path: &str, target: &Path) -> Result<(), String> {
 /// Reads the program's output and stores it as a JPEG (a 4x PNG of a few megapixels is tens of MB, too heavy
 /// for the viewer).
 fn store_output(output: &Path, target: &Path) -> Result<(), String> {
+    store_output_with_quality(output, target, OUTPUT_JPEG_QUALITY).map(|_| ())
+}
+
+/// Same, with the given JPEG quality; returns the size of the stored picture.
+fn store_output_with_quality(output: &Path, target: &Path, quality: u8) -> Result<(u32, u32), String> {
     let mut img = image::open(output).map_err(|e| format!("read output: {e}"))?;
     let longest = img.width().max(img.height());
     if longest > MAX_OUTPUT_EDGE {
@@ -247,10 +257,11 @@ fn store_output(output: &Path, target: &Path) -> Result<(), String> {
     let temp = target.with_extension("tmp");
     {
         let file = std::fs::File::create(&temp).map_err(|e| format!("write result: {e}"))?;
-        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), OUTPUT_JPEG_QUALITY);
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), quality);
         encoder.encode_image(&rgb).map_err(|e| format!("encode result: {e}"))?;
     }
-    std::fs::rename(&temp, target).map_err(|e| format!("store result: {e}"))
+    std::fs::rename(&temp, target).map_err(|e| format!("store result: {e}"))?;
+    Ok((rgb.width(), rgb.height()))
 }
 
 fn cleanup(input: &Path, output: &Path) {
@@ -699,12 +710,159 @@ pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quali
         let find = |settings: &UpscaleSettings| -> Option<String> {
             resolve_cached(&dir, &file_path, settings).map(|path| path.to_string_lossy().into_owned())
         };
-        let mut candidates: Vec<&UpscaleSettings> = quality.iter().flatten().collect();
-        candidates.push(&fast);
-        Ok(candidates.into_iter().find_map(find))
+        let better: Vec<&UpscaleSettings> = quality.iter().flatten().collect();
+        if let Some(found) = better.into_iter().find_map(find) {
+            return Ok(Some(found));
+        }
+        // A custom result (added by the user) is better than the one of the fast model.
+        if let (Some(key), Some(label)) = (photo_key(&file_path), custom_labels(&dir, &file_path).first()) {
+            return Ok(Some(custom_path(&dir, &key, label).to_string_lossy().into_owned()));
+        }
+        Ok(find(&fast))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Custom results: pictures made by a program outside of Lap (for example a test script of another model) that the
+// user adds to the upscale cache of a photo. They are kept for good, have the label of their file name and are
+// shown and deleted in the viewer menu like the results of the models.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The key of a photo alone (path, modification time, size): the prefix of its custom results.
+fn photo_key(file_path: &str) -> Option<String> {
+    let meta = std::fs::metadata(file_path).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"custom");
+    hasher.update(&[0]);
+    hasher.update(file_path.as_bytes());
+    hasher.update(&[0]);
+    hasher.update(&mtime.to_le_bytes());
+    hasher.update(&meta.len().to_le_bytes());
+    Some(hasher.finalize().to_hex()[..32].to_string())
+}
+
+/// The label of a result is made of its file name without the extension and without the name of the photo
+/// (`photo_SUPIR-v0F#42@3.91.png` of `photo.jpg` is `SUPIR-v0F#42@3.91`). Characters a file name cannot hold are replaced.
+fn custom_label(source: &Path, photo: &Path) -> String {
+    let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("").trim().to_string();
+    let photo_stem = photo.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    let mut label = stem.clone();
+    if !photo_stem.is_empty() && stem.to_lowercase().starts_with(&photo_stem.to_lowercase()) {
+        let rest: String = stem.chars().skip(photo_stem.chars().count()).collect();
+        label = rest.trim_start_matches(|c: char| c == '_' || c == '-' || c == ' ' || c == '.').to_string();
+    }
+    let cleaned: String = label
+        .chars()
+        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .collect();
+    let cleaned: String = cleaned.trim().trim_matches('.').chars().take(80).collect();
+    if cleaned.is_empty() { "custom".to_string() } else { cleaned }
+}
+
+fn custom_path(dir: &Path, key: &str, label: &str) -> PathBuf {
+    dir.join(format!("{key}{CUSTOM_INFIX}{label}{KEPT_SUFFIX}.jpg"))
+}
+
+/// The labels of the custom results of a photo, sorted.
+fn custom_labels(dir: &Path, file_path: &str) -> Vec<String> {
+    let Some(key) = photo_key(file_path) else { return Vec::new() };
+    let prefix = format!("{key}{CUSTOM_INFIX}");
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut labels: Vec<String> = read
+        .flatten()
+        .filter(|e| usable_result(&e.path()))
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rest = name.strip_prefix(&prefix)?;
+            let label = rest.strip_suffix(&format!("{KEPT_SUFFIX}.jpg"))?;
+            Some(label.to_string())
+        })
+        .collect();
+    labels.sort_by_key(|l| l.to_lowercase());
+    labels
+}
+
+fn has_custom(dir: &Path, file_path: &str) -> bool {
+    !custom_labels(dir, file_path).is_empty()
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomAddResult {
+    pub label: String,
+    pub ok: bool,
+    /// Why the file was not added (empty when it was).
+    pub error: String,
+}
+
+/// Size of the photo as the viewer shows it (rotated by the orientation).
+fn viewed_size(file_path: &str) -> Result<(u32, u32), String> {
+    let (w, h) = image::ImageReader::open(file_path)
+        .map_err(|e| format!("open: {e}"))?
+        .with_guessed_format()
+        .map_err(|e| format!("format: {e}"))?
+        .into_dimensions()
+        .map_err(|e| format!("size: {e}"))?;
+    Ok(if (5..=8).contains(&crate::t_image::get_image_orientation(file_path)) { (h, w) } else { (w, h) })
+}
+
+fn add_custom_one(dir: &Path, key: &str, file_path: &str, source: &str, photo_size: (u32, u32)) -> CustomAddResult {
+    let label = custom_label(Path::new(source), Path::new(file_path));
+    let fail = |error: String| CustomAddResult { label: label.clone(), ok: false, error };
+    let size = match image::ImageReader::open(source).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string()).and_then(|r| r.into_dimensions().map_err(|e| e.to_string())) {
+        Ok(size) => size,
+        Err(e) => return fail(format!("not a picture: {e}")),
+    };
+    let ratio = |(w, h): (u32, u32)| w as f64 / h.max(1) as f64;
+    if (ratio(size) / ratio(photo_size) - 1.0).abs() > CUSTOM_ASPECT_TOLERANCE {
+        return fail(format!("aspect ratio differs: {}x{} vs {}x{}", size.0, size.1, photo_size.0, photo_size.1));
+    }
+    match store_output_with_quality(Path::new(source), &custom_path(dir, key, &label), CUSTOM_JPEG_QUALITY) {
+        Ok(_) => CustomAddResult { label: label.clone(), ok: true, error: String::new() },
+        Err(e) => fail(e),
+    }
+}
+
+/// Adds the given pictures to the upscale cache of the photo as custom results (converted to a JPEG).
+#[tauri::command]
+pub async fn upscale_add_custom(file_path: String, sources: Vec<String>) -> Result<Vec<CustomAddResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = photo_key(&file_path).ok_or_else(|| "file not found".to_string())?;
+        let photo_size = viewed_size(&file_path)?;
+        let dir = cache_dir()?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cache folder: {e}"))?;
+        Ok(sources.iter().map(|source| add_custom_one(&dir, &key, &file_path, source, photo_size)).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The labels of the custom results of the photo.
+#[tauri::command]
+pub async fn upscale_list_custom(file_path: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || Ok(custom_labels(&cache_dir()?, &file_path))).await.map_err(|e| e.to_string())?
+}
+
+/// One custom result (JPEG bytes).
+#[tauri::command]
+pub async fn upscale_custom_bytes(file_path: String, label: String) -> Result<tauri::ipc::Response, String> {
+    let key = photo_key(&file_path).ok_or_else(|| "file not found".to_string())?;
+    let path = custom_path(&cache_dir()?, &key, &label);
+    let bytes = tokio::fs::read(&path).await.map_err(|_| "not cached".to_string())?;
+    if bytes.len() <= 1024 {
+        return Err("not cached".to_string());
+    }
+    touch(&path);
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn upscale_delete_custom(file_path: String, label: String) -> bool {
+    let (Ok(dir), Some(key)) = (cache_dir(), photo_key(&file_path)) else { return false };
+    std::fs::remove_file(custom_path(&dir, &key, &label)).is_ok()
 }
 
 /// A usable result of this model for the photo is in the cache folder (kept or plain name).
@@ -747,7 +905,7 @@ pub async fn upscale_sync_flags(params: crate::t_sqlite::QueryParams, fast: Upsc
                     let models = &models;
                     scope.spawn(move || {
                         for ((_, path), flag) in part.iter().zip(out.iter_mut()) {
-                            *flag = models.iter().any(|m| cached_result_exists(dir, path, m));
+                            *flag = models.iter().any(|m| cached_result_exists(dir, path, m)) || has_custom(dir, path);
                         }
                     });
                 }
@@ -774,6 +932,7 @@ pub async fn upscale_cache_levels(file_paths: Vec<String>, fast: UpscaleSettings
         Ok(file_paths
             .iter()
             .map(|path| match &quality {
+                _ if has_custom(&dir, path) => 2,
                 Some(models) if models.iter().any(|q| exists(path, q)) => 2,
                 Some(_) => u8::from(exists(path, &fast)),
                 None => if exists(path, &fast) { 2 } else { 0 },

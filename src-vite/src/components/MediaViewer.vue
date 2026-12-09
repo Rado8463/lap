@@ -534,6 +534,7 @@ import { useToast } from '@/common/toast';
 import { cyclePanMode, normalizePanMode, PAN_MODE_LABEL_KEYS, PAN_FREE, PAN_OFF } from '@/common/panBeyondEdges';
 import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
 import { isUpscalablePath } from '@/common/upscaler';
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { toggleInfoTip } from '@/common/infoTip';
 import { isWin, isMac, isLinux, getSlideShowInterval } from '@/common/utils';
 import { getShortcutLabel, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
@@ -1409,10 +1410,36 @@ const buildUpscaleMenuItems = (info: any) => {
     action: () => mediaRef.value?.selectUpscaleModel?.(model.id),
     ...(model.saved ? { remove: () => mediaRef.value?.deleteUpscaleResult?.(model.id), removeTitle: t('image_viewer.upscale_delete_result') } : {}),
   }));
+  for (const custom of info.custom ?? []) {
+    items.push({
+      label: custom.label,
+      icon: info.shown === `custom:${custom.id}` ? IconDot : null,
+      action: () => mediaRef.value?.selectUpscaleCustom?.(custom.id),
+      remove: () => mediaRef.value?.deleteUpscaleCustom?.(custom.id),
+      removeTitle: t('image_viewer.upscale_delete_result'),
+    });
+  }
+  items.push({ label: t('image_viewer.upscale_add_custom'), icon: null, action: () => void pickUpscaleCustom() });
   if (info.active || info.pending) {
     items.push({ label: t('image_viewer.upscale_show_original'), icon: !info.active ? IconDot : null, action: () => mediaRef.value?.showUpscaleOriginal?.() });
   }
   return items;
+};
+
+// Adds pictures made outside of Lap (for example by supir_test.py) to the results of the photo.
+const pickUpscaleCustom = async () => {
+  try {
+    const selected = await openFileDialog({
+      title: t('image_viewer.upscale_add_custom_title'),
+      multiple: true,
+      directory: false,
+      filters: [{ name: t('image_viewer.upscale_custom_pictures'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff'] }],
+    });
+    if (!selected || (Array.isArray(selected) && !selected.length)) return;
+    await mediaRef.value?.addUpscaleCustom?.(Array.isArray(selected) ? selected : [selected]);
+  } catch (error) {
+    showMessage(String(error), true);
+  }
 };
 
 const showUpscaleMenu = (info: any) => {
@@ -1423,7 +1450,7 @@ const showUpscaleMenu = (info: any) => {
 
 const onUpscaleButton = async () => {
   const info = await mediaRef.value?.getUpscaleMenu?.();
-  if (info && info.models.length > 0) {
+  if (info && (info.models.length > 0 || info.custom?.length > 0)) {
     showUpscaleMenu(info);
     return;
   }
@@ -1432,7 +1459,7 @@ const onUpscaleButton = async () => {
 
 const openUpscaleMenu = async () => {
   const info = await mediaRef.value?.getUpscaleMenu?.();
-  if (info && info.models.length > 0) showUpscaleMenu(info);
+  if (info && (info.models.length > 0 || info.custom?.length > 0)) showUpscaleMenu(info);
 };
 const typeZoomDigit = (digit: string) => mediaRef.value?.typeZoomDigit?.(digit);
 const getZoomPercent = () => mediaRef.value?.getZoomPercent?.() ?? 0;
