@@ -298,6 +298,24 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.grid.sort_per_folder') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.grid.sort_per_folder_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.grid.sortPerFolder" />
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.grid.filter_per_folder') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.grid.filter_per_folder_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.grid.filterPerFolder" />
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.grid.show_viewport_badges') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.grid.show_viewport_badges_hint') }}
@@ -2959,6 +2977,12 @@ watch(() => config.settings.grid.justifiedLastRowMatch, (newValue) => {
 });
 watch(() => config.settings.grid.sizePerFolder, (newValue) => {
   emit('settings-gridSizePerFolder-changed', newValue !== false);
+});
+watch(() => config.settings.grid.sortPerFolder, (newValue) => {
+  emit('settings-gridSortPerFolder-changed', newValue !== false);
+});
+watch(() => config.settings.grid.filterPerFolder, (newValue) => {
+  emit('settings-gridFilterPerFolder-changed', newValue !== false);
 });
 watch(() => config.settings.grid.viewportBadges, (newValue) => {
   emit('settings-gridViewportBadges-changed', newValue !== false);

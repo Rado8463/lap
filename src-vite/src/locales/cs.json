@@ -1708,6 +1708,10 @@
       "show_upscale_badges_hint": "Jiskřičky pod odznakem zobrazení označují fotku s uloženým zvětšeným výsledkem (žlutá = lepší model, obyčejná = rychlý model).",
       "size_per_folder": "Pamatovat velikost náhledů pro každou složku",
       "size_per_folder_hint": "Složka (Album, položka Knihovny), jejíž velikost náhledů změníte na jinou než výchozí, se zapamatuje; ostatní složky používají výchozí velikost. Záložka Disk začíná vždy s výchozí velikostí a změnu si nepamatuje.",
+      "sort_per_folder": "Pamatovat řazení a seskupení pro každou složku",
+      "sort_per_folder_hint": "Řazení a seskupení, které zvolíte ve složce (Album, položka Knihovny), se zapamatuje jen pro tuto složku; složka, kterou jste neměnili, používá výchozí hodnoty. Záložka Disk a ostatní pohledy mají jednu hodnotu pro celou záložku.",
+      "filter_per_folder": "Pamatovat filtry pro každou složku",
+      "filter_per_folder_hint": "Filtry (formát, velikost souboru, rozlišení, oblíbené, zvětšené), které nastavíte ve složce (Album, položka Knihovny), se zapamatují jen pro tuto složku. Záložka Disk a ostatní pohledy mají jednu hodnotu pro celou záložku.",
       "justified_last_row_match": "Poslední řádek zarovnaného zobrazení stejně vysoký",
       "justified_last_row_match_hint": "Poslední, nedokončený řádek má výšku řádku nad sebou, takže jeho náhledy nejsou větší než ostatní.",
       "thumbnail_badge_options": [

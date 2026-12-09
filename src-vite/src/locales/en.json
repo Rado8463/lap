@@ -1710,6 +1710,10 @@
       "show_upscale_badges_hint": "A sparkles badge under the viewport badge marks a photo that has an upscaled result saved (yellow = better model, plain = fast model).",
       "size_per_folder": "Remember thumbnail size for each folder",
       "size_per_folder_hint": "A folder (Album, Library item) that you resize to something other than the default size is remembered; all other folders use the default. The Disk tab always starts with the default and forgets a resize.",
+      "sort_per_folder": "Remember sort order and grouping for each folder",
+      "sort_per_folder_hint": "The sort order and the grouping you choose in a folder (Album, Library item) are remembered for that folder only; a folder you have not changed uses the starting values. The Disk tab and the other views keep one value per tab.",
+      "filter_per_folder": "Remember filters for each folder",
+      "filter_per_folder_hint": "The filters (format, file size, resolution, favorites, upscaled) you set in a folder (Album, Library item) are remembered for that folder only. The Disk tab and the other views keep one value per tab.",
       "justified_last_row_match": "Last row of the Justified view as tall as the others",
       "justified_last_row_match_hint": "The last, incomplete row keeps the height of the row above it, so its thumbnails are not larger than the rest.",
       "thumbnail_badge_options": [

@@ -346,6 +346,12 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-gridSizePerFolder-changed', (event) => {
     config.settings.grid.sizePerFolder = event.payload
   })
+  listen('settings-gridSortPerFolder-changed', (event) => {
+    config.settings.grid.sortPerFolder = event.payload
+  })
+  listen('settings-gridFilterPerFolder-changed', (event) => {
+    config.settings.grid.filterPerFolder = event.payload
+  })
   listen('settings-gridViewportBadges-changed', (event) => {
     config.settings.grid.viewportBadges = event.payload
   })

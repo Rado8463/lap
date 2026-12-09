@@ -77,8 +77,8 @@ export const useConfigStore = defineStore('configStore', {
       mpMin: 0,                 // resolution filter in megapixels (0: no limit)
       mpMax: 0,
       groupBy: 0,               // result grouping: 0=none, 1=folder, 2=day, 3=month, 4=rating, 5=location, 6=camera, 7=lens, 8=year, 9=file type, 10=culling
-      folderViewBase: null,     // sort / grouping a folder starts with: { sortType, sortOrder, groupBy } (set from the values in use when the per-folder memory was first used)
-      folderViews: {},          // sort / grouping of the folders of Albums and the Library items that differ from the base: { [folder key]: { sortType, sortOrder, groupBy } }, 400 most recent
+      folderViewBase: null,     // sort / grouping / filters a folder starts with (set from the values in use when the per-folder memory was first used)
+      folderViews: {},          // sort / grouping / filters of the folders of Albums and the Library items that differ from the base: { [folder key]: { sortType, sortOrder, groupBy, formats, sizeMin, ... } }, 400 most recent
       perTab: {},               // filter/sort/group of the sidebar tabs that are not active: { [sidebarIndex]: { fileType, formats, sizeMin, sizeMax, mpMin, mpMax, favoritesOnly, upscaled, sortType, sortOrder, groupBy } }
     },
 
@@ -202,6 +202,8 @@ export const useConfigStore = defineStore('configStore', {
         sizePosition: 0,         // grid size slider position (0-1); fallback for styles without their own value
         sizePositions: [],       // grid size slider position per style (index = style), unset = sizePosition
         sizePerFolder: true,     // remember the thumbnail size separately for every folder / library item
+        sortPerFolder: true,     // remember sort order and grouping separately for every folder / library item
+        filterPerFolder: true,   // remember the filters (format, size, resolution, favorites, upscaled) separately for every folder / library item
         folderSizes: {},         // { [album state key]: [position per style, null = follows the general value] }, most recent last
         style: 0,                // 0: card view, 1: tile view, 2: justified view, 3: masonry view
         viewMode: 'grid',        // grid | filmstrip | map

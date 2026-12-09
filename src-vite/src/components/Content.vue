@@ -8270,18 +8270,39 @@ watch(
   { flush: 'sync' },
 );
 
-// Sort order and grouping are remembered for every folder of the Albums tab and every Library item. A folder that
-// has no memory of its own starts with the base (the values that were in use when this memory was first used);
-// a change made in a folder is remembered for that folder only, and a folder set back to the base is forgotten again.
-// The Disk tab and the other views keep one value per tab (see above). A sync watcher applies the values before the
-// content refresh reads them.
+// Sort order, grouping and the filters are remembered for every folder of the Albums tab and every Library item
+// (two switches in Settings: sortPerFolder, filterPerFolder). A folder that has no memory of its own starts with the
+// base (the values that were in use when this memory was first used); a change made in a folder is remembered for
+// that folder only, and a folder set back to the base is forgotten again. The Disk tab and the other views keep one
+// value per tab (see above). A sync watcher applies the values before the content refresh reads them.
 const FOLDER_VIEWS_MAX = 400;
+const FOLDER_VIEW_SORT_FIELDS = ['sortType', 'sortOrder', 'groupBy'];
+const FOLDER_VIEW_FILTER_FIELDS = ['formats', 'sizeMin', 'sizeMax', 'mpMin', 'mpMax', 'favoritesOnly', 'upscaled'];
+const FOLDER_VIEW_FIELDS = [...FOLDER_VIEW_SORT_FIELDS, ...FOLDER_VIEW_FILTER_FIELDS];
 let folderViewKey: string | null = null;   // folder whose values config.search holds now
 let folderViewApplying = false;
 let folderViewSidebar = config.main.sidebarIndex;
 function folderViewContext(): string | null {
   if (config.main.sidebarIndex === SIDEBAR.DISK || (config.main.sidebarIndex === SIDEBAR.ALBUM && config.main.diskTreeActive)) return null;
   return currentAlbumStateKey();
+}
+function folderViewActiveFields(): string[] {
+  const grid = config.settings.grid as any;
+  return [
+    ...(grid.sortPerFolder === false ? [] : FOLDER_VIEW_SORT_FIELDS),
+    ...(grid.filterPerFolder === false ? [] : FOLDER_VIEW_FILTER_FIELDS),
+  ];
+}
+const cloneViewValue = (value: any) => Array.isArray(value) ? [...value] : value;
+// The base gets the fields it does not know yet from the values in use (a switch turned on later).
+function ensureFolderViewBase(search: any) {
+  const base = { ...(search.folderViewBase || {}) };
+  let changed = !search.folderViewBase;
+  for (const field of FOLDER_VIEW_FIELDS) {
+    if (base[field] === undefined) { base[field] = cloneViewValue(search[field] ?? SEARCH_TAB_DEFAULTS[field as keyof typeof SEARCH_TAB_DEFAULTS]); changed = true; }
+  }
+  if (changed) search.folderViewBase = base;
+  return search.folderViewBase;
 }
 function applyFolderView(tabSwitched: boolean) {
   const search = config.search as any;
@@ -8292,13 +8313,12 @@ function applyFolderView(tabSwitched: boolean) {
   folderViewKey = key;
   // Out of a folder into a view without memory of its own (same tab): back to the base; a tab switch has set the values already.
   if (!key && (tabSwitched || !wasFolder)) return;
-  if (!search.folderViewBase) search.folderViewBase = { sortType: search.sortType, sortOrder: search.sortOrder, groupBy: search.groupBy };
-  const base = search.folderViewBase;
-  const view = (key && search.folderViews?.[key]) || base;
+  const base = ensureFolderViewBase(search);
+  const own = key ? search.folderViews?.[key] : null;
   folderViewApplying = true;
-  search.sortType = view.sortType ?? base.sortType ?? 0;
-  search.sortOrder = view.sortOrder ?? base.sortOrder ?? 0;
-  search.groupBy = view.groupBy ?? base.groupBy ?? 0;
+  for (const field of folderViewActiveFields()) {
+    search[field] = cloneViewValue(own && own[field] !== undefined ? own[field] : base[field]);
+  }
   folderViewApplying = false;
 }
 watch(
@@ -8310,19 +8330,22 @@ watch(
   { flush: 'sync', immediate: true },
 );
 watch(
-  () => [config.search.sortType, config.search.sortOrder, config.search.groupBy],
+  () => FOLDER_VIEW_FIELDS.map((field) => JSON.stringify((config.search as any)[field] ?? null)).join('|'),
   () => {
     if (folderViewApplying) return;
     const key = folderViewContext();
     if (!key || key !== folderViewKey) return;
     const search = config.search as any;
-    if (!search.folderViewBase) search.folderViewBase = { sortType: 0, sortOrder: 0, groupBy: 0 };
-    const base = search.folderViewBase;
+    const base = ensureFolderViewBase(search);
     const all: Record<string, any> = { ...(search.folderViews || {}) };
-    delete all[key];   // re-inserted last = most recently used
-    if (search.sortType !== base.sortType || search.sortOrder !== base.sortOrder || search.groupBy !== base.groupBy) {
-      all[key] = { sortType: search.sortType, sortOrder: search.sortOrder, groupBy: search.groupBy };
+    // The fields of a switched-off group keep what the folder had; the others take the values in use.
+    const view: Record<string, any> = {};
+    const active = folderViewActiveFields();
+    for (const field of FOLDER_VIEW_FIELDS) {
+      view[field] = cloneViewValue(active.includes(field) ? search[field] : (all[key]?.[field] ?? base[field]));
     }
+    delete all[key];   // re-inserted last = most recently used
+    if (FOLDER_VIEW_FIELDS.some((field) => JSON.stringify(view[field]) !== JSON.stringify(base[field]))) all[key] = view;
     const keys = Object.keys(all);
     for (const old of keys.slice(0, Math.max(0, keys.length - FOLDER_VIEWS_MAX))) delete all[old];
     search.folderViews = all;
