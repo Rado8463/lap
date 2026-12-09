@@ -24,6 +24,40 @@ def ask(question: str, default: str) -> str:
     return answer if answer else default
 
 
+def lap_workers():
+    """Python processes of Lap's upscaler (lap_upscale.py --server, seedvr2_run.py --worker): they keep a model in memory."""
+    if os.name != "nt":
+        return []
+    script = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'lap_upscale\\.py|seedvr2_run\\.py' } | "
+              "ForEach-Object { '{0}|{1:N1}' -f $_.ProcessId, ($_.WorkingSetSize / 1GB) }")
+    try:
+        text = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=30).stdout
+    except Exception:
+        return []
+    found = []
+    for line in text.splitlines():
+        pid, _, gb = line.partition("|")
+        if pid.strip().isdigit():
+            found.append((int(pid), gb.strip()))
+    return found
+
+
+def free_memory_from_lap():
+    """SUPIR needs tens of GB of RAM / swap file and most of the video memory while it loads: Lap's upscaler that is
+    still resident (it waits for the next photo) can make it die without a message."""
+    workers = lap_workers()
+    if not workers:
+        return
+    total = sum(float(gb.replace(",", ".") or 0) for _, gb in workers)
+    print(f"V pozadí beží upscaler z Lap ({len(workers)} proces(y), spolu asi {total:.1f} GB RAM + pamäť grafiky).")
+    print("SUPIR sa pri nahrávaní modelu môže pre nedostatok pamäte potichu ukončiť.")
+    if ask("Ukončiť ho (Lap ho pri ďalšej fotke spustí sám)? a/n", "a").lower().startswith("a"):
+        for pid, _ in workers:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        time.sleep(3)
+        print("Ukončené.\n")
+
+
 def ask_number(question: str, default, cast, minimum=None, maximum=None):
     while True:
         text = ask(question, str(default))
@@ -112,6 +146,7 @@ def main() -> int:
     if extra != "-":
         command += extra.split()
 
+    free_memory_from_lap()
     print(f"\nVýsledky: {out_dir}\n(prvý beh po spustení trvá dlhšie: nahráva sa model)\n")
     started = time.time()
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
@@ -133,6 +168,9 @@ def main() -> int:
     if result.returncode != 0:
         print("\nChyba. Posledné riadky výstupu (celý je v " + str(log_path) + "):")
         print("\n".join(tail))
+        if not any(re.match(r"Traceback|\w*Error", line) for line in tail):
+            print(f"\nBez chybovej správy (kód {result.returncode & 0xFFFFFFFF:#x}): proces spadol, najčastejšie pre nedostatok pamäte "
+                  "(RAM / swap súbor alebo pamäť grafiky). Zatvorte programy, ktoré ich držia (napr. upscaler z Lap), a skúste znova.")
     print(f"\nHotovo za {(time.time() - started) / 60:.1f} min (kód {result.returncode}).")
     if any(p.suffix == ".png" for p in out_dir.iterdir()) and hasattr(os, "startfile"):
         os.startfile(out_dir)  # type: ignore[attr-defined]
