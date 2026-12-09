@@ -77,6 +77,8 @@ export const useConfigStore = defineStore('configStore', {
       mpMin: 0,                 // resolution filter in megapixels (0: no limit)
       mpMax: 0,
       groupBy: 0,               // result grouping: 0=none, 1=folder, 2=day, 3=month, 4=rating, 5=location, 6=camera, 7=lens, 8=year, 9=file type, 10=culling
+      folderViewBase: null,     // sort / grouping a folder starts with: { sortType, sortOrder, groupBy } (set from the values in use when the per-folder memory was first used)
+      folderViews: {},          // sort / grouping of the folders of Albums and the Library items that differ from the base: { [folder key]: { sortType, sortOrder, groupBy } }, 400 most recent
       perTab: {},               // filter/sort/group of the sidebar tabs that are not active: { [sidebarIndex]: { fileType, formats, sizeMin, sizeMax, mpMin, mpMax, favoritesOnly, upscaled, sortType, sortOrder, groupBy } }
     },
 
