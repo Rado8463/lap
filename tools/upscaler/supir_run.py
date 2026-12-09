@@ -24,6 +24,8 @@ from PIL import Image  # noqa: E402
 from SUPIR.util import PIL2Tensor, Tensor2PIL, convert_dtype, create_SUPIR_model  # noqa: E402
 
 # Defaults of the authors (options/SUPIR_v0.yaml, default_setting): Q = quality, F = fidelity.
+HARD_MAX_MP = 16.5
+TILED_FROM_MP = 4.0
 DEFAULTS = {"Q": {"cfg": 7.5, "cfg_start": 4.0}, "F": {"cfg": 4.0, "cfg_start": 1.0}}
 A_PROMPT = ("Cinematic, High Contrast, highly detailed, taken using a Canon EOS R camera, hyper detailed photo - "
             "realistic maximum detail, 32k, Color Grading, ultra HD, extreme meticulous detailing, skin pore "
@@ -49,7 +51,12 @@ def main() -> int:
     parser.add_argument("--noise", type=float, default=1.003)
     parser.add_argument("--color-fix", default="Wavelet", choices=["None", "AdaIn", "Wavelet"])
     parser.add_argument("--min-size", type=int, default=1024, help="the shorter side is worked at this size at least")
-    parser.add_argument("--max-mp", type=float, default=6.0, help="most output megapixels (the scale is reduced)")
+    parser.add_argument("--max-mp", type=float, default=16.0,
+                        help="most output megapixels (the scale is reduced); above about 16.7 Mpx the VAE decoder "
+                             "crashes (a tensor with more than 2^31 values), so the value is limited to %g" % HARD_MAX_MP)
+    parser.add_argument("--tiled", default="auto", choices=["auto", "yes", "no"],
+                        help="tiled sampling (the diffusion works on 1024 px tiles: much less video memory for big "
+                             "outputs); auto = from %g Mpx of output" % TILED_FROM_MP)
     parser.add_argument("--caption", default="")
     parser.add_argument("--tile-vae", action="store_true", default=True)
     parser.add_argument("--no-tile-vae", dest="tile_vae", action="store_false")
@@ -69,11 +76,16 @@ def main() -> int:
     image = image.convert("RGB")
     width, height = image.size
     scale = args.scale
-    if width * height * scale * scale > args.max_mp * 1e6:
-        scale = (args.max_mp * 1e6 / (width * height)) ** 0.5
-        print(f"The output would be bigger than {args.max_mp:g} Mpx, the scale is reduced to {scale:.2f}.", flush=True)
+    max_mp = min(args.max_mp, HARD_MAX_MP)
+    if width * height * scale * scale > max_mp * 1e6:
+        scale = (max_mp * 1e6 / (width * height)) ** 0.5
+        print(f"The output would be bigger than {max_mp:g} Mpx, the scale is reduced to {scale:.2f}.", flush=True)
     print(f"Photo {width}x{height}, scale {scale:.2f} -> {round(width * scale)}x{round(height * scale)}", flush=True)
     scale_name = f"{args.scale:g}" if scale == args.scale else f"{scale:.2f}"
+    out_pixels = round(width * scale) * round(height * scale)
+    tiled = args.tiled == "yes" or (args.tiled == "auto" and out_pixels > TILED_FROM_MP * 1e6)
+    config = "options/SUPIR_v0_tiled.yaml" if tiled else "options/SUPIR_v0.yaml"
+    print(f"Sampling: {'tiled' if tiled else 'whole image'}", flush=True)
 
     low, h0, w0 = PIL2Tensor(image, upsacle=scale, min_size=args.min_size)
     low = low.unsqueeze(0).to(device)[:, :3, :, :]
@@ -88,7 +100,7 @@ def main() -> int:
             continue
         began = time.time()
         print(f"SUPIR-v0{sign}: loading the model ...", flush=True)
-        model = create_SUPIR_model("options/SUPIR_v0.yaml", SUPIR_sign=sign)
+        model = create_SUPIR_model(config, SUPIR_sign=sign)
         model = model.half()
         if args.tile_vae:
             model.init_tile_vae(encoder_tile_size=args.encoder_tile, decoder_tile_size=args.decoder_tile)

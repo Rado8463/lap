@@ -98,7 +98,7 @@ def main() -> int:
     steps = ask_number("Počet krokov (50 = predvolené; menej je rýchlejšie)", 50, int, 5, 200)
     cfg = ask("CFG (prázdne = predvolené: Q 7.5, F 4.0)", "-")
     control = ask_number("Sila vedenia fotkou (s_stage2, 1 = predvolené, nižšie = voľnejšie dokresľovanie)", 1.0, float, 0, 2)
-    max_mp = ask_number("Najviac Mpx výstupu (viac = viac pamäte a času)", 6, float, 0.5, 40)
+    max_mp = ask_number("Najviac Mpx výstupu (nad 16,5 SUPIR padá, väčšie zväčšenie sa zníži)", 16, float, 0.5, 16.5)
     caption = ask("Popis fotky anglicky (napr. a young woman with long hair; prázdne = bez)", "-")
     extra = ask("Ďalšie argumenty pre supir_run.py (napr. --color-fix AdaIn; prázdne = žiadne)", "-")
 
