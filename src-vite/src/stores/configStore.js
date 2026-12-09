@@ -268,6 +268,7 @@ export const useConfigStore = defineStore('configStore', {
       upscalerGpu: '',          // {gpu}: which graphics card; empty = the program's default
       upscalerScale: 4,         // {scale}
       upscalerServer: true,     // keep the program (and its models in the graphics card) running between photos, if it can
+      upscaleCycleNotice: 'always',   // name of the result after [ / ] bottom right: 'always', 'never', 'noTooltip' (only when the info tooltip does not show it)
       upscalerIdleMinutes: 10,  // ... and end it after this many minutes without a photo (0 = never)
       hideCursorIdle: true,     // Image Viewer: hide the mouse cursor after it rests for a moment (shown again by moving it)
       zoomPixelated: true,      // zoom above 100 %: show hard pixel edges (nearest neighbour, like Photoshop) instead of smoothing

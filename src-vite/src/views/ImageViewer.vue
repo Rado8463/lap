@@ -1371,6 +1371,14 @@ function handleKeyDown(event: KeyboardEvent) {
     return;
   }
 
+  if (matchesShortcut('view.upscalePrev', event, shortcutPlatform) || matchesShortcut('view.upscaleNext', event, shortcutPlatform)) {
+    const target = event.target as HTMLElement | null;
+    if (event.defaultPrevented || target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName || '')) return;
+    event.preventDefault();
+    if (!event.repeat) getViewerRef(getActivePane())?.cycleUpscale?.(matchesShortcut('view.upscaleNext', event, shortcutPlatform) ? 1 : -1);
+    return;
+  }
+
   if (matchesShortcut('view.toggleAfAreas', event, shortcutPlatform)) {
     const target = event.target as HTMLElement | null;
     if (event.defaultPrevented || target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName || '')) return;

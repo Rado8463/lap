@@ -1125,6 +1125,19 @@
             </div>
             <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscale_cycle_notice') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscale_cycle_notice_hint') }}
+                </div>
+              </div>
+              <select class="select select-bordered select-sm min-w-40" v-model="config.settings.upscaleCycleNotice">
+                <option value="always">{{ $t('settings.image_view.upscale_cycle_notice_always') }}</option>
+                <option value="noTooltip">{{ $t('settings.image_view.upscale_cycle_notice_no_tooltip') }}</option>
+                <option value="never">{{ $t('settings.image_view.upscale_cycle_notice_never') }}</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.upscaler_cache') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.upscaler_cache_hint') }}
@@ -2395,6 +2408,8 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'meta.rotateCounterclockwise', labelKey: 'rotate_counterclockwise' },
       { actionId: 'view.toggleAfAreas', labelKey: 'toggle_af_areas' },
       { actionId: 'view.upscale', labelKey: 'upscale' },
+      { actionId: 'view.upscalePrev', labelKey: 'upscale_prev' },
+      { actionId: 'view.upscaleNext', labelKey: 'upscale_next' },
       { actionId: 'view.togglePlayback', labelKey: 'toggle_playback' },
       { actionId: 'view.cycleBackground', labelKey: 'cycle_background' },
       { actionId: 'view.cycleRawPreview', labelKey: 'cycle_raw_preview' },
@@ -3154,6 +3169,9 @@ watch(() => config.settings.hideCursorIdle, (newValue) => {
   emit('settings-hideCursorIdle-changed', newValue !== false);
 });
 // External upscaler of small photos: every setting is sent to the other windows as it changes.
+watch(() => config.settings.upscaleCycleNotice, (value) => {
+  emit('settings-upscaleCycleNotice-changed', value || 'always');
+});
 for (const key of UPSCALER_SETTING_KEYS) {
   watch(() => (config.settings as any)[key], (value) => emit(`settings-${key}-changed`, value));
 }

@@ -94,6 +94,8 @@ export type ShortcutActionId =
   | 'view.cycleRawPreview'
   | 'view.toggleAfAreas'
   | 'view.upscale'
+  | 'view.upscalePrev'
+  | 'view.upscaleNext'
   | 'view.toggleFullscreen'
   | 'view.cycleBackground'
   | 'view.backgroundTheme'
@@ -644,6 +646,16 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     id: 'view.upscale',
     contexts: ['content', 'media-viewer', 'image-viewer'],
     defaultBindings: [{ code: 'KeyU', modifiers: ['alt'], label: { mac: '⌥U', windows: 'Alt+U', linux: 'Alt+U' } }],
+  },
+  {
+    id: 'view.upscalePrev',
+    contexts: ['content', 'media-viewer', 'image-viewer'],
+    defaultBindings: [{ code: 'BracketLeft', label: '[' }],
+  },
+  {
+    id: 'view.upscaleNext',
+    contexts: ['content', 'media-viewer', 'image-viewer'],
+    defaultBindings: [{ code: 'BracketRight', label: ']' }],
   },
   {
     id: 'view.toggleAfAreas',

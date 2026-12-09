@@ -6440,6 +6440,12 @@ function handleLocalKeyDown(event: KeyboardEvent) {
     if (!event.repeat) getActivePreviewMediaRef()?.toggleUpscale?.();
     return;
   }
+  if (getActivePreviewMode() !== 'none' && (matchesShortcut('view.upscalePrev', event, shortcutPlatform) || matchesShortcut('view.upscaleNext', event, shortcutPlatform))) {
+    if (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+    event.preventDefault();
+    if (!event.repeat) getActivePreviewMediaRef()?.cycleUpscale?.(matchesShortcut('view.upscaleNext', event, shortcutPlatform) ? 1 : -1);
+    return;
+  }
   if (getActivePreviewMode() !== 'none' && matchesShortcut('view.toggleAfAreas', event, shortcutPlatform)) {
     if (target.tagName === 'SELECT') return;
     event.preventDefault();

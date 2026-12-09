@@ -1313,9 +1313,19 @@ function handleMouseLeave(e?: MouseEvent) {
   if (!leftThroughTop) isHoverTop.value = false;
 }
 
-function handleContextMenu(e: MouseEvent) {
+// Right click on a photo with at least one saved upscaled result opens the Upscale menu (the list of the models) at
+// the cursor; Shift + right click (and a photo without results) keeps the usual menu.
+async function handleContextMenu(e: MouseEvent) {
+  const x = e.clientX, y = e.clientY;
+  if (!e.shiftKey) {
+    const info = await mediaRef.value?.getUpscaleMenu?.();
+    if (info && (info.models.some((m: any) => m.saved) || info.custom?.length > 0)) {
+      showUpscaleMenu(info, { x, y });
+      return;
+    }
+  }
   if (contextMenuRef.value) {
-    contextMenuRef.value.open(e.clientX, e.clientY);
+    contextMenuRef.value.open(x, y);
   }
 }
 
@@ -1397,6 +1407,7 @@ const clearSavedViewport = () => mediaRef.value?.clearSavedViewport?.();
 const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
 const toggleViewportLock = () => mediaRef.value?.toggleViewportLock?.();
 const toggleUpscale = () => mediaRef.value?.toggleUpscale?.();
+const cycleUpscale = (direction: 1 | -1) => mediaRef.value?.cycleUpscale?.(direction);
 
 // The upscale button: a click (or a right click) opens the menu of the better models, where a saved result can also
 // be deleted (the X). Without a better model the click switches between the original and the upscaled photo.
@@ -1442,10 +1453,12 @@ const pickUpscaleCustom = async () => {
   }
 };
 
-const showUpscaleMenu = (info: any) => {
+const showUpscaleMenu = (info: any, at?: { x: number; y: number }) => {
   upscaleMenuItems.value = buildUpscaleMenuItems(info);
-  const box = (document.querySelector('[data-upscale-button]') as HTMLElement | null)?.getBoundingClientRect();
-  void nextTick(() => upscaleContextMenuRef.value?.open(box ? box.left : 80, box ? box.bottom + 4 : 60));
+  const box = at ? null : (document.querySelector('[data-upscale-button]') as HTMLElement | null)?.getBoundingClientRect();
+  const x = at ? at.x : box ? box.left : 80;
+  const y = at ? at.y : box ? box.bottom + 4 : 60;
+  void nextTick(() => upscaleContextMenuRef.value?.open(x, y));
 };
 
 const onUpscaleButton = async () => {
@@ -1608,6 +1621,7 @@ defineExpose({
   toggleSavedViewport,
   toggleViewportLock,
   toggleUpscale,
+  cycleUpscale,
   typeZoomDigit,
   getZoomPercent,
   setZoomPercent,

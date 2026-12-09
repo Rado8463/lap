@@ -462,6 +462,9 @@ if (isMainWindow || standaloneViewer.value) {
       config.settings[key] = event.payload
     })
   }
+  listen('settings-upscaleCycleNotice-changed', (event) => {
+    config.settings.upscaleCycleNotice = event.payload
+  })
   listen('settings-hybridTileHoverMs-changed', (event) => {
     config.settings.hybridTileHoverMs = event.payload
   })

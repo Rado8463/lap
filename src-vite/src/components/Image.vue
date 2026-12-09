@@ -4688,8 +4688,9 @@ async function getUpscaleMenu() {
   };
 }
 
-// Shows the result of one chosen model (making it when it is not saved yet).
-function selectUpscaleModel(model: string): boolean {
+// Shows the result of one chosen model (making it when it is not saved yet). Quiet: no "started" message (a saved
+// result chosen by the [ ] keys).
+function selectUpscaleModel(model: string, quiet = false): boolean {
   const path = props.filePath;
   if (!path) return false;
   if (!upscalerConfigured(config.settings)) { toast.info(t('image_viewer.upscale_not_configured')); return false; }
@@ -4701,7 +4702,7 @@ function selectUpscaleModel(model: string): boolean {
   upscaleDismissed.delete(path);
   const layer = upscaleLayer.value;
   if (!upscalePending.value && upscaleBoost.value && layer && layer.quality && layer.model === model) return true;   // already on screen
-  toast.info(t('image_viewer.upscale_started'));
+  if (!quiet) toast.info(t('image_viewer.upscale_started'));
   // A job that still waits is dropped (one that is running finishes and is cached).
   const waiting = upscalePending.value && upscaleJobPath === path;
   const dropped = waiting ? invoke('upscale_cancel', { filePath: path }).catch(() => {}) : Promise.resolve();
@@ -4735,6 +4736,63 @@ async function deleteUpscaleResult(model: string) {
     toast.warning(String(error));
   }
 }
+
+// The [ and ] keys: the previous / next saved HQ result of this photo (saved results of the models, then the custom
+// results, in the order of the Upscale menu). The original is not part of the cycle; when it is shown, the result seen
+// last on this photo comes back first. Nothing new is made.
+let upscaleCycleTarget: { path: string; id: string } | null = null;
+let upscaleCycleBusy = false;
+let upscaleCycleToast = 0;
+async function cycleUpscale(direction: 1 | -1) {
+  const path = props.filePath;
+  if (!path || upscaleCycleBusy || props.isSlideShow) return;
+  upscaleCycleBusy = true;
+  try {
+    const info = await getUpscaleMenu();
+    if (!info || props.filePath !== path) return;
+    const entries = [
+      ...info.models.filter((m) => m.saved).map((m) => ({ id: m.id, label: m.label, custom: false })),
+      ...info.custom.map((c) => ({ id: UPSCALE_CUSTOM_PREFIX + c.id, label: c.label, custom: true })),
+    ];
+    if (entries.length === 0) {
+      showUpscaleCycleNotice(t('image_viewer.upscale_cycle_none'), true);
+      return;
+    }
+    const pending = upscaleCycleTarget && upscaleCycleTarget.path === path ? upscaleCycleTarget.id : '';
+    const current = pending || (info.active ? info.shown : '');
+    let index = entries.findIndex((e) => e.id === current);
+    if (index >= 0) index = (index + direction + entries.length) % entries.length;
+    else {
+      const remembered = entries.findIndex((e) => e.id === getUpscaleChoice(path));
+      index = remembered >= 0 ? remembered : direction > 0 ? 0 : entries.length - 1;
+    }
+    const entry = entries[index];
+    upscaleCycleTarget = { path, id: entry.id };
+    const ok = entry.custom ? selectUpscaleCustom(entry.id.slice(UPSCALE_CUSTOM_PREFIX.length)) : selectUpscaleModel(entry.id, true);
+    if (ok) showUpscaleCycleNotice(`${entry.label} · ${index + 1}/${entries.length}`);
+  } finally {
+    upscaleCycleBusy = false;
+  }
+}
+
+// The name of the result after [ / ] (bottom right). Settings: always, never, or only when the info tooltip does not
+// show the upscale field.
+function showUpscaleCycleNotice(message: string, always = false) {
+  const mode = (config.settings as any).upscaleCycleNotice || 'always';
+  if (!always) {
+    if (mode === 'never') return;
+    if (mode === 'noTooltip') {
+      const fields = [config.settings.infoTipLine1, config.settings.infoTipLine2, config.settings.infoTipLine3].join(',');
+      if (config.settings.infoTipEnabled !== false && /(^|,)\s*upscale\s*(,|$)/.test(fields)) return;
+    }
+  }
+  if (upscaleCycleToast) toast.removeToast(upscaleCycleToast);
+  upscaleCycleToast = toast.info(message, { duration: 1600 });
+}
+watch(() => props.filePath, () => { upscaleCycleTarget = null; });
+watch(() => upscaleLayer.value?.model, (model) => {
+  if (upscaleCycleTarget && model === upscaleCycleTarget.id) upscaleCycleTarget = null;
+});
 
 // Shows one custom result of this photo (a picture added by the user).
 function selectUpscaleCustom(label: string): boolean {
@@ -4842,6 +4900,7 @@ defineExpose({
   selectUpscaleModel,
   deleteUpscaleResult,
   selectUpscaleCustom,
+  cycleUpscale,
   addUpscaleCustom,
   deleteUpscaleCustom,
   showUpscaleOriginal,
