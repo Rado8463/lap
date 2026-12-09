@@ -3702,8 +3702,8 @@ function startFlick(vx: number, vy: number, tau: number) {
   const container = containerSize.value;
   const freePan = normalizePanMode(config.settings.panBeyondEdges) === PAN_FREE;
   // axes on which the photo does not overflow the window cannot be panned
-  if (size.width * scale.value[imgIndex] <= container.width && !freePan) vx = 0;
-  if (size.height * scale.value[imgIndex] <= container.height && !freePan) vy = 0;
+  if (!exceedsContainer(size.width * scale.value[imgIndex], container.width) && !freePan) vx = 0;
+  if (!exceedsContainer(size.height * scale.value[imgIndex], container.height) && !freePan) vy = 0;
   if (Math.hypot(vx, vy) < FLICK_MIN_SPEED) return;
   flickVx = vx; flickVy = vy; flickTau = tau;
   flickLast = performance.now();
@@ -3771,6 +3771,13 @@ const handleImageMouseLeave = () => {
   mousePosition.value = { x: container.width / 2, y: container.height / 2 };
 };
 
+// The picture is larger than the window in this direction. At fit the scaled size equals the window size, but
+// size * (window / size) is often a hair above the window size (floating point: 19632 * (3840 / 19632) =
+// 3840.0000000000005), which made a fitted photo count as pannable, so a drag panned instead of zooming to 100 %.
+function exceedsContainer(scaled: number, available: number): boolean {
+  return scaled > available + 0.5;
+}
+
 const updateDragPosition = () => {
   const event = latestMouseEvent.value;
   if (!event || !isDraggingImage.value) return;
@@ -3786,7 +3793,7 @@ const updateDragPosition = () => {
   const scaledHeight = imageRotatedSize.height * scaleVal;
   const rawDeltaX = event.clientX - lastPos.x;
   const rawDeltaY = event.clientY - lastPos.y;
-  const canPan = scaledWidth > container.width || scaledHeight > container.height;
+  const canPan = exceedsContainer(scaledWidth, container.width) || exceedsContainer(scaledHeight, container.height);
 
   // In zoom-fit mode, horizontal drag acts like touchpad swipe navigation
   // only when the image cannot be panned in current viewport.
@@ -3826,8 +3833,8 @@ const updateDragPosition = () => {
   }
 
   const freePan = normalizePanMode(config.settings.panBeyondEdges) === PAN_FREE;
-  const deltaX = scaledWidth <= container.width && !freePan ? 0 : event.clientX - lastPos.x;
-  const deltaY = scaledHeight <= container.height && !freePan ? 0 : event.clientY - lastPos.y;
+  const deltaX = !exceedsContainer(scaledWidth, container.width) && !freePan ? 0 : event.clientX - lastPos.x;
+  const deltaY = !exceedsContainer(scaledHeight, container.height) && !freePan ? 0 : event.clientY - lastPos.y;
 
   position.value[imgIndex].x += deltaX;
   position.value[imgIndex].y += deltaY;
