@@ -4382,6 +4382,9 @@ function reorderLoadedFiles(ids: number[], folderId: number, beforeFileId: numbe
       if (rowId.startsWith('item-row-')) row.id = `item-row-${file.id}`;
       else if (rowId.startsWith('search-item-')) row.id = `search-item-${row.group_id || range.groupId}-${file.id}`;
     }
+    // The rows were changed in place: the layout (Justified widths) does not see that by itself, so the boxes kept
+    // the sizes of the photos that were there before until a refresh.
+    layoutVersion.value++;
   }
   if (focusedId > 0) {
     const position = kept.findIndex(item => isRealFileItem(item) && Number(item.id) === focusedId);
