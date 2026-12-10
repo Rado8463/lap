@@ -1869,7 +1869,13 @@ function buildInfoTipLine(fields: InfoTipField[]): string {
         // Result of the external upscaler on screen: HQ = the better (manual) model, LQ = the fast (automatic) one.
         if (upscaleLayer.value && upscaleLayer.value.path === imageFilePath.value[index]) {
           const manyModels = upscalerQualityModels(config.settings).length > 1;
-          segments.push(!upscalerHasQualityModel(config.settings) ? 'UPSCALE' : upscaleLayer.value.quality ? (manyModels ? `UPSCALE HQ ${upscalerModelLabel(upscaleLayer.value.model)}` : 'UPSCALE HQ') : 'UPSCALE LQ');
+          // HQ result: "UPSCALE <model>" (a custom result: its name without "custom:"), LQ: "UPSCALE LQ".
+          const shownModel = upscaleLayer.value.model || '';
+          const customShown = shownModel.startsWith('custom:');
+          const modelLabel = customShown ? shownModel.slice('custom:'.length) : upscalerModelLabel(shownModel);
+          segments.push(!upscalerHasQualityModel(config.settings) && !customShown ? 'UPSCALE'
+            : upscaleLayer.value.quality || customShown ? ((manyModels || customShown) && modelLabel ? `UPSCALE ${modelLabel}` : 'UPSCALE')
+            : 'UPSCALE LQ');
         }
         break;
     }
