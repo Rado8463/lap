@@ -272,6 +272,7 @@ export const useConfigStore = defineStore('configStore', {
       upscaleMigratedToPhotos: false,   // the HQ results of the cache folder were moved next to the photos once
       upscaleCycleNotice: 'always',   // name of the result after [ / ] bottom right: 'always', 'never', 'noTooltip' (only when the info tooltip does not show it)
       upscalerIdleMinutes: 10,  // ... and end it after this many minutes without a photo (0 = never)
+      toolbarIconsOnlyPinned: true, // Image Viewer: the pinned full screen toolbar shows only its icons (no background) while the cursor is elsewhere
       hideCursorIdle: true,     // Image Viewer: hide the mouse cursor after it rests for a moment (shown again by moving it)
       zoomPixelated: true,      // zoom above 100 %: show hard pixel edges (nearest neighbour, like Photoshop) instead of smoothing
       hybridTileSharpness: 20,  // sharpening (0-100) of the zoomed tiles of big JPEG/TIFF/PSD (rendered 1:1, they need less than the preview)

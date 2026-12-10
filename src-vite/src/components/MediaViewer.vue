@@ -1344,7 +1344,11 @@ const computedToolbarClass = computed(() => {
   const commonClasses = 'absolute z-80 h-10 flex flex-row items-center justify-center select-none';
 
   if (isFullScreen.value) {
-    const floatingClasses = 'left-1/2 top-4 -translate-x-1/2 px-2 rounded-box bg-base-100/30 hover:bg-base-100/70 transition-[opacity,transform] duration-300 ease-in-out';
+    // Pinned (Settings: toolbarIconsOnlyPinned): only the icons while the cursor is elsewhere, the background comes
+    // back under the cursor (and while one of its menus is open).
+    const iconsOnly = config.settings.toolbarIconsOnlyPinned !== false && config.mediaViewer.fullScreenToolbarPinned === true && !hasOpenMenu.value;
+    const background = iconsOnly ? 'bg-transparent toolbar-icons-only' : 'bg-base-100/30';
+    const floatingClasses = `left-1/2 top-4 -translate-x-1/2 px-2 rounded-box ${background} hover:bg-base-100/70 transition-[opacity,transform,background-color] duration-300 ease-in-out`;
     return `${commonClasses} ${floatingClasses} ${fullScreenToolbarVisible.value ? 'opacity-100' : 'opacity-0'}`;
   }
 
@@ -1669,6 +1673,10 @@ const singleFileMenuItems = computed(() => {
 </script>
 
 <style scoped>
+/* Pinned full screen toolbar without its background: a soft shadow keeps the icons readable on the photo. */
+.toolbar-icons-only:not(:hover) :deep(svg) {
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.9)) drop-shadow(0 0 3px rgb(0 0 0 / 0.6));
+}
 /* Disable text selection while dragging */
 * {
   user-select: none;

@@ -1864,6 +1864,8 @@
       "zoom_pixelated_hint": "Zoomed above 100 %, every photo pixel is shown as a hard-edged block (nearest neighbour, like Photoshop) instead of being smoothed. Good for checking detail and focus.",
       "hide_cursor_idle": "Hide the mouse cursor when idle",
       "hide_cursor_idle_hint": "In the Image Viewer the mouse cursor disappears after it rests for about 2 seconds and returns as soon as you move it.",
+      "toolbar_icons_only": "Pinned toolbar: icons only",
+      "toolbar_icons_only_hint": "When the top toolbar of the full screen Image Viewer is pinned, only its icons are shown while the mouse cursor is elsewhere; the background returns when you point at it.",
       "upscaler_auto": "Upscale small photos automatically",
       "upscaler_auto_hint": "Photos noticeably smaller than the screen (e.g. downloads from Pinterest) are enlarged by the program below when you open them. The photo is shown at once and the sharper version fades in when it is ready; results are kept on disk. Off = only by shortcut or the toolbar button.",
       "upscaler_program": "Upscaler program",
