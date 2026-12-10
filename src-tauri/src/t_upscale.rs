@@ -29,6 +29,14 @@ const CUSTOM_INFIX: &str = "-c-";
 const CUSTOM_ASPECT_TOLERANCE: f64 = 0.02;
 /// Results of manual jobs (the better model) are kept for good: the cache limits never remove them.
 const KEPT_SUFFIX: &str = "-hq";
+/// The HQ results (manual models, custom results) can be stored next to the photos, in this hidden subfolder of
+/// the photo's folder (Lap skips dot folders when it scans), named after the photo and the model:
+/// `photo.jpg_seedvr2-7b-fp8@4.jpg`, `photo.jpg_custom_SUPIR-v0F#42@3.91.jpg`. They go with the photos into
+/// backups and survive a new Windows. The setting chooses where new results go; both places are always read.
+const SIDE_FOLDER: &str = ".lap-upscaled";
+const SIDE_CUSTOM: &str = "custom_";
+/// Settings > Upscaling: new HQ results next to the photos (true) or in the cache folder of Lap (false).
+static SIDE_STORAGE: AtomicBool = AtomicBool::new(true);
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +97,128 @@ fn cache_key(file_path: &str, settings: &UpscaleSettings) -> Option<String> {
     cache_key_with(file_path, settings, false)
 }
 
+fn side_storage() -> bool {
+    SIDE_STORAGE.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+pub fn upscale_set_storage(next_to_photos: bool) {
+    SIDE_STORAGE.store(next_to_photos, Ordering::SeqCst);
+}
+
+/// Characters a Windows file name cannot hold are replaced.
+fn file_name_safe(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .collect();
+    cleaned.trim().trim_end_matches('.').to_string()
+}
+
+/// `name` without `prefix`, the case ignored (Windows file names).
+fn strip_prefix_ci<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
+    let len = prefix.len();
+    if name.len() >= len && name.is_char_boundary(len) && name[..len].to_lowercase() == prefix.to_lowercase() {
+        Some(&name[len..])
+    } else {
+        None
+    }
+}
+
+fn side_dir(file_path: &str) -> Option<PathBuf> {
+    Path::new(file_path).parent().map(|folder| folder.join(SIDE_FOLDER))
+}
+
+fn photo_file_name(file_path: &str) -> Option<String> {
+    Path::new(file_path).file_name().and_then(|n| n.to_str()).map(|n| n.to_string())
+}
+
+/// `photo.jpg_seedvr2-7b-fp8@4.jpg`: the model with its scale (as written in Settings, e.g. `seedvr2-3b@3`).
+fn side_model_name(file_path: &str, settings: &UpscaleSettings) -> Option<String> {
+    let photo = photo_file_name(file_path)?;
+    Some(format!("{photo}_{}@{}.jpg", file_name_safe(settings.model.trim()), settings.scale))
+}
+
+fn side_model_path(file_path: &str, settings: &UpscaleSettings) -> Option<PathBuf> {
+    Some(side_dir(file_path)?.join(side_model_name(file_path, settings)?))
+}
+
+fn side_custom_prefix(file_path: &str) -> Option<String> {
+    Some(format!("{}_{SIDE_CUSTOM}", photo_file_name(file_path)?))
+}
+
+fn side_custom_path(file_path: &str, label: &str) -> Option<PathBuf> {
+    Some(side_dir(file_path)?.join(format!("{}{label}.jpg", side_custom_prefix(file_path)?)))
+}
+
+/// Creates the hidden subfolder next to the photo.
+fn ensure_side_dir(dir: &Path) -> Result<(), String> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("folder {}: {e}", dir.display()))?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("attrib").arg("+h").arg(dir).creation_flags(0x0800_0000).status();
+    }
+    Ok(())
+}
+
+/// Moves a file, also to another drive (copy, then delete).
+fn move_any(from: &Path, to: &Path) -> Result<(), String> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(from, to).map_err(|e| format!("copy: {e}"))?;
+    if let Err(e) = std::fs::remove_file(from) {
+        let _ = std::fs::remove_file(to);
+        return Err(format!("remove: {e}"));
+    }
+    Ok(())
+}
+
+/// Moves a result of the cache folder next to the photo (nothing when one is there already: the cache copy is
+/// then dropped). Returns the path of the result next to the photo.
+fn move_to_side(from: &Path, to: &Path) -> Option<PathBuf> {
+    if usable_result(to) {
+        let _ = std::fs::remove_file(from);
+        return Some(to.to_path_buf());
+    }
+    ensure_side_dir(to.parent()?).ok()?;
+    move_any(from, to).ok().map(|_| to.to_path_buf())
+}
+
+/// Names of the files in the hidden subfolders, read once per folder (lower case; Windows names ignore the case).
+#[derive(Default)]
+struct SideIndex {
+    folders: HashMap<PathBuf, std::collections::HashSet<String>>,
+}
+
+impl SideIndex {
+    fn names(&mut self, file_path: &str) -> Option<&std::collections::HashSet<String>> {
+        let dir = side_dir(file_path)?;
+        if !self.folders.contains_key(&dir) {
+            let names = std::fs::read_dir(&dir)
+                .map(|read| read.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect())
+                .unwrap_or_default();
+            self.folders.insert(dir.clone(), names);
+        }
+        self.folders.get(&dir)
+    }
+
+    fn has_model(&mut self, file_path: &str, settings: &UpscaleSettings) -> bool {
+        let Some(name) = side_model_name(file_path, settings) else { return false };
+        self.names(file_path).is_some_and(|names| names.contains(&name.to_lowercase()))
+    }
+
+    fn has_custom(&mut self, file_path: &str) -> bool {
+        let Some(prefix) = side_custom_prefix(file_path) else { return false };
+        let prefix = prefix.to_lowercase();
+        self.names(file_path).is_some_and(|names| names.iter().any(|n| n.starts_with(&prefix) && n.ends_with(".jpg")))
+    }
+}
+
 fn usable_result(path: &Path) -> bool {
     std::fs::metadata(path).map(|m| m.len() > 1024).unwrap_or(false)
 }
@@ -96,6 +226,15 @@ fn usable_result(path: &Path) -> bool {
 /// The cached result of a photo and a model: the kept file first, then the plain one. A result that was named
 /// by the older rule (the arguments in the key) is renamed to the current name when it is found.
 fn resolve_cached(dir: &Path, file_path: &str, settings: &UpscaleSettings) -> Option<PathBuf> {
+    // The result next to the photo first (it stays valid when the photo is edited).
+    if let Some(side) = side_model_path(file_path, settings).filter(|p| usable_result(p)) {
+        return Some(side);
+    }
+    resolve_in_cache(dir, file_path, settings)
+}
+
+/// The result in the cache folder of Lap only.
+fn resolve_in_cache(dir: &Path, file_path: &str, settings: &UpscaleSettings) -> Option<PathBuf> {
     let key = cache_key(file_path, settings)?;
     let names = |key: &str| [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")];
     if let Some(found) = names(&key).iter().map(|name| dir.join(name)).find(|path| usable_result(path)) {
@@ -484,7 +623,9 @@ async fn run_conversion(settings: &UpscaleSettings, args: &[String], prefix: &[S
 async fn run_program(file_path: &str, settings: &UpscaleSettings, target: &Path, dir: &Path) -> Result<(), String> {
     let work = dir.join("work");
     std::fs::create_dir_all(&work).map_err(|e| format!("work folder: {e}"))?;
-    let stem = target.file_stem().and_then(|s| s.to_str()).unwrap_or("job");
+    // Plain characters only (a result next to the photo has the photo's name and the model in its name).
+    let stem: String = target.file_stem().and_then(|s| s.to_str()).unwrap_or("job")
+        .chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(80).collect();
     let input = work.join(format!("{stem}-in.png"));
     let output = work.join(format!("{stem}-out.png"));
 
@@ -586,12 +727,29 @@ async fn upscale_cached_or_run(file_path: &str, settings: &UpscaleSettings, cach
     }
     let key = cache_key(file_path, settings).ok_or_else(|| "file not found".to_string())?;
     let dir = cache_dir()?;
-    let _ = resolve_cached(&dir, file_path, settings);   // brings a result with the older name to the current one
+    let _ = resolve_in_cache(&dir, file_path, settings);   // brings a result with the older name to the current one
     let plain = dir.join(format!("{key}.jpg"));
     let kept = dir.join(format!("{key}{KEPT_SUFFIX}.jpg"));
-    // Manual jobs write the file that is never pruned; a result is looked for under both names.
-    let target = if manual { kept.clone() } else { plain.clone() };
+    let side = side_model_path(file_path, settings);
+    // The result next to the photo is read first.
+    if let Some(side) = side.as_ref() {
+        if let Ok(bytes) = tokio::fs::read(side).await {
+            if bytes.len() > 1024 {
+                return Ok(bytes);
+            }
+        }
+    }
+    // Manual jobs write the file that is never pruned (next to the photo when the setting says so, the cache folder
+    // when that folder cannot be written); a result is looked for under both names.
+    let side_target = if manual && side_storage() { side.clone() } else { None };
     if let Some(bytes) = read_cached(&plain, &kept, manual).await {
+        // A kept result of the cache folder moves next to the photo when the photo is shown with this model.
+        if let Some(side) = side_target.as_ref() {
+            if usable_result(&kept) {
+                let (from, to) = (kept.clone(), side.clone());
+                let _ = tauri::async_runtime::spawn_blocking(move || move_to_side(&from, &to)).await;
+            }
+        }
         return Ok(bytes);
     }
     if cached_only {
@@ -623,9 +781,22 @@ async fn upscale_cached_or_run(file_path: &str, settings: &UpscaleSettings, cach
             return Err("cancelled".to_string());
         }
         // Another job may have produced the same result while this one waited.
+        if let Some(side) = side.as_ref() {
+            if let Ok(bytes) = tokio::fs::read(side).await {
+                if bytes.len() > 1024 {
+                    return Ok(bytes);
+                }
+            }
+        }
         if let Some(bytes) = read_cached(&plain, &kept, manual).await {
             return Ok(bytes);
         }
+        // The hidden folder is made only when a result is really written into it.
+        let target = match side_target.as_ref().filter(|p| p.parent().is_some_and(|d| ensure_side_dir(d).is_ok())) {
+            Some(path) => path.clone(),
+            None if manual => kept.clone(),
+            None => plain.clone(),
+        };
         run_program(file_path, settings, &target, &dir).await?;
         let bytes = tokio::fs::read(&target).await.map_err(|e| format!("read result: {e}"))?;
         let _ = tauri::async_runtime::spawn_blocking(prune_cache).await;
@@ -675,10 +846,10 @@ pub async fn upscale_image(
 /// Deletes the saved result of one model for one photo (the viewer menu); returns whether a file was removed.
 #[tauri::command]
 pub fn upscale_delete_result(file_path: String, settings: UpscaleSettings) -> bool {
-    let (Ok(dir), Some(key)) = (cache_dir(), cache_key(&file_path, &settings)) else { return false };
+    let mut removed = side_model_path(&file_path, &settings).is_some_and(|p| std::fs::remove_file(p).is_ok());
+    let (Ok(dir), Some(key)) = (cache_dir(), cache_key(&file_path, &settings)) else { return removed };
     let mut keys = vec![key];
     keys.extend(cache_key_with(&file_path, &settings, true));
-    let mut removed = false;
     for key in keys {
         for name in [format!("{key}{KEPT_SUFFIX}.jpg"), format!("{key}.jpg")] {
             removed |= std::fs::remove_file(dir.join(name)).is_ok();
@@ -711,9 +882,8 @@ pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quali
             resolve_cached(&dir, &file_path, settings).map(|path| path.to_string_lossy().into_owned())
         };
         // The custom result the photo shows last (the viewer remembers it per photo) comes first.
-        if let (Some(key), Some(label)) = (photo_key(&file_path), custom_label.as_deref().filter(|l| !l.is_empty())) {
-            let path = custom_path(&dir, &key, label);
-            if usable_result(&path) {
+        if let Some(label) = custom_label.as_deref().filter(|l| !l.is_empty()) {
+            if let Some(path) = find_custom(&dir, &file_path, label) {
                 return Ok(Some(path.to_string_lossy().into_owned()));
             }
         }
@@ -722,8 +892,8 @@ pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quali
             return Ok(Some(found));
         }
         // A custom result (added by the user) is better than the one of the fast model.
-        if let (Some(key), Some(label)) = (photo_key(&file_path), custom_labels(&dir, &file_path).first()) {
-            return Ok(Some(custom_path(&dir, &key, label).to_string_lossy().into_owned()));
+        if let Some(path) = custom_labels(&dir, &file_path).first().and_then(|label| find_custom(&dir, &file_path, label)) {
+            return Ok(Some(path.to_string_lossy().into_owned()));
         }
         Ok(find(&fast))
     })
@@ -773,27 +943,65 @@ fn custom_path(dir: &Path, key: &str, label: &str) -> PathBuf {
     dir.join(format!("{key}{CUSTOM_INFIX}{label}{KEPT_SUFFIX}.jpg"))
 }
 
-/// The labels of the custom results of a photo, sorted.
+/// The labels of the custom results of a photo (next to the photo and in the cache folder), sorted.
 fn custom_labels(dir: &Path, file_path: &str) -> Vec<String> {
-    let Some(key) = photo_key(file_path) else { return Vec::new() };
-    let prefix = format!("{key}{CUSTOM_INFIX}");
-    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut labels: Vec<String> = read
-        .flatten()
-        .filter(|e| usable_result(&e.path()))
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let rest = name.strip_prefix(&prefix)?;
-            let label = rest.strip_suffix(&format!("{KEPT_SUFFIX}.jpg"))?;
-            Some(label.to_string())
-        })
-        .collect();
+    let mut labels: Vec<String> = Vec::new();
+    if let (Some(side), Some(prefix)) = (side_dir(file_path), side_custom_prefix(file_path)) {
+        if let Ok(read) = std::fs::read_dir(&side) {
+            for entry in read.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let label = strip_prefix_ci(&name, &prefix).and_then(|rest| rest.strip_suffix(".jpg").or_else(|| rest.strip_suffix(".JPG")));
+                if let Some(label) = label.filter(|l| !l.is_empty()) {
+                    if usable_result(&entry.path()) {
+                        labels.push(label.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(key) = photo_key(file_path) {
+        let prefix = format!("{key}{CUSTOM_INFIX}");
+        if let Ok(read) = std::fs::read_dir(dir) {
+            for entry in read.flatten().filter(|e| usable_result(&e.path())) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if let Some(label) = name.strip_prefix(&prefix).and_then(|rest| rest.strip_suffix(&format!("{KEPT_SUFFIX}.jpg"))) {
+                    if !labels.iter().any(|l| l.eq_ignore_ascii_case(label)) {
+                        labels.push(label.to_string());
+                    }
+                }
+            }
+        }
+    }
     labels.sort_by_key(|l| l.to_lowercase());
     labels
 }
 
-fn has_custom(dir: &Path, file_path: &str) -> bool {
-    !custom_labels(dir, file_path).is_empty()
+/// The file of one custom result: next to the photo first, then the cache folder.
+fn find_custom(dir: &Path, file_path: &str, label: &str) -> Option<PathBuf> {
+    if let Some(side) = side_custom_path(file_path, label).filter(|p| usable_result(p)) {
+        return Some(side);
+    }
+    let path = custom_path(dir, &photo_key(file_path)?, label);
+    usable_result(&path).then_some(path)
+}
+
+/// Photo keys that have a custom result in the cache folder (read once for many photos).
+fn cache_custom_keys(dir: &Path) -> std::collections::HashSet<String> {
+    std::fs::read_dir(dir)
+        .map(|read| {
+            read.flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let at = name.find(CUSTOM_INFIX)?;
+                    Some(name[..at].to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn has_custom_in_cache(keys: &std::collections::HashSet<String>, file_path: &str) -> bool {
+    !keys.is_empty() && photo_key(file_path).is_some_and(|key| keys.contains(&key))
 }
 
 #[derive(serde::Serialize)]
@@ -827,7 +1035,13 @@ fn add_custom_one(dir: &Path, key: &str, file_path: &str, source: &str, photo_si
     if (ratio(size) / ratio(photo_size) - 1.0).abs() > CUSTOM_ASPECT_TOLERANCE {
         return fail(format!("aspect ratio differs: {}x{} vs {}x{}", size.0, size.1, photo_size.0, photo_size.1));
     }
-    match store_output_with_quality(Path::new(source), &custom_path(dir, key, &label), CUSTOM_JPEG_QUALITY) {
+    let side = if side_storage() {
+        side_custom_path(file_path, &label).filter(|p| p.parent().is_some_and(|d| ensure_side_dir(d).is_ok()))
+    } else {
+        None
+    };
+    let target = side.unwrap_or_else(|| custom_path(dir, key, &label));
+    match store_output_with_quality(Path::new(source), &target, CUSTOM_JPEG_QUALITY) {
         Ok(_) => CustomAddResult { label: label.clone(), ok: true, error: String::new() },
         Err(e) => fail(e),
     }
@@ -856,8 +1070,7 @@ pub async fn upscale_list_custom(file_path: String) -> Result<Vec<String>, Strin
 /// One custom result (JPEG bytes).
 #[tauri::command]
 pub async fn upscale_custom_bytes(file_path: String, label: String) -> Result<tauri::ipc::Response, String> {
-    let key = photo_key(&file_path).ok_or_else(|| "file not found".to_string())?;
-    let path = custom_path(&cache_dir()?, &key, &label);
+    let path = find_custom(&cache_dir()?, &file_path, &label).ok_or_else(|| "not cached".to_string())?;
     let bytes = tokio::fs::read(&path).await.map_err(|_| "not cached".to_string())?;
     if bytes.len() <= 1024 {
         return Err("not cached".to_string());
@@ -868,13 +1081,11 @@ pub async fn upscale_custom_bytes(file_path: String, label: String) -> Result<ta
 
 #[tauri::command]
 pub fn upscale_delete_custom(file_path: String, label: String) -> bool {
-    let (Ok(dir), Some(key)) = (cache_dir(), photo_key(&file_path)) else { return false };
-    std::fs::remove_file(custom_path(&dir, &key, &label)).is_ok()
-}
-
-/// A usable result of this model for the photo is in the cache folder (kept or plain name).
-fn cached_result_exists(dir: &Path, path: &str, settings: &UpscaleSettings) -> bool {
-    resolve_cached(dir, path, settings).is_some()
+    let mut removed = side_custom_path(&file_path, &label).is_some_and(|p| std::fs::remove_file(p).is_ok());
+    if let (Ok(dir), Some(key)) = (cache_dir(), photo_key(&file_path)) {
+        removed |= std::fs::remove_file(custom_path(&dir, &key, &label)).is_ok();
+    }
+    removed
 }
 
 /// Whether the cache folder holds any usable result at all (then the photos have to be looked at one by one).
@@ -888,6 +1099,118 @@ fn cache_has_results(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrateResult {
+    pub moved: usize,
+    pub failed: usize,
+}
+
+/// Moves the HQ results (manual models, custom results) of the cache folder next to the photos of the catalog
+/// (the hidden subfolder, see `SIDE_FOLDER`). Results of photos that are not in the catalog stay in the cache folder
+/// (still shown; one moves when its photo is shown with that model).
+#[tauri::command]
+pub async fn upscale_migrate_to_photos(quality: Option<Vec<UpscaleSettings>>) -> Result<MigrateResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = cache_dir()?;
+        let kept_suffix = format!("{KEPT_SUFFIX}.jpg");
+        let names: std::collections::HashSet<String> = std::fs::read_dir(&dir)
+            .map(|read| {
+                read.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.ends_with(&kept_suffix))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut result = MigrateResult { moved: 0, failed: 0 };
+        if names.is_empty() {
+            return Ok(result);
+        }
+        // Custom results by photo key.
+        let mut custom: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        for name in &names {
+            if let Some(at) = name.find(CUSTOM_INFIX) {
+                let label = name[at + CUSTOM_INFIX.len()..name.len() - kept_suffix.len()].to_string();
+                custom.entry(name[..at].to_string()).or_default().push((name.clone(), label));
+            }
+        }
+        let models = quality.unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        let mut count = |ok: bool| if ok { result.moved += 1 } else { result.failed += 1 };
+        for path in crate::t_sqlite::AFile::get_all_file_paths()? {
+            if !seen.insert(path.to_lowercase()) || !Path::new(&path).is_file() {
+                continue;
+            }
+            for model in &models {
+                let Some(side) = side_model_path(&path, model) else { continue };
+                for key in [cache_key(&path, model), cache_key_with(&path, model, true)].into_iter().flatten() {
+                    let name = format!("{key}{kept_suffix}");
+                    if names.contains(&name) {
+                        count(move_to_side(&dir.join(&name), &side).is_some());
+                        break;
+                    }
+                }
+            }
+            if !custom.is_empty() {
+                if let Some(list) = photo_key(&path).and_then(|key| custom.get(&key)) {
+                    for (name, label) in list {
+                        if let Some(side) = side_custom_path(&path, label) {
+                            count(move_to_side(&dir.join(name), &side).is_some());
+                        }
+                    }
+                }
+            }
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A photo was moved or renamed (by Lap): its results next to it go with it.
+pub fn photo_moved(old: &Path, new: &Path) {
+    let (Some(old_s), Some(new_s)) = (old.to_str(), new.to_str()) else { return };
+    let (Some(old_dir), Some(new_dir)) = (side_dir(old_s), side_dir(new_s)) else { return };
+    let (Some(old_name), Some(new_name)) = (photo_file_name(old_s), photo_file_name(new_s)) else { return };
+    let Ok(read) = std::fs::read_dir(&old_dir) else { return };
+    let prefix = format!("{old_name}_");
+    for entry in read.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = strip_prefix_ci(&name, &prefix) else { continue };
+        let target = new_dir.join(format!("{new_name}_{rest}"));
+        if ensure_side_dir(&new_dir).is_ok() {
+            if let Err(e) = move_any(&entry.path(), &target) {
+                eprintln!("upscale: could not move {}: {e}", entry.path().display());
+            }
+        }
+    }
+    remove_side_dir_if_empty(&old_dir);
+}
+
+/// A photo was deleted (by Lap): its results next to it are deleted the same way (to the recycle bin or for good).
+pub fn photo_deleted(path: &Path, permanently: bool) {
+    if path.exists() {
+        return;
+    }
+    let Some(path_s) = path.to_str() else { return };
+    let (Some(dir), Some(name)) = (side_dir(path_s), photo_file_name(path_s)) else { return };
+    let Ok(read) = std::fs::read_dir(&dir) else { return };
+    let prefix = format!("{name}_");
+    for entry in read.flatten() {
+        if strip_prefix_ci(&entry.file_name().to_string_lossy(), &prefix).is_some() {
+            let file = entry.path().to_string_lossy().into_owned();
+            let _ = if permanently { std::fs::remove_file(&file).map_err(|e| e.to_string()) } else { crate::t_utils::trash_path(&file) };
+        }
+    }
+    remove_side_dir_if_empty(&dir);
+}
+
+fn remove_side_dir_if_empty(dir: &Path) {
+    if std::fs::read_dir(dir).map(|mut read| read.next().is_none()).unwrap_or(false) {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
 /// Brings the `upscaled` flag of the photos of the current view (the same query as the file list, without the
 /// upscaled filter) in line with the upscaler cache, so the "upscaled" filter and grouping can be done by the
 /// database. A photo counts as upscaled when the fast model or any of the better models has a result for it.
@@ -899,7 +1222,9 @@ pub async fn upscale_sync_flags(params: crate::t_sqlite::QueryParams, fast: Upsc
         let dir = cache_dir()?;
         let mut models: Vec<UpscaleSettings> = quality.unwrap_or_default();
         models.push(fast);
-        let upscaled: Vec<bool> = if files.is_empty() || !cache_has_results(&dir) {
+        let in_cache = cache_has_results(&dir);
+        let custom_keys = if in_cache { cache_custom_keys(&dir) } else { Default::default() };
+        let upscaled: Vec<bool> = if files.is_empty() {
             vec![false; files.len()]
         } else {
             // One stat per photo; spread over a few threads for big views.
@@ -910,9 +1235,13 @@ pub async fn upscale_sync_flags(params: crate::t_sqlite::QueryParams, fast: Upsc
                 for (part, out) in files.chunks(chunk).zip(result.chunks_mut(chunk)) {
                     let dir = &dir;
                     let models = &models;
+                    let custom_keys = &custom_keys;
                     scope.spawn(move || {
+                        let mut side = SideIndex::default();
                         for ((_, path), flag) in part.iter().zip(out.iter_mut()) {
-                            *flag = models.iter().any(|m| cached_result_exists(dir, path, m)) || has_custom(dir, path);
+                            *flag = side.has_custom(path)
+                                || models.iter().any(|m| side.has_model(path, m))
+                                || (in_cache && (models.iter().any(|m| resolve_in_cache(dir, path, m).is_some()) || has_custom_in_cache(custom_keys, path)));
                         }
                     });
                 }
@@ -936,11 +1265,16 @@ pub async fn upscale_cache_levels(file_paths: Vec<String>, fast: UpscaleSettings
     let include_custom = include_custom.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(move || {
         let dir = cache_dir()?;
-        let exists = |path: &str, settings: &UpscaleSettings| resolve_cached(&dir, path, settings).is_some();
+        let in_cache = cache_has_results(&dir);
+        let custom_keys = if in_cache { cache_custom_keys(&dir) } else { Default::default() };
+        let side = std::cell::RefCell::new(SideIndex::default());
+        let exists = |path: &str, settings: &UpscaleSettings| {
+            side.borrow_mut().has_model(path, settings) || (in_cache && resolve_in_cache(&dir, path, settings).is_some())
+        };
         Ok(file_paths
             .iter()
             .map(|path| match &quality {
-                _ if include_custom && has_custom(&dir, path) => 2,
+                _ if include_custom && (side.borrow_mut().has_custom(path) || has_custom_in_cache(&custom_keys, path)) => 2,
                 Some(models) if models.iter().any(|q| exists(path, q)) => 2,
                 Some(_) => u8::from(exists(path, &fast)),
                 None => if exists(path, &fast) { 2 } else { 0 },

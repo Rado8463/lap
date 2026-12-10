@@ -116,6 +116,14 @@ export async function upscaleResultPath(path: string): Promise<string | null> {
   }
 }
 
+// Moves the HQ results of the cache folder next to their photos (the hidden .lap-upscaled subfolders).
+export async function migrateUpscaledToPhotos(settings: any): Promise<{ moved: number; failed: number }> {
+  const qualityModels = upscalerQualityModels(settings);
+  return await invoke<{ moved: number; failed: number }>('upscale_migrate_to_photos', {
+    quality: qualityModels.length > 0 ? qualityModels.map((model) => getUpscalerSettings(settings, true, model)) : null,
+  });
+}
+
 // Refreshes the "upscaled" flag of the photos of a view (the query the file list uses) from the cache folder, so the
 // upscaled filter and grouping can be done by the database. Resolves to false when it could not be done.
 export async function syncUpscaledFlags(params: any): Promise<boolean> {

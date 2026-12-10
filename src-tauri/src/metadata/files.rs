@@ -494,6 +494,8 @@ pub(crate) struct Guard {
     committed: bool,
     cleanup_sources: bool,
     affected: Vec<PathBuf>,
+    /// The media that move (old, new): their upscaled results next to them go with them on commit.
+    media: Vec<(PathBuf, PathBuf)>,
 }
 impl Guard {
     pub(crate) fn new<'a>(
@@ -551,6 +553,7 @@ impl Guard {
             committed: false,
             cleanup_sources: operation == Operation::Move,
             affected,
+            media: mappings.iter().map(|(old, new)| (old.to_path_buf(), new.to_path_buf())).collect(),
         };
         for plan in planning.plans {
             let info = fs::symlink_metadata(&plan.old).map_err(|e| e.to_string())?;
@@ -599,6 +602,13 @@ impl Guard {
     }
     fn finish(mut self, mut cache: Option<&mut Cache>) {
         self.committed = true;
+        if self.cleanup_sources {
+            for (old, new) in &self.media {
+                if old != new {
+                    crate::t_upscale::photo_moved(old, new);
+                }
+            }
+        }
         if !self.cleanup_sources {
             crate::metadata::xmp::sidecars_changed(&self.affected);
             return;
@@ -710,6 +720,7 @@ pub(crate) fn delete_orphans_protected<'a>(
         if fs::symlink_metadata(media).is_ok() {
             continue;
         }
+        crate::t_upscale::photo_deleted(media, permanently);
         let folder = parent(media);
         if !directories.contains_key(folder) {
             match Directory::read(folder) {

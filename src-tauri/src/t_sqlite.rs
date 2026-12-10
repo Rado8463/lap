@@ -6481,6 +6481,25 @@ impl AFile {
         Ok(changed)
     }
 
+    /// Paths of every file of the catalog (all albums), for moving the upscaled results next to the photos.
+    pub fn get_all_file_paths() -> Result<Vec<String>, String> {
+        let conn = open_conn()?;
+        let mut stmt = conn
+            .prepare("SELECT b.path, a.name FROM afiles a JOIN afolders b ON a.folder_id = b.id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get::<_, Option<String>>(0)?.unwrap_or_default(), row.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        let mut files = Vec::new();
+        for row in rows {
+            let (folder, name) = row.map_err(|e| e.to_string())?;
+            if !folder.is_empty() {
+                files.push(t_utils::get_file_path(&folder, &name));
+            }
+        }
+        Ok(files)
+    }
+
     /// Clears the upscaled flag of every file (the upscaler cache was emptied).
     pub fn clear_upscaled_flags() -> Result<usize, String> {
         let conn = open_conn()?;

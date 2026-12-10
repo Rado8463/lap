@@ -11,7 +11,7 @@ import { initializeOriginalMedia } from '@/common/utils'
 import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneProcess, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
 import { setShortcutOverrides } from '@/common/shortcuts'
 import { SETTINGS_TAB } from '@/common/constants'
-import { setUpscaleLevel, resetUpscaleLevels } from '@/common/upscaleBadges'
+import { setUpscaleLevel, resetUpscaleLevels, migrateUpscaledToPhotos } from '@/common/upscaleBadges'
 import { getSystemRegionLocale } from '@/common/api'
 import 'cally'
 import router from '@/common/router'
@@ -159,6 +159,22 @@ if (isMainWindow || standaloneViewer.value) {
   if (Number.isFinite(savedPngMp) && savedPngMp > 0 && savedPngMp !== 4) {
     void invoke('set_png_backend_min_pixels', { pixels: Math.round(savedPngMp * 1_000_000) }).catch(() => {})
   }
+}
+// Where new HQ upscaled results go (next to the photos or the cache folder of Lap); the backend starts with "next to the photos".
+if (isMainWindow || standaloneViewer.value) {
+  void invoke('upscale_set_storage', { nextToPhotos: config.settings.upscaleStoreNextToPhotos !== false }).catch(() => {})
+}
+// Once: the HQ results that are in the cache folder move next to their photos (a while after the start).
+if (isMainWindow && config.settings.upscaleStoreNextToPhotos !== false && config.settings.upscaleMigratedToPhotos !== true
+    && String(config.settings.upscalerProgram || '').trim() !== '') {
+  setTimeout(() => {
+    void migrateUpscaledToPhotos(config.settings)
+      .then((result) => {
+        config.settings.upscaleMigratedToPhotos = true
+        if (result.moved || result.failed) console.info('upscaled results moved next to the photos:', result)
+      })
+      .catch((error) => console.error('upscale migration:', error))
+  }, 20000)
 }
 // The file type menu (All / Images / RAW / Videos) was removed: always list images (bit 1) and RAW (bit 4), no video.
 config.search.fileType = 5
@@ -462,6 +478,13 @@ if (isMainWindow || standaloneViewer.value) {
       config.settings[key] = event.payload
     })
   }
+  listen('settings-upscaleStoreNextToPhotos-changed', (event) => {
+    config.settings.upscaleStoreNextToPhotos = event.payload
+    void invoke('upscale_set_storage', { nextToPhotos: event.payload !== false }).catch(() => {})
+  })
+  listen('settings-upscaleMigratedToPhotos-changed', (event) => {
+    config.settings.upscaleMigratedToPhotos = event.payload
+  })
   listen('settings-upscaleCycleNotice-changed', (event) => {
     config.settings.upscaleCycleNotice = event.payload
   })

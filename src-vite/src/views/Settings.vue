@@ -1145,6 +1145,24 @@
               </div>
               <button class="btn btn-sm" @click="clearUpscalerCache">{{ $t('settings.image_view.upscaler_cache_clear') }}</button>
             </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscale_next_to_photos') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscale_next_to_photos_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.upscaleStoreNextToPhotos" />
+            </div>
+            <div v-if="config.settings.upscaleStoreNextToPhotos !== false" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscale_move_to_photos') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscale_move_to_photos_hint') }}
+                </div>
+              </div>
+              <button class="btn btn-sm" :disabled="upscaleMoving" @click="moveUpscaledToPhotos">{{ $t('settings.image_view.upscale_move_to_photos_button') }}</button>
+            </div>
           </div>
         </div>
 
@@ -1820,7 +1838,7 @@ import { formatFileSize, isLinux, isMac, isWin, SCALE_VALUES } from '@/common/ut
 import { useAppearance } from '@/composables/useAppearance';
 import { getShortcut, getShortcutLabels, getActiveBindings, getBindingSignature, setShortcutOverrides, SHORTCUTS, ShortcutActionId, ShortcutBinding, ShortcutModifier, ShortcutPlatform } from '@/common/shortcuts';
 import { useToast } from '@/common/toast';
-import { resetUpscaleLevels } from '@/common/upscaleBadges';
+import { resetUpscaleLevels, migrateUpscaledToPhotos } from '@/common/upscaleBadges';
 import { UPSCALER_DEFAULT_ARGS, UPSCALER_DEFAULT_MODEL, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
 import { IconClose, IconRestore } from '@/common/icons';
 
@@ -3183,6 +3201,27 @@ async function browseUpscalerModelDir() {
   const selected = await openDialog({ multiple: false, directory: true });
   if (typeof selected === 'string' && selected) config.settings.upscalerModelDir = selected;
 }
+const upscaleMoving = ref(false);
+async function moveUpscaledToPhotos() {
+  if (upscaleMoving.value) return;
+  upscaleMoving.value = true;
+  try {
+    const result = await migrateUpscaledToPhotos(config.settings);
+    config.settings.upscaleMigratedToPhotos = true;
+    if (result.failed > 0) toast.warning(t('settings.image_view.upscale_moved_failed', { count: result.moved, failed: result.failed }));
+    else toast.success(t('settings.image_view.upscale_moved', { count: result.moved }));
+  } catch (error) {
+    toast.error(String(error));
+  } finally {
+    upscaleMoving.value = false;
+  }
+}
+watch(() => config.settings.upscaleStoreNextToPhotos, (value) => {
+  emit('settings-upscaleStoreNextToPhotos-changed', value !== false);
+});
+watch(() => config.settings.upscaleMigratedToPhotos, (value) => {
+  emit('settings-upscaleMigratedToPhotos-changed', value === true);
+});
 async function clearUpscalerCache() {
   try {
     const removed = await invoke<number>('upscale_clear_cache');
