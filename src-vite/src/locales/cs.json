@@ -1862,6 +1862,8 @@
       "hide_cursor_idle_hint": "V prohlížeči obrázků kurzor myši zmizí, když asi 2 sekundy nehybně leží, a znovu se objeví hned po pohybu myší.",
       "toolbar_icons_only": "Připnutá lišta: jen ikony",
       "toolbar_icons_only_hint": "Když je horní lišta Image Vieweru na celé obrazovce připnutá, zobrazují se jen její ikony, dokud je kurzor myši jinde; pozadí se vrátí, když na ni ukážete.",
+      "toolbar_icons_shadow": "Stín pod ikonami lišty",
+      "toolbar_icons_shadow_hint": "Jemný tmavý stín pod ikonami připnuté lišty bez pozadí, pro lepší čitelnost na světlých fotkách.",
       "upscaler_auto": "Automaticky zvětšovat malé fotky",
       "upscaler_auto_hint": "Fotky výrazně menší než obrazovka (např. stažené z Pinterestu) zvětší při otevření program níže. Fotka se zobrazí hned a ostřejší verze se objeví, až bude hotová; výsledky se ukládají na disk. Vypnuto = jen zkratkou nebo tlačítkem v liště.",
       "upscaler_program": "Program pro zvětšování",

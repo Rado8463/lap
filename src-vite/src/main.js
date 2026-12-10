@@ -470,6 +470,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-zoomPixelated-changed', (event) => {
     config.settings.zoomPixelated = event.payload
   })
+  listen('settings-toolbarIconsShadow-changed', (event) => {
+    config.settings.toolbarIconsShadow = event.payload
+  })
   listen('settings-toolbarIconsOnlyPinned-changed', (event) => {
     config.settings.toolbarIconsOnlyPinned = event.payload
   })
