@@ -4025,12 +4025,15 @@ function getFitWidthScale(): number {
 // zoom in/out commands: 10, 20, 30, 50, 70, 100, 200 %, then larger steps.
 const ZOOM_STEPS = [0.1, 0.2, 0.3, 0.5, 0.7, 1, 2, 3, 4, 5, 7, 10];
 
-// The steps plus the "fit to width" zoom of the current image (when it is a sensible step).
+// The steps plus the "fit to width" zoom of the current image (when it is a sensible step). With an upscaled result
+// on screen the zoom is shown in pixels of the original photo (100 % = the original at 1:1, the result's scale is
+// `factor`), so the steps are multiplied by the factor: 70 % stays 70 % of the original and is not skipped.
 function getZoomSteps(dpr: number): number[] {
-  const steps = [...ZOOM_STEPS];
+  const factor = upscaledView.value?.factor || 1;
+  const steps = ZOOM_STEPS.map(step => step * factor);
   if (typeof getFitWidthScale === 'function') {
     const fitWidth = getFitWidthScale() * dpr;
-    if (fitWidth > 0.1 && fitWidth < 10 && !steps.some(step => Math.abs(step / fitWidth - 1) < 0.01)) {
+    if (fitWidth > 0.1 * factor && fitWidth < 10 * factor && !steps.some(step => Math.abs(step / fitWidth - 1) < 0.01)) {
       steps.push(fitWidth);
       steps.sort((a, b) => a - b);
     }
