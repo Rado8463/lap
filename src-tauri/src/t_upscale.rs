@@ -704,12 +704,19 @@ pub fn upscale_clear_cache() -> usize {
 /// The better (manual) models are tried first, in the given order (a kept result before a plain one), the fast
 /// model last. `None` when the photo has no result.
 #[tauri::command]
-pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quality: Option<Vec<UpscaleSettings>>) -> Result<Option<String>, String> {
+pub async fn upscale_result_path(file_path: String, fast: UpscaleSettings, quality: Option<Vec<UpscaleSettings>>, custom_label: Option<String>) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = cache_dir()?;
         let find = |settings: &UpscaleSettings| -> Option<String> {
             resolve_cached(&dir, &file_path, settings).map(|path| path.to_string_lossy().into_owned())
         };
+        // The custom result the photo shows last (the viewer remembers it per photo) comes first.
+        if let (Some(key), Some(label)) = (photo_key(&file_path), custom_label.as_deref().filter(|l| !l.is_empty())) {
+            let path = custom_path(&dir, &key, label);
+            if usable_result(&path) {
+                return Ok(Some(path.to_string_lossy().into_owned()));
+            }
+        }
         let better: Vec<&UpscaleSettings> = quality.iter().flatten().collect();
         if let Some(found) = better.into_iter().find_map(find) {
             return Ok(Some(found));

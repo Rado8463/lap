@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { ref } from 'vue';
 import { useConfigStore } from '@/stores/configStore';
-import { UPSCALER_SETTING_KEYS, upscalerConfigured, upscalerQualityModels, getUpscalerSettings } from '@/common/upscaler';
+import { UPSCALER_SETTING_KEYS, upscalerConfigured, upscalerQualityModels, getUpscalerSettings, getUpscaleChoice } from '@/common/upscaler';
 
 // 0 = no result, 1 = result of the fast (automatic) model, 2 = result of the better (manual) model, or the only model.
 export type UpscaleLevel = 0 | 1 | 2;
@@ -92,17 +92,24 @@ export function resetUpscaleLevels(notify = false) {
   if (notify) void emit('upscale-levels-reset').catch(() => {});
 }
 
-// Path of the upscaled result of a photo in the cache folder (a better model first, the fast model last), or null
-// when there is none.
+// Path of the upscaled result of a photo in the cache folder, or null when there is none: the result the viewer
+// showed last on this photo (remembered per photo) first, then a better model, the fast model last.
 export async function upscaleResultPath(path: string): Promise<string | null> {
   const settings = useConfigStore().settings as any;
   if (!path || !upscalerConfigured(settings)) return null;
   try {
+    const choice = getUpscaleChoice(path);
+    const customLabel = choice.startsWith('custom:') ? choice.slice('custom:'.length) : null;
     const qualityModels = upscalerQualityModels(settings);
+    if (choice && !customLabel && qualityModels.includes(choice)) {
+      qualityModels.splice(qualityModels.indexOf(choice), 1);
+      qualityModels.unshift(choice);
+    }
     return await invoke<string | null>('upscale_result_path', {
       filePath: path,
       fast: getUpscalerSettings(settings, false),
       quality: qualityModels.length > 0 ? qualityModels.map((model) => getUpscalerSettings(settings, true, model)) : null,
+      customLabel,
     });
   } catch {
     return null;
