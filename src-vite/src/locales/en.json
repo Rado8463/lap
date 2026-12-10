@@ -1762,7 +1762,8 @@
         "Auto",
         "Always show",
         "Always hide",
-        "With the mouse cursor"
+        "With the mouse cursor",
+        "Always show when the image is zoomed"
       ],
       "navigator_view__size": "Navigator size",
       "navigator_view_size_options": [

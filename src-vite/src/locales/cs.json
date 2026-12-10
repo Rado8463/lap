@@ -1760,7 +1760,8 @@
         "Automaticky",
         "Vždy zobrazit",
         "Vždy skrýt",
-        "S kurzorem myši"
+        "S kurzorem myši",
+        "Vždy zobrazit, když je obrázek přiblížen"
       ],
       "navigator_view__size": "Velikost navigátoru",
       "navigator_view_size_options": [

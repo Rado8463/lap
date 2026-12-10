@@ -520,6 +520,8 @@ const showNavigator = computed(() =>
   || (config.settings.navigatorViewMode === 0 && !props.suppressAutoNavigator && isGrabbing.value && navigatorAutoVisible.value)
   // 3: with the mouse cursor - shown (when zoomed in) while the cursor is visible, hidden together with it
   || (config.settings.navigatorViewMode === 3 && !props.suppressAutoNavigator && isGrabbing.value && !cursorHidden.value)
+  // 4: always shown while the photo is zoomed in beyond fit to screen (larger than the window), no auto-hide
+  || (config.settings.navigatorViewMode === 4 && !props.suppressAutoNavigator && isGrabbing.value)
 );
 let navigatorAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 const isResizingContainer = ref(false);
