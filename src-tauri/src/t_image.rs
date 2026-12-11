@@ -2988,6 +2988,11 @@ fn png_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>
 /// Screen-sized preview (long side `max_edge`) of a big JPEG or PNG for the viewer's hybrid
 /// mode. None means "not applicable": the caller then serves the original file.
 pub async fn get_fit_preview(file_path: &str, max_edge: u32, opts: FitOpts) -> Option<Vec<u8>> {
+    get_fit_preview_keep(file_path, max_edge, opts, false).await
+}
+
+/// Same; `keep`: the preview kept on disk is never pruned (a favourite or rated photo).
+pub async fn get_fit_preview_keep(file_path: &str, max_edge: u32, opts: FitOpts, keep: bool) -> Option<Vec<u8>> {
     if !(512..=16384).contains(&max_edge) {
         return None;
     }
@@ -2999,12 +3004,13 @@ pub async fn get_fit_preview(file_path: &str, max_edge: u32, opts: FitOpts) -> O
     let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: opts.disk, hq: opts.hq };
     // The "fit-" prefix means the preview is also kept on disk, "fitm-" memory only.
     let tag = format!(
-        "{}-{}-{}-{}-{}",
+        "{}-{}-{}-{}-{}{}",
         if opts.disk { "fit" } else { "fitm" },
         max_edge,
         bg,
         opts.sharp,
-        opts.filter
+        opts.filter,
+        if keep && opts.disk { FIT_KEEP_MARK } else { "" }
     );
     match ext.as_str() {
         "jpg" | "jpeg" | "jpe" => {
@@ -3050,6 +3056,22 @@ async fn png_viewer_preview(file_path: &str) -> Option<Vec<u8>> {
 }
 
 const FIT_DISK_CACHE_MAX_FILES: usize = 400;
+/// End of a fit-preview tag: the preview on disk is kept for good (favourite or rated photo). Not part of its identity:
+/// the file is `<hash>-k.jpg` instead of `<hash>.jpg`, renamed when the photo gains or loses its rating / favourite.
+const FIT_KEEP_MARK: &str = "|keep";
+const FIT_KEEP_SUFFIX: &str = "-k";
+
+fn fit_keep_path(path: &std::path::Path) -> std::path::PathBuf {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("fit");
+    path.with_file_name(format!("{stem}{FIT_KEEP_SUFFIX}.jpg"))
+}
+
+/// The file was used: it counts as recent for the pruning.
+fn touch_file(path: &std::path::Path) {
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
 
 fn fit_disk_cache_dir() -> Option<std::path::PathBuf> {
     crate::t_config::get_app_data_dir().ok().map(|d| d.join("fit-cache"))
@@ -3075,6 +3097,7 @@ fn prune_fit_disk_cache() {
     };
     let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = read
         .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().ends_with(&format!("{FIT_KEEP_SUFFIX}.jpg")))   // kept for good
         .filter_map(|e| {
             let modified = e.metadata().ok()?.modified().ok()?;
             Some((modified, e.path()))
@@ -3112,6 +3135,11 @@ async fn cached_viewer_jpeg<F>(file_path: &str, tag: String, produce: F) -> Opti
 where
     F: FnOnce(&str) -> Result<Vec<u8>, String> + Send + 'static,
 {
+    // "|keep" at the end: the disk copy is kept for good; not part of the identity of the preview.
+    let (tag, keep) = match tag.strip_suffix(FIT_KEEP_MARK) {
+        Some(plain) => (plain.to_string(), true),
+        None => (tag, false),
+    };
     // The tag (e.g. the transparency colour) is part of the cache identity.
     let cache_path = format!("{}\u{0}{}", file_path, tag);
     // The same preview requested twice at once (standalone viewer: early warm-up + the viewer's own
@@ -3137,14 +3165,21 @@ where
     }
     // Screen-sized previews are small, so they are also kept on disk: reopening a big photo
     // later (even after a restart) skips the slow decode.
-    let disk_path = if tag.starts_with("fit-") {
+    let disk_plain = if tag.starts_with("fit-") {
         key.and_then(|(mtime, len)| fit_disk_cache_path(file_path_orig, &tag, mtime, len))
     } else {
         None
     };
-    if let Some(p) = &disk_path {
+    // Kept (favourite / rated) or plain name; a copy under the other name is renamed.
+    let disk_path = disk_plain.as_ref().map(|p| if keep { fit_keep_path(p) } else { p.clone() });
+    if let (Some(plain), Some(p)) = (&disk_plain, &disk_path) {
+        let other = if keep { plain.clone() } else { fit_keep_path(plain) };
+        if !p.exists() && other.exists() {
+            let _ = std::fs::rename(&other, p);
+        }
         if let Ok(bytes) = tokio::fs::read(p).await {
             if bytes.len() > 1024 {
+                touch_file(p);
                 return Some(bytes);
             }
         }

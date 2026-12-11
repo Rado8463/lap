@@ -367,6 +367,11 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  // A favourite or rated photo: its fit preview on disk is never pruned.
+  fileKeepPreview: {
+    type: Boolean,
+    default: false,
+  },
   // Image Viewer window only: Save Viewport also carries the viewport to the following images.
   allowViewportFollow: {
     type: Boolean,
@@ -1118,7 +1123,7 @@ const adjustmentStyle = computed(() => (src: string) => {
 // when the zoom needs more pixels than the preview has, and swapped out again at fit.
 type HybridInfo = {
   path: string;
-  meta?: { id?: number; version?: number; width?: number; height?: number; albumId?: number };
+  meta?: { id?: number; version?: number; width?: number; height?: number; albumId?: number; keep?: boolean };
   layoutWidth: number;
   bitmapWidth: number;
   fitSrc: string;
@@ -1828,6 +1833,29 @@ function jpegInfoText(index: number): string {
   return ['png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(ext) ? `full-res JPEG q${JPEG_QUALITY_FULL}` : 'JPEG (made by the app)';
 }
 
+// Resolution of the picture that is on screen now (what the GPU draws): the zoomed tile, the upscaled result or its
+// reduced copy, the fit preview, or the full image.
+function screenBitmapText(index: number): string {
+  const path = imageFilePath.value[index];
+  if (!path) return '';
+  const upscaled = upscaledView.value;
+  if (upscaled && upscaleLayer.value) {
+    const reduced = upscaleReduced.shownSize.value;
+    if (reduced) return `screen ${reduced.width}x${reduced.height} (reduced upscale)`;
+    return `screen ${Math.round(upscaled.width)}x${Math.round(upscaled.height)} (upscale)`;
+  }
+  const tile = tileOverlay.value;
+  if (tile && tile.path === path && tile.x1 > tile.x0) {
+    const outH = Math.round(tile.outW * (tile.y1 - tile.y0) / (tile.x1 - tile.x0));
+    return `screen ${tile.outW}x${outH} (tile)`;
+  }
+  const natural = imageNaturalSize.value[index];
+  if (!(natural?.width > 0 && natural?.height > 0)) return '';
+  const info = hybridSlot.value[index];
+  const preview = info && info.path === path && !(info.fullSrc && imageSrc.value[index] === info.fullSrc);
+  return `screen ${natural.width}x${natural.height}${preview ? ' (preview)' : ''}`;
+}
+
 function buildInfoTipLine(fields: InfoTipField[]): string {
   const segments: string[] = [];
   const index = activeImage.value;
@@ -1946,6 +1974,8 @@ const loadTimingShown = computed(() => {
   const base = filterLoadTiming(loadTimingText.value, fields);
   const extra: string[] = [];
   if (sharpInfo.value && fields.includes('sharp')) extra.push(sharpInfo.value);
+  const screen = fields.includes('screen') ? screenBitmapText(activeImage.value) : '';
+  if (screen) extra.push(screen);
   const jpeg = fields.includes('jpeg') ? jpegInfoText(activeImage.value) : '';
   if (jpeg) extra.push(jpeg);
   return [base, ...extra].filter(Boolean).join(' | ');
@@ -2041,7 +2071,9 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
       const base = getPreviewUrl(meta?.id ?? props.fileId, filePath, false, meta?.version ?? props.fileVersion);
       if (base) {
         const sharp = Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)));
-        src = withQuery(base, `fit=${hybridFitEdge(filePath, meta)}&sharp=${sharp}&filter=${Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)))}&cache=${hybridDiskCacheFor(filePath, meta) ? 1 : 0}`);
+        // keep=1: a favourite or rated photo; its preview on disk is never pruned.
+        const keep = filePath === props.filePath ? props.fileKeepPreview : meta?.keep === true;
+        src = withQuery(base, `fit=${hybridFitEdge(filePath, meta)}&sharp=${sharp}&filter=${Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)))}&cache=${hybridDiskCacheFor(filePath, meta) ? 1 : 0}${keep ? '&keep=1' : ''}`);
         img.src = src;
         return;
       }
@@ -2091,9 +2123,9 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
 const PRELOAD_PIXEL_BUDGET = 350_000_000;   // ~1.4 GB of decoded RGBA
 let warmImageRequest = 0;
 
-const neighborMeta = new Map<string, { id?: number; version?: number; width?: number; height?: number; albumId?: number }>();
+const neighborMeta = new Map<string, { id?: number; version?: number; width?: number; height?: number; albumId?: number; keep?: boolean }>();
 function getNeighborPaths(): string[] {
-  const list: Array<string | { path: string; id?: number; version?: number; width?: number; height?: number; album_id?: number }> =
+  const list: Array<string | { path: string; id?: number; version?: number; width?: number; height?: number; album_id?: number; keep?: boolean }> =
     props.neighborFilePaths.length > 0 ? props.neighborFilePaths : [props.nextFilePath];
   const seen = new Set<string>();
   const out: string[] = [];
@@ -2103,7 +2135,7 @@ function getNeighborPaths(): string[] {
     if (!path || path === props.filePath || seen.has(path)) continue;
     seen.add(path);
     out.push(path);
-    if (typeof entry !== 'string') neighborMeta.set(path, { id: entry.id, version: entry.version, width: entry.width, height: entry.height, albumId: entry.album_id });
+    if (typeof entry !== 'string') neighborMeta.set(path, { id: entry.id, version: entry.version, width: entry.width, height: entry.height, albumId: entry.album_id, keep: entry.keep });
   }
   return out;
 }
@@ -4013,13 +4045,16 @@ function wheelZoom(event: WheelEvent, zoomFactor: number) {
   if (!isTouchpadDevice && delta !== 0) {
     // Mouse wheel (also scripted wheel events): every event changes the zoom by exactly 1 percentage
     // point of real zoom (40 % -> 41 %), regardless of how large the reported delta is.
+    // With an upscaled result on screen the zoom is shown in pixels of the original photo (its scale is `factor`
+    // times larger), so the step is one percentage point of that zoom too.
     const dpr = window.devicePixelRatio || 1;
-    const percent = currentScale * dpr * 100;
+    const factor = upscaledView.value?.factor || 1;
+    const percent = currentScale * dpr * 100 / factor;
     const events = Math.max(1, Math.round(Math.abs(delta) / 100));
     const targetPercent = delta < 0
       ? Math.floor(percent + 1e-6) + events
       : Math.max(1, Math.ceil(percent - 1e-6) - events);
-    newScale = targetPercent / 100 / dpr;
+    newScale = targetPercent / 100 / dpr * factor;
   } else {
     // Touchpad: smooth multiplicative zoom, 20 % per 100 delta units.
     const notches = Math.sign(delta) * (Math.abs(delta) / 100);
@@ -4607,7 +4642,9 @@ function createReducedCopy(
     made.value = null;
   }
   onBeforeUnmount(() => { if (timer) clearTimeout(timer); job++; });
-  return { visible, schedule, cancel };
+  // Size of the reduced copy while it is the one on screen.
+  const shownSize = computed(() => (visible.value && made.value ? { width: made.value.width, height: made.value.height } : null));
+  return { visible, schedule, cancel, shownSize };
 }
 
 // The upscaled result.

@@ -1913,7 +1913,7 @@ import { LogicalSize } from '@tauri-apps/api/dpi';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { LOAD_TIMING_FIELDS, parseLoadTimingFields, INFO_TIP_FIELDS, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, parseInfoTipFields } from '@/common/infoTip';
+import { LOAD_TIMING_FIELDS, parseLoadTimingFields, serializeLoadTimingFields, INFO_TIP_FIELDS, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, parseInfoTipFields } from '@/common/infoTip';
 import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useI18n } from 'vue-i18n';
 import { config, libConfig } from '@/common/config';
@@ -3192,7 +3192,7 @@ function loadTimingHas(field: string): boolean {
 function toggleLoadTimingField(field: string, on: boolean) {
   const current = new Set<string>(parseLoadTimingFields((config.settings as any).loadTimingFields));
   if (on) current.add(field); else current.delete(field);
-  (config.settings as any).loadTimingFields = loadTimingFieldList.filter((f) => current.has(f)).join(',');
+  (config.settings as any).loadTimingFields = serializeLoadTimingFields(current);
 }
 watch(() => (config.settings as any).loadTimingFields, (value) => {
   emit('settings-loadTimingFields-changed', String(value ?? ''));

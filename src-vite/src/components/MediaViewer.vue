@@ -426,6 +426,7 @@
           :filePath="file?.file_path"
           :fileId="file?.id"
           :fileAlbumId="file?.album_id"
+          :fileKeepPreview="!!file?.is_favorite || Number(file?.rating || 0) > 0"
           :allowViewportFollow="mode === 2"
           :hideCursorWhenIdle="mode === 2"
           :fileSize="Number(file?.size || 0)"

@@ -2786,11 +2786,11 @@ const isSlideShow = ref(false);
 // Nearby image paths for preloading, in priority order: alternating next and previous images.
 const PRELOAD_AHEAD = 5;
 const PRELOAD_BEHIND = 5;
-function getNeighborImagePaths(index: number, files: any[] = fileList.value): Array<{ path: string; id: number; version: number; width: number; height: number; album_id: number }> {
-  const paths: Array<{ path: string; id: number; version: number; width: number; height: number; album_id: number }> = [];
+function getNeighborImagePaths(index: number, files: any[] = fileList.value): Array<{ path: string; id: number; version: number; width: number; height: number; album_id: number; keep: boolean }> {
+  const paths: Array<{ path: string; id: number; version: number; width: number; height: number; album_id: number; keep: boolean }> = [];
   const add = (target: any) => {
     if (target && !target.isPlaceholder && target.file_type === 1 && target.file_path) {
-      paths.push({ path: target.file_path, id: target.id, version: target.modified_at || 0, width: target.width || 0, height: target.height || 0, album_id: target.album_id || 0 });
+      paths.push({ path: target.file_path, id: target.id, version: target.modified_at || 0, width: target.width || 0, height: target.height || 0, album_id: target.album_id || 0, keep: !!target.is_favorite || Number(target.rating || 0) > 0 });
     }
   };
   // Alternate next / previous so both directions get prepared (4 -> 5, 3, 6, 2, 7, 1 ...) and a

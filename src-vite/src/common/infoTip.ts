@@ -44,15 +44,26 @@ export function toggleInfoTip() {
 
 // Parts of the debug tooltip with the load timings; the user picks which are shown (default: all).
 export const LOAD_TIMING_FIELDS = [
-  'fetch', 'decode', 'stage', 'show', 'total', 'size', 'full', 'tile', 'ramMode', 'ramInfo', 'lastTile', 'phases', 'path', 'sharp', 'jpeg',
+  'fetch', 'decode', 'stage', 'show', 'total', 'size', 'full', 'tile', 'ramMode', 'ramInfo', 'lastTile', 'phases', 'path', 'sharp', 'screen', 'jpeg',
 ] as const;
 export type LoadTimingField = (typeof LOAD_TIMING_FIELDS)[number];
+// Parts added later: shown also with an older saved list, unless switched off ("!screen" in the list).
+export const LOAD_TIMING_NEW_FIELDS: readonly LoadTimingField[] = ['screen'];
 
 export function parseLoadTimingFields(value: unknown): LoadTimingField[] {
   if (typeof value !== 'string') return [...LOAD_TIMING_FIELDS];
   const wanted = new Set(value.split(',').map((s) => s.trim()));
   if (wanted.has('ram')) { wanted.add('ramMode'); wanted.add('ramInfo'); } // older setting: one RAM part
+  for (const field of LOAD_TIMING_NEW_FIELDS) if (!wanted.has(`!${field}`)) wanted.add(field);
   return LOAD_TIMING_FIELDS.filter((f) => wanted.has(f));
+}
+
+/** The saved list of parts; a newer part switched off is kept as "!part". */
+export function serializeLoadTimingFields(fields: Iterable<string>): string {
+  const on = new Set(fields);
+  const list: string[] = LOAD_TIMING_FIELDS.filter((f) => on.has(f));
+  for (const field of LOAD_TIMING_NEW_FIELDS) if (!on.has(field)) list.push(`!${field}`);
+  return list.join(',');
 }
 
 function loadTimingFieldOf(part: string): LoadTimingField | null {

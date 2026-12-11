@@ -1824,6 +1824,7 @@
       "load_timing_field_phases": "Tile phases (resize, sharpen, encode)",
       "load_timing_field_path": "File path",
       "load_timing_field_sharp": "Sharpening used",
+      "load_timing_field_screen": "Resolution of the picture on screen",
       "load_timing_field_jpeg": "JPEG type and quality (made by the app)",
       "info_tip": "Info tooltip in viewer",
       "info_tip_hint": "Shows file name and details in the top left corner of the viewer. Toggle with the I key.",

@@ -331,7 +331,9 @@ pub fn register_protocols(builder: Builder<Wry>) -> Builder<Wry> {
                         .map(|value| value != "0")
                         .unwrap_or(true);
                     let opts = t_image::FitOpts { sharp: fit_sharp, filter: fit_filter, disk: fit_disk, hq: false };
-                    if let Some(data) = t_image::get_fit_preview(&file_path, edge, opts).await {
+                    // keep=1: a favourite or rated photo, its preview on disk is never pruned.
+                    let fit_keep = request.uri().query().unwrap_or_default().split('&').any(|param| param == "keep=1");
+                    if let Some(data) = t_image::get_fit_preview_keep(&file_path, edge, opts, fit_keep).await {
                         responder.respond(image_response(data));
                         return;
                     }
