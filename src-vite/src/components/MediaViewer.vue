@@ -952,23 +952,30 @@ function toneReadable(tone: string, luminance: number): boolean {
   if (tone === 'light') return luminance <= 0.37;          // white: contrast >= 2.5
   return luminance <= TONE_THEME_KEEP + 0.03;              // grey of the theme
 }
-// One or two icons in another tone between neighbours of the same tone take the tone of the neighbours when it is
-// still readable there: a small change of the photo should not make single icons jump out of the row.
+// An icon whose tone differs from most of its neighbours (two on each side, selected icons with their accent color
+// left out) takes the neighbours' tone when that tone is still readable on its spot and its own spot is not clearly
+// light or dark: a small change of the photo should not make single icons jump out of the row. Decided from the
+// first tones of all icons at once, so two icons at a border cannot swap.
+function toneIsClear(tone: string, luminance: number): boolean {
+  if (tone === 'dark') return luminance >= 0.45;    // clearly light spot (e.g. white): stays black
+  if (tone === 'light') return luminance <= 0.06;   // clearly dark spot: stays white
+  return luminance <= 0.06;
+}
 function smoothTones(tones: string[], values: number[], skip: boolean[]) {
-  const order = tones.map((_, i) => i).filter((i) => !skip[i]);   // selected icons (accent color) are left out
-  let start = 0;
-  while (start < order.length) {
-    let end = start;
-    while (end + 1 < order.length && tones[order[end + 1]] === tones[order[start]]) end++;
-    const before = start > 0 ? tones[order[start - 1]] : null;
-    const after = end + 1 < order.length ? tones[order[end + 1]] : null;
-    const neighbour = before && after ? (before === after ? before : null) : (before || after);
-    const run = order.slice(start, end + 1);
-    if (neighbour && run.length <= 2 && run.every((i) => toneReadable(neighbour, values[i]))) {
-      run.forEach((i) => { tones[i] = neighbour; });
-    }
-    start = end + 1;
-  }
+  const order = tones.map((_, i) => i).filter((i) => !skip[i]);
+  const first = [...tones];
+  order.forEach((index, at) => {
+    const near = [order[at - 2], order[at - 1], order[at + 1], order[at + 2]].filter((i) => i !== undefined);
+    const counts = new Map<string, number>();
+    near.forEach((i) => counts.set(first[i], (counts.get(first[i]) || 0) + 1));
+    let major = '', majorCount = 0, tie = false;
+    counts.forEach((count, tone) => {
+      if (count > majorCount) { major = tone; majorCount = count; tie = false; }
+      else if (count === majorCount) tie = true;
+    });
+    if (!major || tie || major === first[index] || majorCount * 2 <= near.length) return;   // a clear majority only
+    if (toneReadable(major, values[index]) && !toneIsClear(first[index], values[index])) tones[index] = major;
+  });
 }
 // The theme has light icons (a dark theme)?
 function themeIconsAreLight(): boolean {
