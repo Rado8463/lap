@@ -120,6 +120,7 @@ export { default as IconError } from '@/assets/icons/error.svg';
 export { default as IconExternal } from '@/assets/icons/external.svg';
 export { default as IconFilter } from '@/assets/icons/filter.svg';
 export { default as IconFocus } from '@/assets/icons/focus.svg';
+export { default as IconNavigator } from '@/assets/icons/navigator.svg';
 export { default as IconLibraryAdd } from '@/assets/icons/library-add.svg';
 export { default as IconLibraryRemove } from '@/assets/icons/library-remove.svg';
 export { default as IconList } from '@/assets/icons/list.svg';

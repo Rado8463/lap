@@ -248,6 +248,15 @@
             @click.stop="onUpscaleButton"
           />
         </div>
+        <div v-if="file?.file_type !== 2" data-navigator-button class="inline-flex">
+          <TButton
+            :icon="IconNavigator"
+            :disabled="!canInteract"
+            :selected="config.settings.navigatorViewMode === 1 || config.settings.navigatorViewMode === 4"
+            :tooltip="$t('image_viewer.toolbar.navigator_mode', { mode: navigatorModeLabel(Number(config.settings.navigatorViewMode ?? 0)) })"
+            @click.stop="openNavigatorMenu"
+          />
+        </div>
         <TButton
           v-if="file?.file_type !== 2"
           :icon="panMode === PAN_FREE ? IconArrowsCrossFilled : IconArrowsCross"
@@ -507,6 +516,15 @@
     </template>
 
     <ContextMenu
+      ref="navigatorContextMenuRef"
+      class="absolute h-0 w-0 overflow-hidden pointer-events-none"
+      :menuItems="navigatorMenuItems"
+      @open-change="handleMenuOpenChange"
+    >
+      <template #trigger><span /></template>
+    </ContextMenu>
+
+    <ContextMenu
       ref="upscaleContextMenuRef"
       class="absolute h-0 w-0 overflow-hidden pointer-events-none"
       :menuItems="upscaleMenuItems"
@@ -568,6 +586,7 @@ import {
   IconLock,
   IconUnlock,
   IconSparkles,
+  IconNavigator,
   IconLockCarry,
   IconHandLock,
   IconArrowsCross,
@@ -1732,6 +1751,29 @@ const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
 const toggleViewportLock = () => mediaRef.value?.toggleViewportLock?.();
 const toggleUpscale = () => mediaRef.value?.toggleUpscale?.();
 const cycleUpscale = (direction: 1 | -1) => mediaRef.value?.cycleUpscale?.(direction);
+
+// The navigator button: a menu with the display modes of the navigator (the same as in Settings > Viewer).
+const navigatorContextMenuRef = ref<any>(null);
+const navigatorMenuItems = ref<any[]>([]);
+const navigatorModeLabels = computed<string[]>(() => {
+  const all = messages.value as any;
+  return all?.[locale.value]?.settings?.image_view?.navigator_view_options ?? all?.en?.settings?.image_view?.navigator_view_options ?? [];
+});
+const navigatorModeLabel = (mode: number) => navigatorModeLabels.value[mode] ?? String(mode);
+const setNavigatorMode = (mode: number) => {
+  config.setNavigatorViewMode(mode);
+  void tauriEmit('settings-navigatorViewMode-changed', mode).catch(() => {});   // the other windows
+};
+const openNavigatorMenu = () => {
+  const current = Number(config.settings.navigatorViewMode ?? 0);
+  navigatorMenuItems.value = navigatorModeLabels.value.map((label, mode) => ({
+    label,
+    icon: current === mode ? IconDot : null,
+    action: () => setNavigatorMode(mode),
+  }));
+  const box = (document.querySelector('[data-navigator-button]') as HTMLElement | null)?.getBoundingClientRect();
+  void nextTick(() => navigatorContextMenuRef.value?.open(box ? box.left : 80, box ? box.bottom + 4 : 60));
+};
 
 // The upscale button: a click (or a right click) opens the menu of the better models, where a saved result can also
 // be deleted (the X). Without a better model the click switches between the original and the upscaled photo.

@@ -1491,6 +1491,7 @@
       "upscale": "Zvětšit tuto malou fotku (externí upscaler)",
       "upscale_working": "Zvětšuji…",
       "upscale_off": "Vypnout zvětšenou verzi",
+      "navigator_mode": "Navigátor: {mode}",
       "viewport_lock_carry_on": "Zachovat zámek zobrazení při změně fotky",
       "viewport_lock_carry_off": "Nezachovávat zámek zobrazení při změně fotky",
       "viewport_lock_mode_free": "Režim zámku zobrazení: volný vstup – kliknutím zablokujete přiblížení a posun",

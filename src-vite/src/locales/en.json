@@ -1493,6 +1493,7 @@
       "upscale": "Upscale this small photo (external upscaler)",
       "upscale_working": "Upscaling…",
       "upscale_off": "Switch off the upscaled version",
+      "navigator_mode": "Navigator: {mode}",
       "viewport_lock_carry_on": "Keep the viewport lock when changing photos",
       "viewport_lock_carry_off": "Do not keep the viewport lock when changing photos",
       "viewport_lock_mode_free": "Viewport lock mode: free input – click to block zoom and pan",
