@@ -842,8 +842,11 @@ const toolbarAdaptiveActive = computed(() => isFullScreen.value
   && config.settings.toolbarIconsOnlyPinned !== false
   && config.mediaViewer.fullScreenToolbarPinned === true
   && toolbarAdaptiveMode.value !== 'off');
-const TONE_DARK_FROM = 0.24;   // relative luminance above which the icons turn black ...
-const TONE_LIGHT_BELOW = 0.16; // ... and below which they turn white again (between: they keep their tone)
+// Relative luminance of the photo under an icon -> its color, with a margin against flicker at the limits:
+//   dark spots keep the colors of the theme (grey icons of a dark theme), lighter spots get white icons, light spots
+//   black ones. (RGB 90,90,90 = 0.10 stays grey; white from about RGB 100, black from about RGB 135.)
+const TONE_THEME_BELOW = 0.115, TONE_THEME_KEEP = 0.135;
+const TONE_DARK_FROM = 0.24, TONE_DARK_KEEP = 0.20;
 let toneCanvas: HTMLCanvasElement | null = null;
 const taintedSources = new Set<string>();
 let toneFallback: { fileId: number; img: HTMLImageElement; ready: boolean } | null = null;
@@ -937,10 +940,21 @@ function luminanceUnder(rect: DOMRect, layers: HTMLImageElement[], background: n
   }
   return background;
 }
-function toneFor(luminance: number, previous: string | undefined): 'light' | 'dark' {
-  if (luminance >= TONE_DARK_FROM) return 'dark';
-  if (luminance <= TONE_LIGHT_BELOW) return 'light';
-  return previous === 'dark' ? 'dark' : 'light';
+function toneFor(luminance: number, previous: string | undefined, themeIsDark: boolean): 'theme' | 'light' | 'dark' {
+  if (luminance >= TONE_DARK_FROM || (previous === 'dark' && luminance >= TONE_DARK_KEEP)) return 'dark';
+  // A light theme has dark icons: on dark spots they would vanish, so white is used there.
+  if (themeIsDark && (luminance <= TONE_THEME_BELOW || (previous === 'theme' && luminance <= TONE_THEME_KEEP))) return 'theme';
+  return 'light';
+}
+// The theme has light icons (a dark theme)?
+function themeIconsAreLight(): boolean {
+  const button = toolbarRef.value?.querySelector<HTMLElement>('.btn');
+  if (!button) return true;
+  const saved = button.dataset.tone;
+  delete button.dataset.tone;   // the color of the theme, not of the tone
+  const match = getComputedStyle(button).color.match(/rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)/);
+  if (saved) button.dataset.tone = saved;
+  return match ? luminanceOf(Number(match[1]), Number(match[2]), Number(match[3])) > 0.3 : true;
 }
 function clearToolbarTones() {
   toolbarRef.value?.querySelectorAll<HTMLElement>('[data-tone]').forEach((el) => { delete el.dataset.tone; });
@@ -958,6 +972,8 @@ function updateToolbarTones() {
     const box = img.getBoundingClientRect();
     return `${img.currentSrc || img.src}@${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)}`;
   }), ...buttons.map((b) => Math.round(b.getBoundingClientRect().left))].join('|');
+  // Buttons drawn anew (another photo, a changed group of icons) have no tone yet: compute again.
+  if (buttons.some((button) => !button.dataset.tone)) toneSignature = '';
   if (signature !== toneSeen) {
     toneSeen = signature;   // still moving
     return;
@@ -965,13 +981,14 @@ function updateToolbarTones() {
   if (signature === toneSignature) return;
   toneSignature = signature;
   const background = viewerBackgroundLuminance();
+  const themeIsDark = themeIconsAreLight();
   const values = buttons.map((button) => luminanceUnder(button.getBoundingClientRect(), layers, background));
   if (toolbarAdaptiveMode.value === 'all') {
     const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : background;
-    const tone = toneFor(average, buttons[0]?.dataset.tone);
+    const tone = toneFor(average, buttons.find((b) => b.dataset.tone)?.dataset.tone, themeIsDark);
     buttons.forEach((button) => { button.dataset.tone = tone; });
   } else {
-    buttons.forEach((button, index) => { button.dataset.tone = toneFor(values[index], button.dataset.tone); });
+    buttons.forEach((button, index) => { button.dataset.tone = toneFor(values[index], button.dataset.tone, themeIsDark); });
   }
 }
 // (the watchers are below isFullScreen, which they read)
@@ -1851,10 +1868,10 @@ const singleFileMenuItems = computed(() => {
 .toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="dark"]:not(.bg-base-100\/30)) {
   color: rgb(0 0 0 / 0.88);
 }
-.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone][aria-disabled="true"]:not(.bg-base-100\/30)) {
+.toolbar-icons-adaptive:not(:hover) :deep(.btn:is([data-tone="light"], [data-tone="dark"])[aria-disabled="true"]:not(.bg-base-100\/30)) {
   opacity: 0.45;
 }
-.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone] svg.text-base-content\/30) {
+.toolbar-icons-adaptive:not(:hover) :deep(.btn:is([data-tone="light"], [data-tone="dark"]) svg.text-base-content\/30) {
   color: inherit;
 }
 /* Selected (switched on) buttons without their square background (Settings: toolbarSelectedNoBackground): the accent
