@@ -891,8 +891,14 @@ function viewerBackgroundLuminance(): number {
   return 0;
 }
 // Average color of a part of an image element (source pixels), or null when it cannot be read.
+// Only pixels the page may read: an image of this page (blob:, data:), not one of the app's other origins (preview,
+// thumb, original file). Drawing one of those would make the shared canvas unreadable for good.
+function readableSource(key: string): boolean {
+  if (key.startsWith('blob:') || key.startsWith('data:') || key.startsWith('thumb:')) return true;
+  try { return new URL(key, window.location.href).origin === window.location.origin; } catch { return false; }
+}
 function averageLuminance(source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, key: string): number | null {
-  if (taintedSources.has(key) || sw <= 0 || sh <= 0) return null;
+  if (taintedSources.has(key) || !readableSource(key) || sw <= 0 || sh <= 0) return null;
   if (!toneCanvas) { toneCanvas = document.createElement('canvas'); toneCanvas.width = 8; toneCanvas.height = 8; }
   const ctx = toneCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
@@ -909,6 +915,7 @@ function averageLuminance(source: CanvasImageSource, sx: number, sy: number, sw:
     return count > 0 ? sum / count : null;
   } catch {
     taintedSources.add(key);   // another origin: the browser does not let the pixels be read
+    toneCanvas = null;         // that canvas cannot be read any more: a new one next time
     return null;
   }
 }

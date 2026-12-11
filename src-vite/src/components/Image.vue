@@ -4539,7 +4539,21 @@ function createReducedCopy(getImg: () => HTMLImageElement | null, getCanvas: () 
       return;
     }
     try {
-      const bitmap = await createImageBitmap(img, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+      // Halved step by step first: one big step with the 'high' (bicubic) filter samples only a few source pixels per
+      // screen pixel and still makes moire when the reduction is large (7 times for a 3x result at fit).
+      let source: HTMLImageElement | ImageBitmap = img;
+      let stepW = img.naturalWidth, stepH = img.naturalHeight;
+      const steps: ImageBitmap[] = [];
+      while (stepW / 2 >= width && stepH / 2 >= height) {
+        stepW = Math.round(stepW / 2);
+        stepH = Math.round(stepH / 2);
+        const half: ImageBitmap = await createImageBitmap(source, { resizeWidth: stepW, resizeHeight: stepH, resizeQuality: 'high' });
+        steps.push(half);
+        source = half;
+        if (current !== job) break;
+      }
+      const bitmap = await createImageBitmap(source, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+      steps.forEach((step) => step.close());
       if (current !== job || getKey() !== key) { bitmap.close(); return; }
       canvas.width = width;
       canvas.height = height;
