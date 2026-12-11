@@ -433,6 +433,16 @@
                   <option v-for="(option, index) in navigatorViewModeOptions" :key="index" :value="option.value">{{ option.label }}</option>
               </select>
             </div>
+            <div v-if="config.settings.navigatorViewMode === 5" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.navigator_zoom_threshold') }}</div>
+                <div class="text-xs text-base-content/30">{{ $t('settings.image_view.navigator_zoom_threshold_hint') }}</div>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <input type="number" min="1" max="10000" step="1" class="input input-bordered input-sm w-20 text-right" v-model.number="config.settings.navigatorZoomThreshold" />
+                <span class="text-sm text-base-content/50">%</span>
+              </div>
+            </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.navigator_view__size') }}</div>
@@ -2350,10 +2360,12 @@ const thumbnailBadgeOptions = computed(() => {
 // Define the navigator view mode options
 const navigatorViewModeOptions = computed(() => {
   const options = localeMsg.value.settings.image_view.navigator_view_options;
+  // Modes added later: English text where the language does not have them yet.
+  const english = (messages.value as any)?.en?.settings?.image_view?.navigator_view_options ?? options;
   const result = [];
 
-  for (let i = 0; i < options.length; i++) {
-    result.push({ label: options[i], value: i });
+  for (let i = 0; i < Math.max(options.length, english.length); i++) {
+    result.push({ label: options[i] ?? english[i], value: i });
   }
 
   return result;
@@ -3139,6 +3151,11 @@ watch(() => config.settings.mapMarkerSize, (newValue) => {
 // image viewer settings
 watch(() => config.settings.mouseWheelMode, (newValue) => {
   emit('settings-mouseWheelMode-changed', newValue);
+});
+watch(() => config.settings.navigatorZoomThreshold, (value) => {
+  const percent = Number(value);
+  if (value === '' || value === null || !Number.isFinite(percent) || percent <= 0) return; // field cleared while typing
+  emit('settings-navigatorZoomThreshold-changed', percent);
 });
 watch(() => config.settings.navigatorViewMode, (newValue) => {
   emit('settings-navigatorViewMode-changed', newValue);

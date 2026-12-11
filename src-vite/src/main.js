@@ -405,6 +405,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-navigatorViewMode-changed', (event) => {
     config.setNavigatorViewMode(event.payload)
   })
+  listen('settings-navigatorZoomThreshold-changed', (event) => {
+    config.settings.navigatorZoomThreshold = event.payload
+  })
   listen('settings-navigatorAdaptiveSize-changed', (event) => {
     config.settings.navigatorAdaptiveSize = event.payload
   })

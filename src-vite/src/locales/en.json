@@ -1764,8 +1764,11 @@
         "Always show",
         "Always hide",
         "With the mouse cursor",
-        "Always show when the image is zoomed"
+        "Always show when the image is zoomed",
+        "Always show above the zoom threshold, otherwise Auto"
       ],
+      "navigator_zoom_threshold": "Navigator zoom threshold",
+      "navigator_zoom_threshold_hint": "Zoom in percent of fit to width from which the navigator stays shown; below it the navigator behaves as in Auto.",
       "navigator_view__size": "Navigator size",
       "navigator_view_size_options": [
         "Small (160 px)",

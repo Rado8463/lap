@@ -1762,8 +1762,11 @@
         "Vždy zobrazit",
         "Vždy skrýt",
         "S kurzorem myši",
-        "Vždy zobrazit, když je obrázek přiblížen"
+        "Vždy zobrazit, když je obrázek přiblížen",
+        "Vždy zobrazit nad prahem zoomu, jinak automaticky"
       ],
+      "navigator_zoom_threshold": "Práh zoomu pro navigátor",
+      "navigator_zoom_threshold_hint": "Zoom v procentech přizpůsobení šířce, od kterého zůstává navigátor zobrazený; pod ním se chová jako v režimu Automaticky.",
       "navigator_view__size": "Velikost navigátoru",
       "navigator_view_size_options": [
         "Malé (160 px)",

@@ -261,7 +261,7 @@
           <TButton
             :icon="IconNavigator"
             :disabled="!canInteract"
-            :selected="config.settings.navigatorViewMode === 1 || config.settings.navigatorViewMode === 4"
+            :selected="[1, 4, 5].includes(Number(config.settings.navigatorViewMode))"
             :tooltip="$t('image_viewer.toolbar.navigator_mode', { mode: navigatorModeLabel(Number(config.settings.navigatorViewMode ?? 0)) })"
             @click.stop="openNavigatorMenu"
           />
@@ -1757,7 +1757,9 @@ const navigatorContextMenuRef = ref<any>(null);
 const navigatorMenuItems = ref<any[]>([]);
 const navigatorModeLabels = computed<string[]>(() => {
   const all = messages.value as any;
-  return all?.[locale.value]?.settings?.image_view?.navigator_view_options ?? all?.en?.settings?.image_view?.navigator_view_options ?? [];
+  const own: string[] = all?.[locale.value]?.settings?.image_view?.navigator_view_options ?? [];
+  const english: string[] = all?.en?.settings?.image_view?.navigator_view_options ?? [];
+  return Array.from({ length: Math.max(own.length, english.length) }, (_, i) => own[i] ?? english[i]);
 });
 const navigatorModeLabel = (mode: number) => navigatorModeLabels.value[mode] ?? String(mode);
 const setNavigatorMode = (mode: number) => {

@@ -531,7 +531,27 @@ const showNavigator = computed(() =>
   || (config.settings.navigatorViewMode === 3 && !props.suppressAutoNavigator && isGrabbing.value && !cursorHidden.value)
   // 4: always shown while the photo is zoomed in beyond fit to screen (larger than the window), no auto-hide
   || (config.settings.navigatorViewMode === 4 && !props.suppressAutoNavigator && isGrabbing.value)
+  // 5: always shown above the zoom threshold (percent of fit to width), below it like Auto
+  || (config.settings.navigatorViewMode === 5 && !props.suppressAutoNavigator && isGrabbing.value && (navigatorAboveThreshold.value || navigatorAutoVisible.value))
 );
+// Mode 5: the zoom is above the threshold. Switched on at the threshold and off 5 points below it, so the navigator
+// does not flicker while zooming around the threshold.
+const navigatorAboveThreshold = ref(false);
+const NAVIGATOR_THRESHOLD_HYSTERESIS = 5;   // percent of fit to width
+function navigatorThresholdPercent(): number {
+  const value = Number(config.settings.navigatorZoomThreshold);
+  return Number.isFinite(value) && value > 0 ? value : 125;
+}
+function updateNavigatorThreshold() {
+  if (config.settings.navigatorViewMode !== 5) { navigatorAboveThreshold.value = false; return; }
+  const fitWidth = getFitWidthScale();
+  const current = scale.value[activeImage.value];
+  if (!(fitWidth > 0) || !(current > 0)) { navigatorAboveThreshold.value = false; return; }
+  const percent = current / fitWidth * 100;
+  const threshold = navigatorThresholdPercent();
+  if (percent >= threshold - 1e-6) navigatorAboveThreshold.value = true;
+  else if (percent < threshold - NAVIGATOR_THRESHOLD_HYSTERESIS) navigatorAboveThreshold.value = false;
+}
 let navigatorAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 const isResizingContainer = ref(false);
 let resizeTransitionFrame = 0;
@@ -3118,7 +3138,7 @@ function resetNavigatorAutoHide() {
     navigatorAutoHideTimer = null;
   }
   navigatorAutoVisible.value = true;
-  if (config.settings.navigatorViewMode === 0) {
+  if (config.settings.navigatorViewMode === 0 || config.settings.navigatorViewMode === 5) {
     navigatorAutoHideTimer = setTimeout(() => {
       navigatorAutoVisible.value = false;
       navigatorAutoHideTimer = null;
@@ -3141,6 +3161,17 @@ watch(
     position.value[activeImage.value].y,
   ],
   resetNavigatorAutoHide,
+  { immediate: true }
+);
+watch(
+  () => [
+    config.settings.navigatorViewMode,
+    config.settings.navigatorZoomThreshold,
+    scale.value[activeImage.value],
+    containerSize.value.width,
+    imageSizeRotated.value[activeImage.value]?.width,
+  ],
+  () => updateNavigatorThreshold(),
   { immediate: true }
 );
 
