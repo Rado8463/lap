@@ -128,9 +128,13 @@
         <!-- Result of the external upscaler: same box and transform as the photo, a bitmap with several times the pixels. -->
         <div v-if="upscaleLayer && upscaleLayer.path === imageFilePath[index]"
           :style="{ ...getImageStyle(index), imageRendering: 'auto', willChange: 'auto', backfaceVisibility: 'visible', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" aria-hidden="true">
-          <img :src="upscaleLayer.url" draggable="false" class="absolute left-0 top-0 h-full w-full"
+          <img :ref="setUpscaleImgEl" :src="upscaleLayer.url" draggable="false" class="absolute left-0 top-0 h-full w-full"
             :style="{ maxWidth: 'none', opacity: upscaleShown ? 1 : 0, transition: 'opacity 0.25s ease-out' }"
             @load="onUpscaleLoad" />
+          <!-- The result reduced to the size on screen (good filter): the browser scales the big bitmap down with a
+               simple filter, which makes moiré on fine patterns when it is much smaller than the result. -->
+          <canvas :ref="setUpscaleCanvasEl" v-show="upscaleScaledVisible" class="absolute left-0 top-0 h-full w-full"
+            :style="{ opacity: upscaleShown ? 1 : 0 }" />
         </div>
         <!-- Tiled mode (huge JPEG): the visible part decoded by the backend, over the preview. -->
         <!-- The layer stays mounted while the photo is tiled: a layer inserted in the middle of the
@@ -4480,7 +4484,71 @@ function onUpscaleLoad(event: Event) {
   const img = event.target as HTMLImageElement;
   if (upscaleLayer.value) { upscaleLayer.value.width = img.naturalWidth; upscaleLayer.value.height = img.naturalHeight; }
   upscaleShown.value = true;
+  scheduleUpscaleScaled();
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The upscaled result has several times the pixels of the photo: at fit to screen it is shown much smaller than it
+// is, and the GPU scales the big bitmap down with a bilinear filter, which makes moiré on fine patterns (a shirt, a
+// fabric). When it is shown smaller than 90 % of its size, a copy reduced to the exact size on screen with the
+// browser's high quality filter is drawn over it (made again after each zoom, when the zoom stops).
+// ---------------------------------------------------------------------------------------------------------------
+let upscaleImgEl: HTMLImageElement | null = null;
+let upscaleCanvasEl: HTMLCanvasElement | null = null;
+function setUpscaleImgEl(el: unknown) { upscaleImgEl = (el as HTMLImageElement) || null; }
+function setUpscaleCanvasEl(el: unknown) { upscaleCanvasEl = (el as HTMLCanvasElement) || null; }
+const upscaleScaled = ref<{ url: string; scale: number } | null>(null);
+let upscaleScaledJob = 0;
+let upscaleScaledTimer: ReturnType<typeof setTimeout> | null = null;
+const upscaleScaledVisible = computed(() => {
+  const made = upscaleScaled.value;
+  const layer = upscaleLayer.value;
+  if (!made || !layer || made.url !== layer.url) return false;
+  const ratio = scale.value[activeImage.value] / made.scale;
+  return ratio >= 0.5 && ratio <= 1.03;   // zoomed in beyond it: the full bitmap
+});
+function scheduleUpscaleScaled() {
+  if (upscaleScaledTimer) clearTimeout(upscaleScaledTimer);
+  upscaleScaledTimer = setTimeout(() => { upscaleScaledTimer = null; void makeUpscaleScaled(); }, 350);   // after the zoom transition
+}
+async function makeUpscaleScaled() {
+  const job = ++upscaleScaledJob;
+  const layer = upscaleLayer.value;
+  const img = upscaleImgEl;
+  const canvas = upscaleCanvasEl;
+  if (!layer || !upscaleShown.value || !img || !canvas || !img.complete || img.naturalWidth <= 0) { upscaleScaled.value = null; return; }
+  const rect = img.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  let width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+  // Turned by 90 degrees: the box on screen is the other way round.
+  const natural = img.naturalWidth / img.naturalHeight;
+  if (Math.abs(height / width - natural) < Math.abs(width / height - natural)) [width, height] = [height, width];
+  if (width <= 0 || height <= 0 || width >= img.naturalWidth * 0.9) { upscaleScaled.value = null; return; }
+  const forScale = scale.value[activeImage.value];
+  if (upscaleScaled.value && upscaleScaled.value.url === layer.url && canvas.width === width && canvas.height === height) {
+    upscaleScaled.value = { url: layer.url, scale: forScale };
+    return;
+  }
+  try {
+    const bitmap = await createImageBitmap(img, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+    if (job !== upscaleScaledJob || upscaleLayer.value?.url !== layer.url) { bitmap.close(); return; }
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    upscaleScaled.value = { url: layer.url, scale: forScale };
+  } catch {
+    upscaleScaled.value = null;
+  }
+}
+watch(
+  () => [scale.value[activeImage.value], upscaleLayer.value?.url, upscaleShown.value, containerSize.value.width, containerSize.value.height, activeImage.value],
+  () => {
+    if (!upscaleLayer.value) { upscaleScaled.value = null; return; }
+    scheduleUpscaleScaled();
+  },
+);
+onBeforeUnmount(() => { if (upscaleScaledTimer) clearTimeout(upscaleScaledTimer); upscaleScaledJob++; });
 
 function dropUpscaleLayer() {
   if (upscaleLayer.value) URL.revokeObjectURL(upscaleLayer.value.url);
