@@ -279,6 +279,7 @@ export const useConfigStore = defineStore('configStore', {
       toolbarToneDarkGreyFrom: 225,   // ... from which (white, very pale) they are dark grey instead of black
       toolbarToneDarkGreyColor: 80,   // ... the dark grey (grey level 0-255)
       toolbarIconsAdaptive: 'perIcon', // ... icons white / black by the photo under them: 'perIcon', 'all' (one color), 'off'
+      toolbarHideOnLoupe: true,     // Image Viewer: hide the top toolbar while drag to 100 % (loupe) is active
       toolbarIconsOnlyPinned: true, // Image Viewer: the pinned full screen toolbar shows only its icons (no background) while the cursor is elsewhere
       hideCursorIdle: true,     // Image Viewer: hide the mouse cursor after it rests for a moment (shown again by moving it)
       zoomPixelated: true,      // zoom above 100 %: show hard pixel edges (nearest neighbour, like Photoshop) instead of smoothing

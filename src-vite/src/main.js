@@ -491,6 +491,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-toolbarIconsShadow-changed', (event) => {
     config.settings.toolbarIconsShadow = event.payload
   })
+  listen('settings-toolbarHideOnLoupe-changed', (event) => {
+    config.settings.toolbarHideOnLoupe = event.payload
+  })
   listen('settings-toolbarIconsOnlyPinned-changed', (event) => {
     config.settings.toolbarIconsOnlyPinned = event.payload
   })

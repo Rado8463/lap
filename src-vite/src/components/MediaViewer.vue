@@ -1651,7 +1651,7 @@ function cycleViewBackground() {
 
 const computedToolbarClass = computed(() => {
   const base = toolbarClassFor();
-  return loupeActive.value ? `${base} opacity-0! pointer-events-none` : base;
+  return loupeActive.value && config.settings.toolbarHideOnLoupe !== false ? `${base} opacity-0! pointer-events-none` : base;
 });
 function toolbarClassFor(): string {
   const commonClasses = 'absolute z-80 h-10 flex flex-row items-center justify-center select-none';

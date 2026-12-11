@@ -1861,6 +1861,8 @@
       "zoom_pixelated_hint": "Při zoomu nad 100 % se každý pixel fotky zobrazí jako ostrý čtvereček (nejbližší soused, jako ve Photoshopu) místo vyhlazení. Hodí se ke kontrole detailu a zaostření.",
       "hide_cursor_idle": "Skrýt kurzor myši při nečinnosti",
       "hide_cursor_idle_hint": "V prohlížeči obrázků kurzor myši zmizí, když asi 2 sekundy nehybně leží, a znovu se objeví hned po pohybu myší.",
+      "toolbar_hide_on_loupe": "Skrýt během tažení na 100 %",
+      "toolbar_hide_on_loupe_hint": "Horní lišta (i připnutá) zmizí, dokud je drženo tažení na 100 % zoom, a vrátí se po uvolnění tlačítka.",
       "toolbar_icons_only": "Připnutá lišta: jen ikony",
       "toolbar_icons_only_hint": "Když je horní lišta Image Vieweru na celé obrazovce připnutá, zobrazují se jen její ikony, dokud je kurzor myši jinde; pozadí se vrátí, když na ni ukážete.",
       "toolbar_icons_adaptive": "Barva ikon podle fotky",

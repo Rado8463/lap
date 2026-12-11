@@ -1865,6 +1865,8 @@
       "zoom_pixelated_hint": "Zoomed above 100 %, every photo pixel is shown as a hard-edged block (nearest neighbour, like Photoshop) instead of being smoothed. Good for checking detail and focus.",
       "hide_cursor_idle": "Hide the mouse cursor when idle",
       "hide_cursor_idle_hint": "In the Image Viewer the mouse cursor disappears after it rests for about 2 seconds and returns as soon as you move it.",
+      "toolbar_hide_on_loupe": "Hide during drag to 100 %",
+      "toolbar_hide_on_loupe_hint": "The top toolbar (also when pinned) disappears while drag to 100 % zoom is held and returns when the button is released.",
       "toolbar_icons_only": "Pinned toolbar: icons only",
       "toolbar_icons_only_hint": "When the top toolbar of the full screen Image Viewer is pinned, only its icons are shown while the mouse cursor is elsewhere; the background returns when you point at it.",
       "toolbar_icons_adaptive": "Icon color by the photo",
