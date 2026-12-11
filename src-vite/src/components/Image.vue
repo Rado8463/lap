@@ -1623,10 +1623,21 @@ function isHybridCandidate(filePath: string, meta?: { id?: number; width?: numbe
   return w * h >= HYBRID_MIN_PIXELS;
 }
 
-// Longest side (device pixels) a fit preview needs: the largest screen dimension.
-function hybridFitEdge(): number {
+// Longest side (device pixels) a fit preview needs: the photo fitted into the screen. (It used to be the largest
+// screen dimension: a portrait photo on a wide screen, 3597 x 3936 on 3840 x 1600, got a 3509 x 3840 preview, close
+// enough to the original to be taken for it, and the browser scaled that down 2.4 times at fit, with moire.)
+function hybridFitEdge(filePath?: string, meta?: { width?: number; height?: number }): number {
   const dpr = window.devicePixelRatio || 1;
-  const longest = Math.max(window.screen?.width || 1920, window.screen?.height || 1080) * dpr;
+  const screenW = (window.screen?.width || 1920) * dpr;
+  const screenH = (window.screen?.height || 1080) * dpr;
+  const longest = Math.max(screenW, screenH);
+  const { w, h } = filePath ? hybridDims(filePath, meta) : { w: 0, h: 0 };
+  if (w > 0 && h > 0) {
+    // Both ways round (the stored size may be before the EXIF rotation): the larger of the two.
+    const edgeFor = (a: number, b: number) => Math.max(a, b) * Math.min(1, screenW / a, screenH / b);
+    const edge = Math.max(edgeFor(w, h), edgeFor(h, w));
+    return Math.min(8192, Math.max(512, Math.ceil(edge / 64) * 64));
+  }
   return Math.min(8192, Math.max(2048, Math.ceil(longest / 256) * 256));
 }
 
@@ -2029,7 +2040,7 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
       const base = getPreviewUrl(meta?.id ?? props.fileId, filePath, false, meta?.version ?? props.fileVersion);
       if (base) {
         const sharp = Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)));
-        src = withQuery(base, `fit=${hybridFitEdge()}&sharp=${sharp}&filter=${Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)))}&cache=${hybridDiskCacheFor(filePath, meta) ? 1 : 0}`);
+        src = withQuery(base, `fit=${hybridFitEdge(filePath, meta)}&sharp=${sharp}&filter=${Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)))}&cache=${hybridDiskCacheFor(filePath, meta) ? 1 : 0}`);
         img.src = src;
         return;
       }
