@@ -1628,15 +1628,19 @@ function isHybridCandidate(filePath: string, meta?: { id?: number; width?: numbe
 // enough to the original to be taken for it, and the browser scaled that down 2.4 times at fit, with moire.)
 function hybridFitEdge(filePath?: string, meta?: { width?: number; height?: number }): number {
   const dpr = window.devicePixelRatio || 1;
-  const screenW = (window.screen?.width || 1920) * dpr;
-  const screenH = (window.screen?.height || 1080) * dpr;
-  const longest = Math.max(screenW, screenH);
+  // The area the photo is fitted into: the viewer itself (device pixels), else the screen.
+  const box = containerSize.value;
+  const areaW = (box.width > 0 ? box.width : (window.screen?.width || 1920)) * dpr;
+  const areaH = (box.height > 0 ? box.height : (window.screen?.height || 1080)) * dpr;
+  const longest = Math.max((window.screen?.width || 1920), (window.screen?.height || 1080)) * dpr;
   const { w, h } = filePath ? hybridDims(filePath, meta) : { w: 0, h: 0 };
   if (w > 0 && h > 0) {
-    // Both ways round (the stored size may be before the EXIF rotation): the larger of the two.
-    const edgeFor = (a: number, b: number) => Math.max(a, b) * Math.min(1, screenW / a, screenH / b);
+    // Exactly the size at fit (shown 1:1, so the backend's filter and sharpening are what one sees; a preview a few
+    // percent bigger is scaled by the browser and looks soft). Both ways round (the stored size may be before the
+    // EXIF rotation): the larger of the two.
+    const edgeFor = (a: number, b: number) => Math.max(a, b) * Math.min(1, areaW / a, areaH / b);
     const edge = Math.max(edgeFor(w, h), edgeFor(h, w));
-    return Math.min(8192, Math.max(512, Math.ceil(edge / 64) * 64));
+    return Math.min(8192, Math.max(512, Math.round(edge)));
   }
   return Math.min(8192, Math.max(2048, Math.ceil(longest / 256) * 256));
 }
@@ -4518,7 +4522,7 @@ function createReducedCopy(getImg: () => HTMLImageElement | null, getCanvas: () 
     const key = getKey();
     if (!copy || !key || copy.key !== key) return false;
     const ratio = scale.value[activeImage.value] / copy.scale;
-    return ratio >= 0.5 && ratio <= 1.03;   // zoomed in beyond it: the full bitmap
+    return ratio >= 0.97 && ratio <= 1.03;   // made for this zoom only (otherwise the full bitmap until a new one)
   });
   async function make() {
     const current = ++job;
@@ -4532,7 +4536,13 @@ function createReducedCopy(getImg: () => HTMLImageElement | null, getCanvas: () 
     // Turned by 90 degrees: the box on screen is the other way round.
     const natural = img.naturalWidth / img.naturalHeight;
     if (width > 0 && height > 0 && Math.abs(height / width - natural) < Math.abs(width / height - natural)) [width, height] = [height, width];
-    if (width <= 0 || height <= 0 || width >= img.naturalWidth * 0.9) { made.value = null; return; }
+    // Only clearly bigger bitmaps (a mild reduction by the GPU looks sharper than a copy), and only when the size on
+    // screen is settled (not in the middle of a zoom or slide animation).
+    if (width <= 0 || height <= 0 || width >= img.naturalWidth * 0.67) { made.value = null; return; }
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    if (current !== job) return;
+    const again = img.getBoundingClientRect();
+    if (Math.abs(again.width - rect.width) > 1 || Math.abs(again.height - rect.height) > 1) { schedule(); return; }
     const forScale = scale.value[activeImage.value];
     if (made.value && made.value.key === key && canvas.width === width && canvas.height === height) {
       made.value = { key, scale: forScale };
@@ -4606,8 +4616,8 @@ const mainReduced = createReducedCopy(
   () => mainCanvasEls[activeImage.value],
   () => {
     const src = imageSrc.value[activeImage.value];
-    // Not needed under a shown upscaled result.
-    if (!src || (upscaleShown.value && upscaleLayer.value?.path === imageFilePath.value[activeImage.value])) return null;
+    // Not needed under a shown upscaled result, nor for a fit preview of the hybrid mode (already the size on screen).
+    if (!src || /[?&]fit=/.test(src) || (upscaleShown.value && upscaleLayer.value?.path === imageFilePath.value[activeImage.value])) return null;
     return src;
   },
 );
