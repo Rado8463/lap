@@ -453,6 +453,7 @@
           @saved-viewport-change="(v: boolean) => hasSavedViewport = v"
           @viewport-lock-change="(v: boolean) => hasViewportLock = v"
           @upscale-change="(v: string) => upscaleState = v"
+          @loupe-change="(v: boolean) => loupeActive = v"
           @message-from-image-viewer="handleMessageFromImageViewer"
           @context-menu="handleContextMenu"
           @pointerdown.capture="handleOverlayPointerDown"
@@ -828,6 +829,8 @@ const hasOpenMenu = ref(false);
 const containerWidth = ref(0);
 const buttonsRef = ref<HTMLElement | null>(null);
 const toolbarRef = ref<HTMLElement | null>(null);
+// Drag to 100 % (loupe) in progress: the top toolbar is hidden meanwhile (also when pinned).
+const loupeActive = ref(false);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pinned full screen toolbar without its background: the icons turn white or black by the brightness of the photo
@@ -1647,6 +1650,10 @@ function cycleViewBackground() {
 }
 
 const computedToolbarClass = computed(() => {
+  const base = toolbarClassFor();
+  return loupeActive.value ? `${base} opacity-0! pointer-events-none` : base;
+});
+function toolbarClassFor(): string {
   const commonClasses = 'absolute z-80 h-10 flex flex-row items-center justify-center select-none';
 
   if (isFullScreen.value) {
@@ -1701,7 +1708,7 @@ const computedToolbarClass = computed(() => {
        }
     }
   }
-});
+}
 
 const handleMenuOpenChange = (isOpen: boolean) => {
   hasOpenMenu.value = isOpen;

@@ -407,7 +407,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['message-from-image-viewer', 'scale', 'update:isZoomFit', 'viewport-change', 'context-menu', 'saved-viewport-change', 'viewport-lock-change', 'upscale-change']);
+const emit = defineEmits(['message-from-image-viewer', 'scale', 'update:isZoomFit', 'viewport-change', 'context-menu', 'saved-viewport-change', 'viewport-lock-change', 'upscale-change', 'loupe-change']);
 
 type AfArea = { x: number; y: number; width: number; height: number; focused: boolean | null };
 const afAreas = ref<AfArea[]>([]);
@@ -3553,6 +3553,7 @@ function beginLoupe() {
   updatePosition();
   clickCandidate = null;
   loupeSaved = { index, scale: current, x: position.value[index].x, y: position.value[index].y };
+  emit('loupe-change', true);   // the viewer hides its top toolbar meanwhile
   startLoupeAnimation();
   zoomImage(loupeStart.x - containerPos.value.x, loupeStart.y - containerPos.value.y, target, true);
   window.addEventListener('mouseup', endLoupe, { once: true, capture: true });
@@ -3563,6 +3564,7 @@ function endLoupe() {
   window.removeEventListener('mouseup', endLoupe, true);
   const saved = loupeSaved;
   loupeSaved = null;
+  if (saved) emit('loupe-change', false);
   if (!saved || activeImage.value !== saved.index) return;
   startLoupeAnimation();
   scale.value[saved.index] = saved.scale;
