@@ -15,6 +15,7 @@
       id="responsiveDiv"
       ref="toolbarRef"
       :class="computedToolbarClass"
+      :style="toolbarToneStyle"
       data-tauri-drag-region
     >
       <!-- App Icon + Title (left side, ImageViewer on Windows) -->
@@ -842,11 +843,30 @@ const toolbarAdaptiveActive = computed(() => isFullScreen.value
   && config.settings.toolbarIconsOnlyPinned !== false
   && config.mediaViewer.fullScreenToolbarPinned === true
   && toolbarAdaptiveMode.value !== 'off');
-// Relative luminance of the photo under an icon -> its color, with a margin against flicker at the limits:
-//   dark spots keep the colors of the theme (grey icons of a dark theme), lighter spots get white icons, light spots
-//   black ones. (RGB 90,90,90 = 0.10 stays grey; white from about RGB 100, black from about RGB 135.)
-const TONE_THEME_BELOW = 0.115, TONE_THEME_KEEP = 0.135;
-const TONE_DARK_FROM = 0.24, TONE_DARK_KEEP = 0.20;
+// Brightness of the photo under an icon -> its color (limits in Settings as grey levels 0-255, compared as relative
+// luminance), with a margin of TONE_MARGIN grey levels against flicker at the limits:
+//   dark spots keep the colors of the theme (grey icons of a dark theme), lighter spots white icons, light spots
+//   black ones, white / very pale spots dark grey ones.
+const TONE_MARGIN = 8;
+function greyLuminance(level: number): number {
+  return srgbToLinear(Math.max(0, Math.min(255, level)));
+}
+function toneLimits() {
+  const settings = config.settings as any;
+  const level = (value: any, fallback: number) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  const theme = level(settings.toolbarToneThemeBelow, 100);
+  const black = level(settings.toolbarToneBlackFrom, 135);
+  const darkGrey = level(settings.toolbarToneDarkGreyFrom, 225);
+  return {
+    themeBelow: greyLuminance(theme), themeKeep: greyLuminance(theme + TONE_MARGIN),
+    blackFrom: greyLuminance(black), blackKeep: greyLuminance(black - TONE_MARGIN),
+    darkGreyFrom: darkGrey > 255 ? 2 : greyLuminance(darkGrey), darkGreyKeep: darkGrey > 255 ? 2 : greyLuminance(darkGrey - TONE_MARGIN),
+  };
+}
+const toolbarToneStyle = computed<CSSProperties>(() => {
+  const value = Math.max(0, Math.min(255, Number((config.settings as any).toolbarToneDarkGreyColor ?? 80) || 0));
+  return { '--toolbar-icon-darkgrey': `rgb(${value} ${value} ${value})` } as CSSProperties;
+});
 let toneCanvas: HTMLCanvasElement | null = null;
 const taintedSources = new Set<string>();
 let toneFallback: { fileId: number; img: HTMLImageElement; ready: boolean } | null = null;
@@ -940,24 +960,27 @@ function luminanceUnder(rect: DOMRect, layers: HTMLImageElement[], background: n
   }
   return background;
 }
-function toneFor(luminance: number, previous: string | undefined, themeIsDark: boolean): 'theme' | 'light' | 'dark' {
-  if (luminance >= TONE_DARK_FROM || (previous === 'dark' && luminance >= TONE_DARK_KEEP)) return 'dark';
+function toneFor(luminance: number, previous: string | undefined, themeIsDark: boolean): 'theme' | 'light' | 'dark' | 'darkgrey' {
+  const limits = toneLimits();
+  if (luminance >= limits.darkGreyFrom || (previous === 'darkgrey' && luminance >= limits.darkGreyKeep)) return 'darkgrey';
+  if (luminance >= limits.blackFrom || (previous === 'dark' && luminance >= limits.blackKeep)) return 'dark';
   // A light theme has dark icons: on dark spots they would vanish, so white is used there.
-  if (themeIsDark && (luminance <= TONE_THEME_BELOW || (previous === 'theme' && luminance <= TONE_THEME_KEEP))) return 'theme';
+  if (themeIsDark && (luminance <= limits.themeBelow || (previous === 'theme' && luminance <= limits.themeKeep))) return 'theme';
   return 'light';
 }
 // The icon would still be readable in this tone on this spot (contrast of black / white against the spot).
 function toneReadable(tone: string, luminance: number): boolean {
   if (tone === 'dark') return luminance >= 0.10;           // black: contrast >= 3
+  if (tone === 'darkgrey') return luminance >= 0.30;       // dark grey: needs a light spot
   if (tone === 'light') return luminance <= 0.37;          // white: contrast >= 2.5
-  return luminance <= TONE_THEME_KEEP + 0.03;              // grey of the theme
+  return luminance <= toneLimits().themeKeep + 0.03;       // grey of the theme
 }
 // An icon whose tone differs from most of its neighbours (two on each side, selected icons with their accent color
 // left out) takes the neighbours' tone when that tone is still readable on its spot and its own spot is not clearly
 // light or dark: a small change of the photo should not make single icons jump out of the row. Decided from the
 // first tones of all icons at once, so two icons at a border cannot swap.
 function toneIsClear(tone: string, luminance: number): boolean {
-  if (tone === 'dark') return luminance >= 0.45;    // clearly light spot (e.g. white): stays black
+  if (tone === 'dark' || tone === 'darkgrey') return luminance >= 0.45;    // clearly light spot (e.g. white): stays
   if (tone === 'light') return luminance <= 0.06;   // clearly dark spot: stays white
   return luminance <= 0.06;
 }
@@ -1454,6 +1477,7 @@ watch(toolbarAdaptiveActive, (active) => {
   }
 }, { immediate: true });
 watch(toolbarAdaptiveMode, () => { toneSignature = ''; });
+watch(() => [config.settings.toolbarToneThemeBelow, config.settings.toolbarToneBlackFrom, config.settings.toolbarToneDarkGreyFrom], () => { toneSignature = ''; });
 
 onBeforeUnmount(() => {
   if (toneTimer) { clearInterval(toneTimer); toneTimer = null; }
@@ -1901,10 +1925,13 @@ const singleFileMenuItems = computed(() => {
 .toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="dark"]:not(.bg-base-100\/30)) {
   color: rgb(0 0 0 / 0.88);
 }
-.toolbar-icons-adaptive:not(:hover) :deep(.btn:is([data-tone="light"], [data-tone="dark"])[aria-disabled="true"]:not(.bg-base-100\/30)) {
+.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="darkgrey"]:not(.bg-base-100\/30)) {
+  color: var(--toolbar-icon-darkgrey, rgb(80 80 80));
+}
+.toolbar-icons-adaptive:not(:hover) :deep(.btn:is([data-tone="light"], [data-tone="dark"], [data-tone="darkgrey"])[aria-disabled="true"]:not(.bg-base-100\/30)) {
   opacity: 0.45;
 }
-.toolbar-icons-adaptive:not(:hover) :deep(.btn:is([data-tone="light"], [data-tone="dark"]) svg.text-base-content\/30) {
+.toolbar-icons-adaptive:not(:hover) :deep(.btn:is([data-tone="light"], [data-tone="dark"], [data-tone="darkgrey"]) svg.text-base-content\/30) {
   color: inherit;
 }
 /* Selected (switched on) buttons without their square background (Settings: toolbarSelectedNoBackground): the accent
@@ -1928,8 +1955,8 @@ const singleFileMenuItems = computed(() => {
 .toolbar-icons-outline.toolbar-icons-adaptive.toolbar-selected-plain:not(:hover) :deep(.btn.bg-base-100\/30[data-tone="light"] svg) {
   --icon-outline: rgb(25 25 25 / 0.85);
 }
-.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="dark"]:not(.bg-base-100\/30) svg),
-.toolbar-icons-outline.toolbar-icons-adaptive.toolbar-selected-plain:not(:hover) :deep(.btn.bg-base-100\/30[data-tone="dark"] svg) {
+.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn:is([data-tone="dark"], [data-tone="darkgrey"]):not(.bg-base-100\/30) svg),
+.toolbar-icons-outline.toolbar-icons-adaptive.toolbar-selected-plain:not(:hover) :deep(.btn.bg-base-100\/30:is([data-tone="dark"], [data-tone="darkgrey"]) svg) {
   --icon-outline: rgb(235 235 235 / 0.85);
 }
 /* Disable text selection while dragging */

@@ -470,6 +470,18 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-zoomPixelated-changed', (event) => {
     config.settings.zoomPixelated = event.payload
   })
+  listen('settings-toolbarToneThemeBelow-changed', (event) => {
+    config.settings.toolbarToneThemeBelow = event.payload
+  })
+  listen('settings-toolbarToneBlackFrom-changed', (event) => {
+    config.settings.toolbarToneBlackFrom = event.payload
+  })
+  listen('settings-toolbarToneDarkGreyFrom-changed', (event) => {
+    config.settings.toolbarToneDarkGreyFrom = event.payload
+  })
+  listen('settings-toolbarToneDarkGreyColor-changed', (event) => {
+    config.settings.toolbarToneDarkGreyColor = event.payload
+  })
   listen('settings-toolbarIconsAdaptive-changed', (event) => {
     config.settings.toolbarIconsAdaptive = event.payload
   })

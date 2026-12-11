@@ -824,46 +824,6 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.toolbar_icons_only') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.toolbar_icons_only_hint') }}
-                </div>
-              </div>
-              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarIconsOnlyPinned" />
-            </div>
-            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.toolbar_icons_adaptive') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.toolbar_icons_adaptive_hint') }}
-                </div>
-              </div>
-              <select class="select select-bordered select-sm min-w-40" v-model="config.settings.toolbarIconsAdaptive">
-                <option value="perIcon">{{ $t('settings.image_view.toolbar_icons_adaptive_per_icon') }}</option>
-                <option value="all">{{ $t('settings.image_view.toolbar_icons_adaptive_all') }}</option>
-                <option value="off">{{ $t('settings.image_view.toolbar_icons_adaptive_off') }}</option>
-              </select>
-            </div>
-            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.toolbar_selected_plain') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.toolbar_selected_plain_hint') }}
-                </div>
-              </div>
-              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarSelectedNoBackground" />
-            </div>
-            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
-                <div>{{ $t('settings.image_view.toolbar_icons_shadow') }}</div>
-                <div class="text-xs text-base-content/30">
-                  {{ $t('settings.image_view.toolbar_icons_shadow_hint') }}
-                </div>
-              </div>
-              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarIconsShadow" />
-            </div>
-            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
-              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.hybrid_tiles') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.hybrid_tiles_hint') }}
@@ -1021,6 +981,101 @@
                 </div>
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.stageBeforeShow" />
+            </div>
+          </div>
+
+          <!-- top toolbar of the Image Viewer -->
+          <div class="rounded-box p-2 space-y-2 bg-base-300/30 border border-base-content/5 shadow-sm">
+            <div class="flex items-center gap-2 text-base-content/30">
+              <span class="font-bold uppercase text-[10px] tracking-widest">{{ $t('settings.image_view.section_toolbar') }}</span>
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_icons_only') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_icons_only_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarIconsOnlyPinned" />
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_icons_adaptive') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_icons_adaptive_hint') }}
+                </div>
+              </div>
+              <select class="select select-bordered select-sm min-w-40" v-model="config.settings.toolbarIconsAdaptive">
+                <option value="perIcon">{{ $t('settings.image_view.toolbar_icons_adaptive_per_icon') }}</option>
+                <option value="all">{{ $t('settings.image_view.toolbar_icons_adaptive_all') }}</option>
+                <option value="off">{{ $t('settings.image_view.toolbar_icons_adaptive_off') }}</option>
+              </select>
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false && config.settings.toolbarIconsAdaptive !== 'off'" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_tone_theme_below') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_tone_theme_below_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-5 h-5 rounded border border-base-content/20" :style="{ backgroundColor: `rgb(${config.settings.toolbarToneThemeBelow},${config.settings.toolbarToneThemeBelow},${config.settings.toolbarToneThemeBelow})` }"></span>
+                <input type="number" min="0" max="255" step="1" class="input input-bordered input-sm w-20" v-model.number="config.settings.toolbarToneThemeBelow" />
+              </div>
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false && config.settings.toolbarIconsAdaptive !== 'off'" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_tone_black_from') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_tone_black_from_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-5 h-5 rounded border border-base-content/20" :style="{ backgroundColor: `rgb(${config.settings.toolbarToneBlackFrom},${config.settings.toolbarToneBlackFrom},${config.settings.toolbarToneBlackFrom})` }"></span>
+                <input type="number" min="0" max="255" step="1" class="input input-bordered input-sm w-20" v-model.number="config.settings.toolbarToneBlackFrom" />
+              </div>
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false && config.settings.toolbarIconsAdaptive !== 'off'" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_tone_darkgrey_from') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_tone_darkgrey_from_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-5 h-5 rounded border border-base-content/20" :style="{ backgroundColor: `rgb(${config.settings.toolbarToneDarkGreyFrom},${config.settings.toolbarToneDarkGreyFrom},${config.settings.toolbarToneDarkGreyFrom})` }"></span>
+                <input type="number" min="0" max="256" step="1" class="input input-bordered input-sm w-20" v-model.number="config.settings.toolbarToneDarkGreyFrom" />
+              </div>
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false && config.settings.toolbarIconsAdaptive !== 'off'" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_tone_darkgrey_color') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_tone_darkgrey_color_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="w-5 h-5 rounded border border-base-content/20" :style="{ backgroundColor: `rgb(${config.settings.toolbarToneDarkGreyColor},${config.settings.toolbarToneDarkGreyColor},${config.settings.toolbarToneDarkGreyColor})` }"></span>
+                <input type="number" min="0" max="255" step="1" class="input input-bordered input-sm w-20" v-model.number="config.settings.toolbarToneDarkGreyColor" />
+              </div>
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_selected_plain') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_selected_plain_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarSelectedNoBackground" />
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_icons_shadow') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_icons_shadow_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarIconsShadow" />
             </div>
           </div>
 
@@ -3222,6 +3277,18 @@ watch(() => config.settings.hybridTileSharpness, (newValue) => {
 });
 watch(() => config.settings.zoomPixelated, (newValue) => {
   emit('settings-zoomPixelated-changed', newValue !== false);
+});
+watch(() => config.settings.toolbarToneThemeBelow, (newValue) => {
+  emit('settings-toolbarToneThemeBelow-changed', Number(newValue));
+});
+watch(() => config.settings.toolbarToneBlackFrom, (newValue) => {
+  emit('settings-toolbarToneBlackFrom-changed', Number(newValue));
+});
+watch(() => config.settings.toolbarToneDarkGreyFrom, (newValue) => {
+  emit('settings-toolbarToneDarkGreyFrom-changed', Number(newValue));
+});
+watch(() => config.settings.toolbarToneDarkGreyColor, (newValue) => {
+  emit('settings-toolbarToneDarkGreyColor-changed', Number(newValue));
 });
 watch(() => config.settings.toolbarIconsAdaptive, (newValue) => {
   emit('settings-toolbarIconsAdaptive-changed', newValue || 'perIcon');

@@ -274,6 +274,10 @@ export const useConfigStore = defineStore('configStore', {
       upscalerIdleMinutes: 10,  // ... and end it after this many minutes without a photo (0 = never)
       toolbarSelectedNoBackground: true, // ... switched-on buttons without their square background (the accent color marks them)
       toolbarIconsShadow: false,    // ... with a narrow outline around the icons (opposite tone)
+      toolbarToneThemeBelow: 100,     // ... background (grey level 0-255) up to which the icons keep the theme color
+      toolbarToneBlackFrom: 135,      // ... from which they are black (between: white)
+      toolbarToneDarkGreyFrom: 225,   // ... from which (white, very pale) they are dark grey instead of black
+      toolbarToneDarkGreyColor: 80,   // ... the dark grey (grey level 0-255)
       toolbarIconsAdaptive: 'perIcon', // ... icons white / black by the photo under them: 'perIcon', 'all' (one color), 'off'
       toolbarIconsOnlyPinned: true, // Image Viewer: the pinned full screen toolbar shows only its icons (no background) while the cursor is elsewhere
       hideCursorIdle: true,     // Image Viewer: hide the mouse cursor after it rests for a moment (shown again by moving it)
