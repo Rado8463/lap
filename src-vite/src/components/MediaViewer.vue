@@ -248,15 +248,6 @@
             @click.stop="onUpscaleButton"
           />
         </div>
-        <div v-if="file?.file_type !== 2" data-navigator-button class="inline-flex">
-          <TButton
-            :icon="IconNavigator"
-            :disabled="!canInteract"
-            :selected="config.settings.navigatorViewMode === 1 || config.settings.navigatorViewMode === 4"
-            :tooltip="$t('image_viewer.toolbar.navigator_mode', { mode: navigatorModeLabel(Number(config.settings.navigatorViewMode ?? 0)) })"
-            @click.stop="openNavigatorMenu"
-          />
-        </div>
         <TButton
           v-if="file?.file_type !== 2"
           :icon="panMode === PAN_FREE ? IconArrowsCrossFilled : IconArrowsCross"
@@ -266,6 +257,15 @@
           :shortcut="shortcut('view.cyclePanBeyondEdges')"
           @click.stop="toast.info($t(`image_viewer.${PAN_MODE_LABEL_KEYS[cyclePanMode(config)]}`))"
         />
+        <div v-if="file?.file_type !== 2" data-navigator-button class="inline-flex">
+          <TButton
+            :icon="IconNavigator"
+            :disabled="!canInteract"
+            :selected="config.settings.navigatorViewMode === 1 || config.settings.navigatorViewMode === 4"
+            :tooltip="$t('image_viewer.toolbar.navigator_mode', { mode: navigatorModeLabel(Number(config.settings.navigatorViewMode ?? 0)) })"
+            @click.stop="openNavigatorMenu"
+          />
+        </div>
         <TButton v-if="isFullScreen"
           :icon="config.mediaViewer.fullScreenToolbarPinned ? IconPin : IconUnPin"
           :selected="config.mediaViewer.fullScreenToolbarPinned === true"
