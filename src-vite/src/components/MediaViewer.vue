@@ -869,7 +869,7 @@ const toolbarToneStyle = computed<CSSProperties>(() => {
 });
 let toneCanvas: HTMLCanvasElement | null = null;
 const taintedSources = new Set<string>();
-let toneFallback: { fileId: number; img: HTMLImageElement; ready: boolean } | null = null;
+let toneFallback: { fileId: number; bitmap: ImageBitmap | null } | null = null;
 let toneTimer: ReturnType<typeof setInterval> | null = null;
 let toneSignature = '';      // state the colors were computed for
 let toneSeen = '';           // state seen by the previous check (the colors change only once it stays the same)
@@ -912,18 +912,26 @@ function averageLuminance(source: CanvasImageSource, sx: number, sy: number, sw:
     return null;
   }
 }
-function fallbackThumbnail(): HTMLImageElement | null {
+// The thumbnail of the file, fetched as data and decoded into a bitmap of this page: always readable (an <img> from
+// the thumbnail address is not, the browser counts it as another origin).
+function fallbackThumbnail(): ImageBitmap | null {
   const fileId = Number((props.file as any)?.id || 0);
   if (fileId <= 0) return null;
   if (toneFallback?.fileId !== fileId) {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    const entry = { fileId, img, ready: false };
-    img.onload = () => { entry.ready = true; toneSignature = ''; };
-    img.src = getThumbUrl(fileId, false, 512);
+    toneFallback?.bitmap?.close();
+    const entry: { fileId: number; bitmap: ImageBitmap | null } = { fileId, bitmap: null };
     toneFallback = entry;
+    void fetch(getThumbUrl(fileId, false, 512))
+      .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
+      .then((blob) => createImageBitmap(blob))
+      .then((bitmap) => {
+        if (toneFallback !== entry) { bitmap.close(); return; }
+        entry.bitmap = bitmap;
+        toneSignature = '';   // compute again with it
+      })
+      .catch(() => {});
   }
-  return toneFallback.ready ? toneFallback.img : null;
+  return toneFallback?.bitmap ?? null;
 }
 // Brightness of the photo under a rectangle of the screen (the rest of the rectangle: the viewer background).
 function luminanceUnder(rect: DOMRect, layers: HTMLImageElement[], background: number): number {
@@ -950,8 +958,8 @@ function luminanceUnder(rect: DOMRect, layers: HTMLImageElement[], background: n
     const left = Math.max(rect.left, photoBox.left), right = Math.min(rect.right, photoBox.right);
     const top = Math.max(rect.top, photoBox.top), bottom = Math.min(rect.bottom, photoBox.bottom);
     if (right > left && bottom > top) {
-      const kx = thumb.naturalWidth / photoBox.width, ky = thumb.naturalHeight / photoBox.height;
-      const value = averageLuminance(thumb, (left - photoBox.left) * kx, (top - photoBox.top) * ky, (right - left) * kx, (bottom - top) * ky, thumb.src);
+      const kx = thumb.width / photoBox.width, ky = thumb.height / photoBox.height;
+      const value = averageLuminance(thumb, (left - photoBox.left) * kx, (top - photoBox.top) * ky, (right - left) * kx, (bottom - top) * ky, `thumb:${toneFallback?.fileId}`);
       if (value !== null) {
         const cover = ((right - left) * (bottom - top)) / area;
         return value * cover + background * (1 - cover);
