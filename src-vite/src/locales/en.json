@@ -1871,6 +1871,8 @@
       "toolbar_icons_adaptive_per_icon": "Each icon separately",
       "toolbar_icons_adaptive_all": "All icons together",
       "toolbar_icons_adaptive_off": "Off (theme colors)",
+      "toolbar_selected_plain": "Switched-on icons without background",
+      "toolbar_selected_plain_hint": "In the pinned toolbar without its background, a switched-on button has no square under its icon; the accent color of the icon marks it.",
       "toolbar_icons_shadow": "Outline around the toolbar icons",
       "toolbar_icons_shadow_hint": "A narrow outline in the opposite tone around the icons of the pinned toolbar without its background (dark around white icons, light around black ones). Selected buttons have none, they have their own background.",
       "upscaler_auto": "Upscale small photos automatically",

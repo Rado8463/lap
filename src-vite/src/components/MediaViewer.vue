@@ -1514,6 +1514,7 @@ const computedToolbarClass = computed(() => {
       'toolbar-icons-only',
       config.settings.toolbarIconsShadow === true ? 'toolbar-icons-outline' : '',
       toolbarAdaptiveMode.value !== 'off' ? 'toolbar-icons-adaptive' : '',
+      config.settings.toolbarSelectedNoBackground !== false ? 'toolbar-selected-plain' : '',
     ].filter(Boolean).join(' ');
     const background = iconsOnly ? `bg-transparent ${extras}` : 'bg-base-100/30';
     const floatingClasses = `left-1/2 top-4 -translate-x-1/2 px-2 rounded-box ${background} hover:bg-base-100/70 transition-[opacity,transform,background-color] duration-300 ease-in-out`;
@@ -1856,16 +1857,29 @@ const singleFileMenuItems = computed(() => {
 .toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone] svg.text-base-content\/30) {
   color: inherit;
 }
-/* Optional narrow outline (Settings: toolbarIconsShadow) in the opposite tone; none on selected buttons. */
+/* Selected (switched on) buttons without their square background (Settings: toolbarSelectedNoBackground): the accent
+   color of the icon marks them. */
+.toolbar-selected-plain:not(:hover) :deep(.btn.bg-base-100\/30) {
+  background-color: transparent;
+}
+/* Optional narrow outline (Settings: toolbarIconsShadow) in the opposite tone; none on selected buttons that keep
+   their background. */
 .toolbar-icons-outline:not(:hover) :deep(.btn:not(.bg-base-100\/30) svg) {
   --icon-outline: color-mix(in srgb, var(--color-base-100) 85%, transparent);
   filter: drop-shadow(0.6px 0 0 var(--icon-outline)) drop-shadow(-0.6px 0 0 var(--icon-outline))
     drop-shadow(0 0.6px 0 var(--icon-outline)) drop-shadow(0 -0.6px 0 var(--icon-outline));
 }
-.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="light"]:not(.bg-base-100\/30) svg) {
+.toolbar-icons-outline.toolbar-selected-plain:not(:hover) :deep(.btn.bg-base-100\/30 svg) {
+  --icon-outline: color-mix(in srgb, var(--color-base-100) 85%, transparent);
+  filter: drop-shadow(0.6px 0 0 var(--icon-outline)) drop-shadow(-0.6px 0 0 var(--icon-outline))
+    drop-shadow(0 0.6px 0 var(--icon-outline)) drop-shadow(0 -0.6px 0 var(--icon-outline));
+}
+.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="light"]:not(.bg-base-100\/30) svg),
+.toolbar-icons-outline.toolbar-icons-adaptive.toolbar-selected-plain:not(:hover) :deep(.btn.bg-base-100\/30[data-tone="light"] svg) {
   --icon-outline: rgb(25 25 25 / 0.85);
 }
-.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="dark"]:not(.bg-base-100\/30) svg) {
+.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="dark"]:not(.bg-base-100\/30) svg),
+.toolbar-icons-outline.toolbar-icons-adaptive.toolbar-selected-plain:not(:hover) :deep(.btn.bg-base-100\/30[data-tone="dark"] svg) {
   --icon-outline: rgb(235 235 235 / 0.85);
 }
 /* Disable text selection while dragging */

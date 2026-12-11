@@ -1867,6 +1867,8 @@
       "toolbar_icons_adaptive_per_icon": "Každá ikona zvlášť",
       "toolbar_icons_adaptive_all": "Všechny ikony najednou",
       "toolbar_icons_adaptive_off": "Vypnuto (barvy motivu)",
+      "toolbar_selected_plain": "Zapnuté ikony bez pozadí",
+      "toolbar_selected_plain_hint": "V připnuté liště bez pozadí nemá zapnuté tlačítko čtverec pod ikonou; označuje ho barva zvýraznění ikony.",
       "toolbar_icons_shadow": "Obrys kolem ikon lišty",
       "toolbar_icons_shadow_hint": "Úzký obrys v opačném tónu kolem ikon připnuté lišty bez pozadí (tmavý kolem bílých ikon, světlý kolem černých). Vybraná tlačítka ho nemají, mají vlastní pozadí.",
       "upscaler_auto": "Automaticky zvětšovat malé fotky",

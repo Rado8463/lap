@@ -846,6 +846,15 @@
             </div>
             <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_selected_plain') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_selected_plain_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarSelectedNoBackground" />
+            </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.toolbar_icons_shadow') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.toolbar_icons_shadow_hint') }}
@@ -3216,6 +3225,9 @@ watch(() => config.settings.zoomPixelated, (newValue) => {
 });
 watch(() => config.settings.toolbarIconsAdaptive, (newValue) => {
   emit('settings-toolbarIconsAdaptive-changed', newValue || 'perIcon');
+});
+watch(() => config.settings.toolbarSelectedNoBackground, (newValue) => {
+  emit('settings-toolbarSelectedNoBackground-changed', newValue !== false);
 });
 watch(() => config.settings.toolbarIconsShadow, (newValue) => {
   emit('settings-toolbarIconsShadow-changed', newValue === true);

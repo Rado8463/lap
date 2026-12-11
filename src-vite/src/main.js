@@ -473,6 +473,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-toolbarIconsAdaptive-changed', (event) => {
     config.settings.toolbarIconsAdaptive = event.payload
   })
+  listen('settings-toolbarSelectedNoBackground-changed', (event) => {
+    config.settings.toolbarSelectedNoBackground = event.payload
+  })
   listen('settings-toolbarIconsShadow-changed', (event) => {
     config.settings.toolbarIconsShadow = event.payload
   })

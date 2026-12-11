@@ -272,6 +272,7 @@ export const useConfigStore = defineStore('configStore', {
       upscaleMigratedToPhotos: false,   // the HQ results of the cache folder were moved next to the photos once
       upscaleCycleNotice: 'always',   // name of the result after [ / ] bottom right: 'always', 'never', 'noTooltip' (only when the info tooltip does not show it)
       upscalerIdleMinutes: 10,  // ... and end it after this many minutes without a photo (0 = never)
+      toolbarSelectedNoBackground: true, // ... switched-on buttons without their square background (the accent color marks them)
       toolbarIconsShadow: false,    // ... with a narrow outline around the icons (opposite tone)
       toolbarIconsAdaptive: 'perIcon', // ... icons white / black by the photo under them: 'perIcon', 'all' (one color), 'off'
       toolbarIconsOnlyPinned: true, // Image Viewer: the pinned full screen toolbar shows only its icons (no background) while the cursor is elsewhere
