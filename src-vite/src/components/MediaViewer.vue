@@ -1043,7 +1043,10 @@ function toneFor(luminance: number, previous: string | undefined, themeIsDark: b
 // The icon would still be readable in this tone on this spot (contrast of black / white against the spot).
 function toneReadable(tone: string, luminance: number): boolean {
   if (tone === 'dark') return luminance >= 0.10;           // black: contrast >= 3
-  if (tone === 'darkgrey') return luminance >= 0.30;       // dark grey: needs a light spot
+  if (tone === 'darkgrey') {                               // dark grey (its color from Settings): contrast >= 1.75
+    const level = Math.max(0, Math.min(255, Number((config.settings as any).toolbarToneDarkGreyColor ?? 80) || 0));
+    return (luminance + 0.05) / (greyLuminance(level) + 0.05) >= 1.75;
+  }
   if (tone === 'light') return luminance <= 0.37;          // white: contrast >= 2.5
   return luminance <= toneLimits().themeKeep + 0.03;       // grey of the theme
 }
