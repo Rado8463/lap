@@ -30,7 +30,7 @@ export function standaloneMark(stage: string) {
 // Everything else starts from the defaults coded in main.js on every launch.
 export const STANDALONE_SAVED_KEYS = [
   'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'panBeyondEdges', 'mouseWheelMode', 'fitNoUpscale',
-  'viewportLockCarry', 'viewportLockMode', 'hybridFilter', 'hybridSharpness', 'hybridTileSharpness', 'zoomPixelated', 'hideCursorIdle', 'toolbarIconsOnlyPinned', 'toolbarIconsShadow', 'standaloneSettingsWindow',
+  'viewportLockCarry', 'viewportLockMode', 'hybridFilter', 'hybridSharpness', 'hybridTileSharpness', 'zoomPixelated', 'hideCursorIdle', 'toolbarIconsOnlyPinned', 'toolbarIconsShadow', 'toolbarIconsAdaptive', 'standaloneSettingsWindow',
   'upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelManual2', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes',
   'infoTipEnabled', 'infoTipLine1', 'infoTipLine2', 'infoTipLine3', 'infoTipSeparateBoxes', 'infoTipZoomDecimal',
   'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed',

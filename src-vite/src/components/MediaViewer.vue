@@ -13,6 +13,7 @@
     <div 
       v-if="showToolbar"
       id="responsiveDiv"
+      ref="toolbarRef"
       :class="computedToolbarClass"
       data-tauri-drag-region
     >
@@ -536,7 +537,7 @@ import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewpo
 import { isUpscalablePath } from '@/common/upscaler';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { toggleInfoTip } from '@/common/infoTip';
-import { isWin, isMac, isLinux, getSlideShowInterval } from '@/common/utils';
+import { isWin, isMac, isLinux, getSlideShowInterval, getThumbUrl } from '@/common/utils';
 import { getShortcutLabel, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
 import { isOriginalUnavailable, setFileAccessibility } from '@/common/availability';
 import { getMotionPhotoVideoPath, checkFileAccessibility } from '@/common/api';
@@ -825,6 +826,149 @@ const hasOpenMenu = ref(false);
 // Responsive toolbar
 const containerWidth = ref(0);
 const buttonsRef = ref<HTMLElement | null>(null);
+const toolbarRef = ref<HTMLElement | null>(null);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pinned full screen toolbar without its background: the icons turn white or black by the brightness of the photo
+// under them (Settings: toolbarIconsAdaptive = 'perIcon' each icon by its own spot, 'all' one color for the bar,
+// 'off' the colors of the theme). The photo is read from the shown layers (photo, upscaled result, tiles); a layer
+// the browser does not let read (other origin) is replaced by the thumbnail of the file.
+// ---------------------------------------------------------------------------------------------------------------
+const toolbarAdaptiveMode = computed<'off' | 'perIcon' | 'all'>(() => {
+  const mode = (config.settings as any).toolbarIconsAdaptive;
+  return mode === 'off' || mode === 'all' ? mode : 'perIcon';
+});
+const toolbarAdaptiveActive = computed(() => isFullScreen.value
+  && config.settings.toolbarIconsOnlyPinned !== false
+  && config.mediaViewer.fullScreenToolbarPinned === true
+  && toolbarAdaptiveMode.value !== 'off');
+const TONE_DARK_FROM = 0.24;   // relative luminance above which the icons turn black ...
+const TONE_LIGHT_BELOW = 0.16; // ... and below which they turn white again (between: they keep their tone)
+let toneCanvas: HTMLCanvasElement | null = null;
+const taintedSources = new Set<string>();
+let toneFallback: { fileId: number; img: HTMLImageElement; ready: boolean } | null = null;
+let toneTimer: ReturnType<typeof setInterval> | null = null;
+let toneSignature = '';
+
+function srgbToLinear(value: number): number {
+  const c = value / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+function luminanceOf(r: number, g: number, b: number): number {
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+function viewerBackgroundLuminance(): number {
+  let el: HTMLElement | null = containerRef.value;
+  while (el) {
+    const match = getComputedStyle(el).backgroundColor.match(/rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[,/ ]+([\d.]+))?/);
+    if (match && (match[4] === undefined || Number(match[4]) > 0.5)) return luminanceOf(Number(match[1]), Number(match[2]), Number(match[3]));
+    el = el.parentElement;
+  }
+  return 0;
+}
+// Average color of a part of an image element (source pixels), or null when it cannot be read.
+function averageLuminance(source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, key: string): number | null {
+  if (taintedSources.has(key) || sw <= 0 || sh <= 0) return null;
+  if (!toneCanvas) { toneCanvas = document.createElement('canvas'); toneCanvas.width = 8; toneCanvas.height = 8; }
+  const ctx = toneCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  try {
+    ctx.clearRect(0, 0, 8, 8);
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, 8, 8);
+    const data = ctx.getImageData(0, 0, 8, 8).data;
+    let sum = 0, count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 8) continue;
+      sum += luminanceOf(data[i], data[i + 1], data[i + 2]);
+      count++;
+    }
+    return count > 0 ? sum / count : null;
+  } catch {
+    taintedSources.add(key);   // another origin: the browser does not let the pixels be read
+    return null;
+  }
+}
+function fallbackThumbnail(): HTMLImageElement | null {
+  const fileId = Number((props.file as any)?.id || 0);
+  if (fileId <= 0) return null;
+  if (toneFallback?.fileId !== fileId) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const entry = { fileId, img, ready: false };
+    img.onload = () => { entry.ready = true; toneSignature = ''; };
+    img.src = getThumbUrl(fileId, false, 512);
+    toneFallback = entry;
+  }
+  return toneFallback.ready ? toneFallback.img : null;
+}
+// Brightness of the photo under a rectangle of the screen (the rest of the rectangle: the viewer background).
+function luminanceUnder(rect: DOMRect, layers: HTMLImageElement[], background: number): number {
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  const area = Math.max(1, rect.width * rect.height);
+  let photoBox: DOMRect | null = null;
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const img = layers[i];
+    const box = img.getBoundingClientRect();
+    if (cx < box.left || cx > box.right || cy < box.top || cy > box.bottom) continue;
+    if (!photoBox || box.width * box.height > photoBox.width * photoBox.height) photoBox = box;
+    const left = Math.max(rect.left, box.left), right = Math.min(rect.right, box.right);
+    const top = Math.max(rect.top, box.top), bottom = Math.min(rect.bottom, box.bottom);
+    if (right <= left || bottom <= top) continue;
+    const kx = img.naturalWidth / box.width, ky = img.naturalHeight / box.height;
+    const value = averageLuminance(img, (left - box.left) * kx, (top - box.top) * ky, (right - left) * kx, (bottom - top) * ky, img.currentSrc || img.src);
+    if (value === null) continue;   // not readable: the layer below
+    const cover = ((right - left) * (bottom - top)) / area;
+    return value * cover + background * (1 - cover);
+  }
+  // No readable layer: the thumbnail of the file, laid over the box of the photo.
+  const thumb = photoBox ? fallbackThumbnail() : null;
+  if (thumb && photoBox) {
+    const left = Math.max(rect.left, photoBox.left), right = Math.min(rect.right, photoBox.right);
+    const top = Math.max(rect.top, photoBox.top), bottom = Math.min(rect.bottom, photoBox.bottom);
+    if (right > left && bottom > top) {
+      const kx = thumb.naturalWidth / photoBox.width, ky = thumb.naturalHeight / photoBox.height;
+      const value = averageLuminance(thumb, (left - photoBox.left) * kx, (top - photoBox.top) * ky, (right - left) * kx, (bottom - top) * ky, thumb.src);
+      if (value !== null) {
+        const cover = ((right - left) * (bottom - top)) / area;
+        return value * cover + background * (1 - cover);
+      }
+    }
+  }
+  return background;
+}
+function toneFor(luminance: number, previous: string | undefined): 'light' | 'dark' {
+  if (luminance >= TONE_DARK_FROM) return 'dark';
+  if (luminance <= TONE_LIGHT_BELOW) return 'light';
+  return previous === 'dark' ? 'dark' : 'light';
+}
+function clearToolbarTones() {
+  toolbarRef.value?.querySelectorAll<HTMLElement>('[data-tone]').forEach((el) => { delete el.dataset.tone; });
+  toneSignature = '';
+}
+function updateToolbarTones() {
+  const toolbar = toolbarRef.value;
+  if (!toolbar || !toolbarAdaptiveActive.value) return;
+  const layers = Array.from(containerRef.value?.querySelectorAll<HTMLImageElement>('.slide-wrapper img') || [])
+    .filter((img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width > 0 && getComputedStyle(img).opacity !== '0');
+  const buttons = Array.from(toolbar.querySelectorAll<HTMLElement>('.btn'));
+  // Only when something moved or changed (the check runs a few times a second).
+  const signature = [toolbarAdaptiveMode.value, ...layers.map((img) => {
+    const box = img.getBoundingClientRect();
+    return `${img.currentSrc || img.src}@${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)}`;
+  }), ...buttons.map((b) => Math.round(b.getBoundingClientRect().left))].join('|');
+  if (signature === toneSignature) return;
+  toneSignature = signature;
+  const background = viewerBackgroundLuminance();
+  const values = buttons.map((button) => luminanceUnder(button.getBoundingClientRect(), layers, background));
+  if (toolbarAdaptiveMode.value === 'all') {
+    const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : background;
+    const tone = toneFor(average, buttons[0]?.dataset.tone);
+    buttons.forEach((button) => { button.dataset.tone = tone; });
+  } else {
+    buttons.forEach((button, index) => { button.dataset.tone = toneFor(values[index], button.dataset.tone); });
+  }
+}
+// (the watchers are below isFullScreen, which they read)
 const buttonsWidth = ref(0);
 const rawControlsWidth = ref(0);
 const rawControlsHovered = ref(false);
@@ -1243,7 +1387,18 @@ onMounted(() => {
   }
 });
 
+watch(toolbarAdaptiveActive, (active) => {
+  if (toneTimer) { clearInterval(toneTimer); toneTimer = null; }
+  clearToolbarTones();
+  if (active) {
+    toneTimer = setInterval(updateToolbarTones, 150);
+    void nextTick(updateToolbarTones);
+  }
+}, { immediate: true });
+watch(toolbarAdaptiveMode, () => { toneSignature = ''; });
+
 onBeforeUnmount(() => {
+  if (toneTimer) { clearInterval(toneTimer); toneTimer = null; }
   document.removeEventListener('mousedown', swallowMenuClosingClick, true);
   clearStatusFeedback();
   previewDisposed = true;
@@ -1347,7 +1502,12 @@ const computedToolbarClass = computed(() => {
     // Pinned (Settings: toolbarIconsOnlyPinned): only the icons while the cursor is elsewhere, the background comes
     // back under the cursor (and while one of its menus is open).
     const iconsOnly = config.settings.toolbarIconsOnlyPinned !== false && config.mediaViewer.fullScreenToolbarPinned === true && !hasOpenMenu.value;
-    const background = iconsOnly ? `bg-transparent${config.settings.toolbarIconsShadow === true ? ' toolbar-icons-only' : ''}` : 'bg-base-100/30';
+    const extras = [
+      'toolbar-icons-only',
+      config.settings.toolbarIconsShadow === true ? 'toolbar-icons-outline' : '',
+      toolbarAdaptiveMode.value !== 'off' ? 'toolbar-icons-adaptive' : '',
+    ].filter(Boolean).join(' ');
+    const background = iconsOnly ? `bg-transparent ${extras}` : 'bg-base-100/30';
     const floatingClasses = `left-1/2 top-4 -translate-x-1/2 px-2 rounded-box ${background} hover:bg-base-100/70 transition-[opacity,transform,background-color] duration-300 ease-in-out`;
     return `${commonClasses} ${floatingClasses} ${fullScreenToolbarVisible.value ? 'opacity-100' : 'opacity-0'}`;
   }
@@ -1673,9 +1833,32 @@ const singleFileMenuItems = computed(() => {
 </script>
 
 <style scoped>
-/* Pinned full screen toolbar without its background: optional soft shadow (Settings: toolbarIconsShadow) under the icons. */
-.toolbar-icons-only:not(:hover) :deep(svg) {
-  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.9)) drop-shadow(0 0 3px rgb(0 0 0 / 0.6));
+/* Pinned full screen toolbar without its background (the rules apply while the cursor is not on it). */
+/* Icons by the brightness of the photo under them (data-tone set by updateToolbarTones); a selected button keeps
+   its own colors (it has a background). */
+.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="light"]:not(.bg-base-100\/30)) {
+  color: rgb(255 255 255 / 0.92);
+}
+.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="dark"]:not(.bg-base-100\/30)) {
+  color: rgb(0 0 0 / 0.88);
+}
+.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone][aria-disabled="true"]:not(.bg-base-100\/30)) {
+  opacity: 0.45;
+}
+.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone] svg.text-base-content\/30) {
+  color: inherit;
+}
+/* Optional narrow outline (Settings: toolbarIconsShadow) in the opposite tone; none on selected buttons. */
+.toolbar-icons-outline:not(:hover) :deep(.btn:not(.bg-base-100\/30) svg) {
+  --icon-outline: color-mix(in srgb, var(--color-base-100) 85%, transparent);
+  filter: drop-shadow(0.6px 0 0 var(--icon-outline)) drop-shadow(-0.6px 0 0 var(--icon-outline))
+    drop-shadow(0 0.6px 0 var(--icon-outline)) drop-shadow(0 -0.6px 0 var(--icon-outline));
+}
+.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="light"]:not(.bg-base-100\/30) svg) {
+  --icon-outline: rgb(25 25 25 / 0.85);
+}
+.toolbar-icons-outline.toolbar-icons-adaptive:not(:hover) :deep(.btn[data-tone="dark"]:not(.bg-base-100\/30) svg) {
+  --icon-outline: rgb(235 235 235 / 0.85);
 }
 /* Disable text selection while dragging */
 * {

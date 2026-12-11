@@ -831,6 +831,19 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.toolbarIconsOnlyPinned" />
             </div>
+            <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.toolbar_icons_adaptive') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.toolbar_icons_adaptive_hint') }}
+                </div>
+              </div>
+              <select class="select select-bordered select-sm min-w-40" v-model="config.settings.toolbarIconsAdaptive">
+                <option value="perIcon">{{ $t('settings.image_view.toolbar_icons_adaptive_per_icon') }}</option>
+                <option value="all">{{ $t('settings.image_view.toolbar_icons_adaptive_all') }}</option>
+                <option value="off">{{ $t('settings.image_view.toolbar_icons_adaptive_off') }}</option>
+              </select>
+            </div>
             <div v-if="config.settings.toolbarIconsOnlyPinned !== false" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.toolbar_icons_shadow') }}</div>
@@ -3200,6 +3213,9 @@ watch(() => config.settings.hybridTileSharpness, (newValue) => {
 });
 watch(() => config.settings.zoomPixelated, (newValue) => {
   emit('settings-zoomPixelated-changed', newValue !== false);
+});
+watch(() => config.settings.toolbarIconsAdaptive, (newValue) => {
+  emit('settings-toolbarIconsAdaptive-changed', newValue || 'perIcon');
 });
 watch(() => config.settings.toolbarIconsShadow, (newValue) => {
   emit('settings-toolbarIconsShadow-changed', newValue === true);
