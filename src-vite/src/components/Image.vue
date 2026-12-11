@@ -125,9 +125,6 @@
           @dblclick.stop="onImageDblClick"
           @contextmenu.prevent.stop="$emit('context-menu', $event)"
         />
-        <!-- The photo reduced to the size on screen with a good filter, over the full bitmap (see mainReduced). -->
-        <canvas v-if="index === activeImage" :ref="(el) => setMainCanvasEl(index, el)" v-show="mainReduced.visible.value"
-          :style="{ ...getImageStyle(index), imageRendering: 'auto', willChange: 'auto', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" />
         <!-- Result of the external upscaler: same box and transform as the photo, a bitmap with several times the pixels. -->
         <div v-if="upscaleLayer && upscaleLayer.path === imageFilePath[index]"
           :style="{ ...getImageStyle(index), imageRendering: 'auto', willChange: 'auto', backfaceVisibility: 'visible', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" aria-hidden="true">
@@ -4608,24 +4605,8 @@ watch(
   },
 );
 
-// The photo itself (shown in full resolution: a small or middle sized photo, or the full bitmap swapped in).
-const mainCanvasEls: (HTMLCanvasElement | null)[] = [null, null];
-function setMainCanvasEl(index: number, el: unknown) { mainCanvasEls[index] = (el as HTMLCanvasElement) || null; }
-const mainReduced = createReducedCopy(
-  () => (mainCanvasEls[activeImage.value]?.parentElement?.querySelector('img') as HTMLImageElement | null) || null,
-  () => mainCanvasEls[activeImage.value],
-  () => {
-    const src = imageSrc.value[activeImage.value];
-    // Not needed under a shown upscaled result, nor for a fit preview of the hybrid mode (already the size on screen).
-    if (!src || /[?&]fit=/.test(src) || (upscaleShown.value && upscaleLayer.value?.path === imageFilePath.value[activeImage.value])) return null;
-    return src;
-  },
-);
-watch(
-  () => [scale.value[activeImage.value], imageSrc.value[activeImage.value], slotDecoded.value[activeImage.value], activeImage.value,
-    containerSize.value.width, containerSize.value.height, upscaleShown.value],
-  () => mainReduced.schedule(),
-);
+// (The photo itself gets no reduced copy: without the sharpening of the backend's previews it looked softer than the
+// GPU's reduction of the full bitmap; big photos are shown at fit from a preview of exactly the right size.)
 
 function dropUpscaleLayer() {
   if (upscaleLayer.value) URL.revokeObjectURL(upscaleLayer.value.url);
