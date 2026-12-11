@@ -848,7 +848,8 @@ let toneCanvas: HTMLCanvasElement | null = null;
 const taintedSources = new Set<string>();
 let toneFallback: { fileId: number; img: HTMLImageElement; ready: boolean } | null = null;
 let toneTimer: ReturnType<typeof setInterval> | null = null;
-let toneSignature = '';
+let toneSignature = '';      // state the colors were computed for
+let toneSeen = '';           // state seen by the previous check (the colors change only once it stays the same)
 
 function srgbToLinear(value: number): number {
   const c = value / 255;
@@ -951,11 +952,16 @@ function updateToolbarTones() {
   const layers = Array.from(containerRef.value?.querySelectorAll<HTMLImageElement>('.slide-wrapper img') || [])
     .filter((img) => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().width > 0 && getComputedStyle(img).opacity !== '0');
   const buttons = Array.from(toolbar.querySelectorAll<HTMLElement>('.btn'));
-  // Only when something moved or changed (the check runs a few times a second).
+  // The check runs a few times a second and only reads the positions; the colors are computed when something changed
+  // and then stayed still for one check (not while the photo is being moved or zoomed).
   const signature = [toolbarAdaptiveMode.value, ...layers.map((img) => {
     const box = img.getBoundingClientRect();
     return `${img.currentSrc || img.src}@${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)}`;
   }), ...buttons.map((b) => Math.round(b.getBoundingClientRect().left))].join('|');
+  if (signature !== toneSeen) {
+    toneSeen = signature;   // still moving
+    return;
+  }
   if (signature === toneSignature) return;
   toneSignature = signature;
   const background = viewerBackgroundLuminance();
@@ -1391,8 +1397,10 @@ watch(toolbarAdaptiveActive, (active) => {
   if (toneTimer) { clearInterval(toneTimer); toneTimer = null; }
   clearToolbarTones();
   if (active) {
-    toneTimer = setInterval(updateToolbarTones, 150);
-    void nextTick(updateToolbarTones);
+    toneSignature = '';
+    toneSeen = '';
+    toneTimer = setInterval(updateToolbarTones, 200);
+    void nextTick(() => { updateToolbarTones(); updateToolbarTones(); });   // the first state counts as still
   }
 }, { immediate: true });
 watch(toolbarAdaptiveMode, () => { toneSignature = ''; });
