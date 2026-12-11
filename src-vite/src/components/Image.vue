@@ -125,6 +125,9 @@
           @dblclick.stop="onImageDblClick"
           @contextmenu.prevent.stop="$emit('context-menu', $event)"
         />
+        <!-- The photo reduced to the size on screen with a good filter, over the full bitmap (see mainReduced). -->
+        <canvas v-if="index === activeImage" :ref="(el) => setMainCanvasEl(index, el)" v-show="mainReduced.visible.value"
+          :style="{ ...getImageStyle(index), imageRendering: 'auto', willChange: 'auto', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" />
         <!-- Result of the external upscaler: same box and transform as the photo, a bitmap with several times the pixels. -->
         <div v-if="upscaleLayer && upscaleLayer.path === imageFilePath[index]"
           :style="{ ...getImageStyle(index), imageRendering: 'auto', willChange: 'auto', backfaceVisibility: 'visible', pointerEvents: 'none', backgroundColor: 'transparent', backgroundImage: 'none' }" aria-hidden="true">
@@ -133,7 +136,7 @@
             @load="onUpscaleLoad" />
           <!-- The result reduced to the size on screen (good filter): the browser scales the big bitmap down with a
                simple filter, which makes moiré on fine patterns when it is much smaller than the result. -->
-          <canvas :ref="setUpscaleCanvasEl" v-show="upscaleScaledVisible" class="absolute left-0 top-0 h-full w-full"
+          <canvas :ref="setUpscaleCanvasEl" v-show="upscaleReduced.visible.value" class="absolute left-0 top-0 h-full w-full"
             :style="{ opacity: upscaleShown ? 1 : 0 }" />
         </div>
         <!-- Tiled mode (huge JPEG): the visible part decoded by the backend, over the preview. -->
@@ -4488,67 +4491,106 @@ function onUpscaleLoad(event: Event) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The upscaled result has several times the pixels of the photo: at fit to screen it is shown much smaller than it
-// is, and the GPU scales the big bitmap down with a bilinear filter, which makes moiré on fine patterns (a shirt, a
-// fabric). When it is shown smaller than 90 % of its size, a copy reduced to the exact size on screen with the
-// browser's high quality filter is drawn over it (made again after each zoom, when the zoom stops).
+// A bitmap shown much smaller than it is (the full photo at fit to screen, an upscaled result with several times the
+// pixels) is scaled down by the GPU with a bilinear filter, which makes moire on fine patterns (a shirt, a fabric).
+// When it is shown smaller than 90 % of its size, a copy reduced to the exact size on screen with the browser's high
+// quality filter is drawn over it (made again after each zoom, once the zoom stops). Huge photos are left out: they
+// are shown from a preview the size of the screen (hybrid mode).
 // ---------------------------------------------------------------------------------------------------------------
+const REDUCED_MAX_PIXELS = 60_000_000;
+function createReducedCopy(getImg: () => HTMLImageElement | null, getCanvas: () => HTMLCanvasElement | null, getKey: () => string | null) {
+  const made = ref<{ key: string; scale: number } | null>(null);
+  let job = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const visible = computed(() => {
+    const copy = made.value;
+    const key = getKey();
+    if (!copy || !key || copy.key !== key) return false;
+    const ratio = scale.value[activeImage.value] / copy.scale;
+    return ratio >= 0.5 && ratio <= 1.03;   // zoomed in beyond it: the full bitmap
+  });
+  async function make() {
+    const current = ++job;
+    const key = getKey();
+    const img = getImg();
+    const canvas = getCanvas();
+    if (!key || !img || !canvas || !img.complete || img.naturalWidth <= 0 || img.naturalWidth * img.naturalHeight > REDUCED_MAX_PIXELS) { made.value = null; return; }
+    const rect = img.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    let width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+    // Turned by 90 degrees: the box on screen is the other way round.
+    const natural = img.naturalWidth / img.naturalHeight;
+    if (width > 0 && height > 0 && Math.abs(height / width - natural) < Math.abs(width / height - natural)) [width, height] = [height, width];
+    if (width <= 0 || height <= 0 || width >= img.naturalWidth * 0.9) { made.value = null; return; }
+    const forScale = scale.value[activeImage.value];
+    if (made.value && made.value.key === key && canvas.width === width && canvas.height === height) {
+      made.value = { key, scale: forScale };
+      return;
+    }
+    try {
+      const bitmap = await createImageBitmap(img, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+      if (current !== job || getKey() !== key) { bitmap.close(); return; }
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, width, height);
+      ctx?.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      made.value = { key, scale: forScale };
+    } catch {
+      made.value = null;
+    }
+  }
+  function schedule() {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; void make(); }, 350);   // after the zoom transition
+  }
+  function cancel() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    job++;
+    made.value = null;
+  }
+  onBeforeUnmount(() => { if (timer) clearTimeout(timer); job++; });
+  return { visible, schedule, cancel };
+}
+
+// The upscaled result.
 let upscaleImgEl: HTMLImageElement | null = null;
 let upscaleCanvasEl: HTMLCanvasElement | null = null;
 function setUpscaleImgEl(el: unknown) { upscaleImgEl = (el as HTMLImageElement) || null; }
 function setUpscaleCanvasEl(el: unknown) { upscaleCanvasEl = (el as HTMLCanvasElement) || null; }
-const upscaleScaled = ref<{ url: string; scale: number } | null>(null);
-let upscaleScaledJob = 0;
-let upscaleScaledTimer: ReturnType<typeof setTimeout> | null = null;
-const upscaleScaledVisible = computed(() => {
-  const made = upscaleScaled.value;
-  const layer = upscaleLayer.value;
-  if (!made || !layer || made.url !== layer.url) return false;
-  const ratio = scale.value[activeImage.value] / made.scale;
-  return ratio >= 0.5 && ratio <= 1.03;   // zoomed in beyond it: the full bitmap
-});
-function scheduleUpscaleScaled() {
-  if (upscaleScaledTimer) clearTimeout(upscaleScaledTimer);
-  upscaleScaledTimer = setTimeout(() => { upscaleScaledTimer = null; void makeUpscaleScaled(); }, 350);   // after the zoom transition
-}
-async function makeUpscaleScaled() {
-  const job = ++upscaleScaledJob;
-  const layer = upscaleLayer.value;
-  const img = upscaleImgEl;
-  const canvas = upscaleCanvasEl;
-  if (!layer || !upscaleShown.value || !img || !canvas || !img.complete || img.naturalWidth <= 0) { upscaleScaled.value = null; return; }
-  const rect = img.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  let width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
-  // Turned by 90 degrees: the box on screen is the other way round.
-  const natural = img.naturalWidth / img.naturalHeight;
-  if (Math.abs(height / width - natural) < Math.abs(width / height - natural)) [width, height] = [height, width];
-  if (width <= 0 || height <= 0 || width >= img.naturalWidth * 0.9) { upscaleScaled.value = null; return; }
-  const forScale = scale.value[activeImage.value];
-  if (upscaleScaled.value && upscaleScaled.value.url === layer.url && canvas.width === width && canvas.height === height) {
-    upscaleScaled.value = { url: layer.url, scale: forScale };
-    return;
-  }
-  try {
-    const bitmap = await createImageBitmap(img, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
-    if (job !== upscaleScaledJob || upscaleLayer.value?.url !== layer.url) { bitmap.close(); return; }
-    canvas.width = width;
-    canvas.height = height;
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    upscaleScaled.value = { url: layer.url, scale: forScale };
-  } catch {
-    upscaleScaled.value = null;
-  }
-}
+const upscaleReduced = createReducedCopy(
+  () => upscaleImgEl,
+  () => upscaleCanvasEl,
+  () => (upscaleLayer.value && upscaleShown.value ? upscaleLayer.value.url : null),
+);
+function scheduleUpscaleScaled() { upscaleReduced.schedule(); }
 watch(
   () => [scale.value[activeImage.value], upscaleLayer.value?.url, upscaleShown.value, containerSize.value.width, containerSize.value.height, activeImage.value],
   () => {
-    if (!upscaleLayer.value) { upscaleScaled.value = null; return; }
-    scheduleUpscaleScaled();
+    if (!upscaleLayer.value) { upscaleReduced.cancel(); return; }
+    upscaleReduced.schedule();
   },
 );
-onBeforeUnmount(() => { if (upscaleScaledTimer) clearTimeout(upscaleScaledTimer); upscaleScaledJob++; });
+
+// The photo itself (shown in full resolution: a small or middle sized photo, or the full bitmap swapped in).
+const mainCanvasEls: (HTMLCanvasElement | null)[] = [null, null];
+function setMainCanvasEl(index: number, el: unknown) { mainCanvasEls[index] = (el as HTMLCanvasElement) || null; }
+const mainReduced = createReducedCopy(
+  () => (mainCanvasEls[activeImage.value]?.parentElement?.querySelector('img') as HTMLImageElement | null) || null,
+  () => mainCanvasEls[activeImage.value],
+  () => {
+    const src = imageSrc.value[activeImage.value];
+    // Not needed under a shown upscaled result.
+    if (!src || (upscaleShown.value && upscaleLayer.value?.path === imageFilePath.value[activeImage.value])) return null;
+    return src;
+  },
+);
+watch(
+  () => [scale.value[activeImage.value], imageSrc.value[activeImage.value], slotDecoded.value[activeImage.value], activeImage.value,
+    containerSize.value.width, containerSize.value.height, upscaleShown.value],
+  () => mainReduced.schedule(),
+);
 
 function dropUpscaleLayer() {
   if (upscaleLayer.value) URL.revokeObjectURL(upscaleLayer.value.url);
