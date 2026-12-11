@@ -946,6 +946,30 @@ function toneFor(luminance: number, previous: string | undefined, themeIsDark: b
   if (themeIsDark && (luminance <= TONE_THEME_BELOW || (previous === 'theme' && luminance <= TONE_THEME_KEEP))) return 'theme';
   return 'light';
 }
+// The icon would still be readable in this tone on this spot (contrast of black / white against the spot).
+function toneReadable(tone: string, luminance: number): boolean {
+  if (tone === 'dark') return luminance >= 0.10;           // black: contrast >= 3
+  if (tone === 'light') return luminance <= 0.37;          // white: contrast >= 2.5
+  return luminance <= TONE_THEME_KEEP + 0.03;              // grey of the theme
+}
+// One or two icons in another tone between neighbours of the same tone take the tone of the neighbours when it is
+// still readable there: a small change of the photo should not make single icons jump out of the row.
+function smoothTones(tones: string[], values: number[], skip: boolean[]) {
+  const order = tones.map((_, i) => i).filter((i) => !skip[i]);   // selected icons (accent color) are left out
+  let start = 0;
+  while (start < order.length) {
+    let end = start;
+    while (end + 1 < order.length && tones[order[end + 1]] === tones[order[start]]) end++;
+    const before = start > 0 ? tones[order[start - 1]] : null;
+    const after = end + 1 < order.length ? tones[order[end + 1]] : null;
+    const neighbour = before && after ? (before === after ? before : null) : (before || after);
+    const run = order.slice(start, end + 1);
+    if (neighbour && run.length <= 2 && run.every((i) => toneReadable(neighbour, values[i]))) {
+      run.forEach((i) => { tones[i] = neighbour; });
+    }
+    start = end + 1;
+  }
+}
 // The theme has light icons (a dark theme)?
 function themeIconsAreLight(): boolean {
   const button = toolbarRef.value?.querySelector<HTMLElement>('.btn');
@@ -988,7 +1012,9 @@ function updateToolbarTones() {
     const tone = toneFor(average, buttons.find((b) => b.dataset.tone)?.dataset.tone, themeIsDark);
     buttons.forEach((button) => { button.dataset.tone = tone; });
   } else {
-    buttons.forEach((button, index) => { button.dataset.tone = toneFor(values[index], button.dataset.tone, themeIsDark); });
+    const tones: string[] = buttons.map((button, index) => toneFor(values[index], button.dataset.tone, themeIsDark));
+    smoothTones(tones, values, buttons.map((button) => button.classList.contains('bg-base-100/30')));
+    buttons.forEach((button, index) => { button.dataset.tone = tones[index]; });
   }
 }
 // (the watchers are below isFullScreen, which they read)
