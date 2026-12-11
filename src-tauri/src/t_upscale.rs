@@ -1061,6 +1061,25 @@ pub async fn upscale_add_custom(file_path: String, sources: Vec<String>) -> Resu
     .map_err(|e| e.to_string())?
 }
 
+/// The upscaled result shown by the viewer (its bytes as the raw body) reduced to the size on screen with the filter and
+/// sharpening of the fit previews: headers x-max-edge (long side), x-sharp (0-100), x-filter (0-2). A big result
+/// scaled down by the GPU makes moire on fine patterns.
+#[tauri::command]
+pub async fn upscale_fit_bytes(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected the image bytes".to_string());
+    };
+    let header = |name: &str| -> u32 {
+        request.headers().get(name).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    };
+    let (max_edge, sharp, filter) = (header("x-max-edge"), header("x-sharp"), header("x-filter"));
+    let bytes = bytes.clone();
+    let jpeg = tauri::async_runtime::spawn_blocking(move || crate::t_image::fit_jpeg_from_bytes(&bytes, max_edge, sharp, filter))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(jpeg))
+}
+
 /// The labels of the custom results of the photo.
 #[tauri::command]
 pub async fn upscale_list_custom(file_path: String) -> Result<Vec<String>, String> {

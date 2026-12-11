@@ -463,6 +463,7 @@ async fn main() {
             t_upscale::upscale_custom_bytes,
             t_upscale::upscale_delete_custom,
             t_upscale::upscale_set_storage,
+            t_upscale::upscale_fit_bytes,
             t_upscale::upscale_migrate_to_photos,
             t_startup::get_jpeg_restart_info,
             t_startup::start_jpeg_ram,

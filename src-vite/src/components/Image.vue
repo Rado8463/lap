@@ -4510,8 +4510,14 @@ function onUpscaleLoad(event: Event) {
 // are shown from a preview the size of the screen (hybrid mode).
 // ---------------------------------------------------------------------------------------------------------------
 const REDUCED_MAX_PIXELS = 60_000_000;
-function createReducedCopy(getImg: () => HTMLImageElement | null, getCanvas: () => HTMLCanvasElement | null, getKey: () => string | null) {
-  const made = ref<{ key: string; scale: number } | null>(null);
+function createReducedCopy(
+  getImg: () => HTMLImageElement | null,
+  getCanvas: () => HTMLCanvasElement | null,
+  getKey: () => string | null,
+  // Makes the reduced bitmap (e.g. by the backend with the filter and sharpening of the Settings); null: the browser.
+  makeBitmap: ((width: number, height: number) => Promise<ImageBitmap>) | null = null,
+) {
+  const made = ref<{ key: string; scale: number; width: number; height: number } | null>(null);
   let job = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const visible = computed(() => {
@@ -4541,9 +4547,25 @@ function createReducedCopy(getImg: () => HTMLImageElement | null, getCanvas: () 
     const again = img.getBoundingClientRect();
     if (Math.abs(again.width - rect.width) > 1 || Math.abs(again.height - rect.height) > 1) { schedule(); return; }
     const forScale = scale.value[activeImage.value];
-    if (made.value && made.value.key === key && canvas.width === width && canvas.height === height) {
-      made.value = { key, scale: forScale };
+    if (made.value && made.value.key === key && made.value.width === width && made.value.height === height) {
+      made.value = { ...made.value, scale: forScale };
       return;
+    }
+    if (makeBitmap) {
+      try {
+        const bitmap = await makeBitmap(width, height);
+        if (current !== job || getKey() !== key) { bitmap.close(); return; }
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext('2d');
+        ctx?.clearRect(0, 0, bitmap.width, bitmap.height);
+        ctx?.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        made.value = { key, scale: forScale, width, height };
+        return;
+      } catch {
+        if (current !== job) return;   // the browser's way below
+      }
     }
     try {
       // Halved step by step first: one big step with the 'high' (bicubic) filter samples only a few source pixels per
@@ -4568,7 +4590,7 @@ function createReducedCopy(getImg: () => HTMLImageElement | null, getCanvas: () 
       ctx?.clearRect(0, 0, width, height);
       ctx?.drawImage(bitmap, 0, 0);
       bitmap.close();
-      made.value = { key, scale: forScale };
+      made.value = { key, scale: forScale, width, height };
     } catch {
       made.value = null;
     }
@@ -4591,11 +4613,26 @@ let upscaleImgEl: HTMLImageElement | null = null;
 let upscaleCanvasEl: HTMLCanvasElement | null = null;
 function setUpscaleImgEl(el: unknown) { upscaleImgEl = (el as HTMLImageElement) || null; }
 function setUpscaleCanvasEl(el: unknown) { upscaleCanvasEl = (el as HTMLCanvasElement) || null; }
+// Reduced by the backend from the bytes of the result, with the filter and sharpening of the fit previews (Settings).
+let upscaleLayerBytes: ArrayBuffer | null = null;
 const upscaleReduced = createReducedCopy(
   () => upscaleImgEl,
   () => upscaleCanvasEl,
   () => (upscaleLayer.value && upscaleShown.value ? upscaleLayer.value.url : null),
+  async (width, height) => {
+    if (!upscaleLayerBytes) throw new Error('no bytes');
+    const out = await invoke<ArrayBuffer>('upscale_fit_bytes', new Uint8Array(upscaleLayerBytes), {
+      headers: {
+        'x-max-edge': String(Math.max(width, height)),
+        'x-sharp': String(Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)))),
+        'x-filter': String(Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)))),
+      },
+    });
+    return await createImageBitmap(new Blob([out], { type: 'image/jpeg' }));
+  },
 );
+// A changed filter or sharpening makes the copy again.
+watch(() => [config.settings.hybridSharpness, config.settings.hybridFilter], () => { upscaleReduced.cancel(); upscaleReduced.schedule(); });
 function scheduleUpscaleScaled() { upscaleReduced.schedule(); }
 watch(
   () => [scale.value[activeImage.value], upscaleLayer.value?.url, upscaleShown.value, containerSize.value.width, containerSize.value.height, activeImage.value],
@@ -4611,6 +4648,7 @@ watch(
 function dropUpscaleLayer() {
   if (upscaleLayer.value) URL.revokeObjectURL(upscaleLayer.value.url);
   upscaleLayer.value = null;
+  upscaleLayerBytes = null;
   upscaleShown.value = false;
 }
 
@@ -4733,6 +4771,7 @@ async function loadUpscale(path: string, mode: 'cache' | 'auto' | 'manual' | 'cu
     const url = URL.createObjectURL(new Blob([data!], { type: 'image/jpeg' }));
     if (job !== upscaleJob || props.filePath !== path) { URL.revokeObjectURL(url); return; }
     dropUpscaleLayer();
+    upscaleLayerBytes = data!;
     upscaleLayer.value = { path, url, quality, model: usedModel, width: 0, height: 0 };
     if (quality && (separate || usedModel.startsWith(UPSCALE_CUSTOM_PREFIX))) setUpscaleChoice(path, usedModel);   // the model shown last is remembered for this photo
     announceUpscaleLevel(path, quality ? 2 : 1);

@@ -873,6 +873,7 @@ let toneFallback: { fileId: number; bitmap: ImageBitmap | null } | null = null;
 let toneTimer: ReturnType<typeof setInterval> | null = null;
 let toneSignature = '';      // state the colors were computed for
 let toneSeen = '';           // state seen by the previous check (the colors change only once it stays the same)
+let toneFresh = true;        // another photo: the margin against flicker does not carry the tones of the last one
 
 function srgbToLinear(value: number): number {
   const c = value / 255;
@@ -940,16 +941,47 @@ function fallbackThumbnail(): ImageBitmap | null {
   }
   return toneFallback?.bitmap ?? null;
 }
+// The picture of a photo layer the page may not read, fetched from its address as data and decoded here (reduced to
+// 1600 px): the same picture as on screen, unlike the thumbnail. Not for very big originals (the thumbnail then).
+const layerBitmaps = new Map<string, ImageBitmap | null>();   // src -> bitmap (null: being fetched or failed)
+const LAYER_BITMAP_MAX_PIXELS = 40_000_000;
+function layerBitmap(img: HTMLImageElement): ImageBitmap | null {
+  const src = img.currentSrc || img.src;
+  if (!src || img.naturalWidth * img.naturalHeight > LAYER_BITMAP_MAX_PIXELS) return null;
+  if (layerBitmaps.has(src)) return layerBitmaps.get(src) || null;
+  layerBitmaps.set(src, null);
+  while (layerBitmaps.size > 4) {
+    const oldest = layerBitmaps.keys().next().value as string;
+    layerBitmaps.get(oldest)?.close();
+    layerBitmaps.delete(oldest);
+  }
+  const long = Math.max(img.naturalWidth, img.naturalHeight);
+  const ratio = Math.min(1, 1600 / Math.max(1, long));
+  void fetch(src)
+    .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
+    .then((blob) => createImageBitmap(blob, ratio < 1
+      ? { resizeWidth: Math.max(1, Math.round(img.naturalWidth * ratio)), resizeHeight: Math.max(1, Math.round(img.naturalHeight * ratio)), resizeQuality: 'medium' }
+      : {}))
+    .then((bitmap) => {
+      if (!layerBitmaps.has(src)) { bitmap.close(); return; }
+      layerBitmaps.set(src, bitmap);
+      toneSignature = '';   // compute again with it
+    })
+    .catch(() => {});
+  return null;
+}
+
 // Brightness of the photo under a rectangle of the screen (the rest of the rectangle: the viewer background).
 function luminanceUnder(rect: DOMRect, layers: HTMLImageElement[], background: number): number {
   const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
   const area = Math.max(1, rect.width * rect.height);
   let photoBox: DOMRect | null = null;
+  let photoImg: HTMLImageElement | null = null;
   for (let i = layers.length - 1; i >= 0; i--) {
     const img = layers[i];
     const box = img.getBoundingClientRect();
     if (cx < box.left || cx > box.right || cy < box.top || cy > box.bottom) continue;
-    if (!photoBox || box.width * box.height > photoBox.width * photoBox.height) photoBox = box;
+    if (!photoBox || box.width * box.height > photoBox.width * photoBox.height) { photoBox = box; photoImg = img; }
     const left = Math.max(rect.left, box.left), right = Math.min(rect.right, box.right);
     const top = Math.max(rect.top, box.top), bottom = Math.min(rect.bottom, box.bottom);
     if (right <= left || bottom <= top) continue;
@@ -959,14 +991,16 @@ function luminanceUnder(rect: DOMRect, layers: HTMLImageElement[], background: n
     const cover = ((right - left) * (bottom - top)) / area;
     return value * cover + background * (1 - cover);
   }
-  // No readable layer: the thumbnail of the file, laid over the box of the photo.
-  const thumb = photoBox ? fallbackThumbnail() : null;
+  // No readable layer: the picture of the photo layer fetched as data, else the thumbnail of the file, laid over the
+  // box of the photo.
+  const fetched = photoImg ? layerBitmap(photoImg) : null;
+  const thumb = fetched || (photoBox ? fallbackThumbnail() : null);
   if (thumb && photoBox) {
     const left = Math.max(rect.left, photoBox.left), right = Math.min(rect.right, photoBox.right);
     const top = Math.max(rect.top, photoBox.top), bottom = Math.min(rect.bottom, photoBox.bottom);
     if (right > left && bottom > top) {
       const kx = thumb.width / photoBox.width, ky = thumb.height / photoBox.height;
-      const value = averageLuminance(thumb, (left - photoBox.left) * kx, (top - photoBox.top) * ky, (right - left) * kx, (bottom - top) * ky, `thumb:${toneFallback?.fileId}`);
+      const value = averageLuminance(thumb, (left - photoBox.left) * kx, (top - photoBox.top) * ky, (right - left) * kx, (bottom - top) * ky, fetched ? 'thumb:layer' : `thumb:${toneFallback?.fileId}`);
       if (value !== null) {
         const cover = ((right - left) * (bottom - top)) / area;
         return value * cover + background * (1 - cover);
@@ -1054,13 +1088,32 @@ function updateToolbarTones() {
   const values = buttons.map((button) => luminanceUnder(button.getBoundingClientRect(), layers, background));
   if (toolbarAdaptiveMode.value === 'all') {
     const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : background;
-    const tone = toneFor(average, buttons.find((b) => b.dataset.tone)?.dataset.tone, themeIsDark);
+    const tone = toneFor(average, toneFresh ? undefined : buttons.find((b) => b.dataset.tone)?.dataset.tone, themeIsDark);
     buttons.forEach((button) => { button.dataset.tone = tone; });
   } else {
-    const tones: string[] = buttons.map((button, index) => toneFor(values[index], button.dataset.tone, themeIsDark));
-    smoothTones(tones, values, buttons.map((button) => button.classList.contains('bg-base-100/30')));
+    // Each icon by the brightness under it blended with its neighbours' (two on each side; selected icons with the
+    // accent color left out), unless that tone would not be readable on its own spot: nearly equal spots get one tone.
+    const skip = buttons.map((button) => button.classList.contains('bg-base-100/30'));
+    const order = buttons.map((_, i) => i).filter((i) => !skip[i]);
+    const blended = values.map((value, index) => {
+      const at = order.indexOf(index);
+      if (at < 0) return value;
+      let sum = value, weight = 1;
+      [[-1, 0.6], [1, 0.6], [-2, 0.3], [2, 0.3]].forEach(([offset, w]) => {
+        const other = order[at + offset];
+        if (other !== undefined) { sum += values[other] * w; weight += w; }
+      });
+      return sum / weight;
+    });
+    const tones: string[] = buttons.map((button, index) => {
+      const previous = toneFresh ? undefined : button.dataset.tone;
+      const tone = toneFor(blended[index], previous, themeIsDark);
+      return toneReadable(tone, values[index]) ? tone : toneFor(values[index], previous, themeIsDark);
+    });
+    smoothTones(tones, values, skip);
     buttons.forEach((button, index) => { button.dataset.tone = tones[index]; });
   }
+  toneFresh = false;
 }
 // (the watchers are below isFullScreen, which they read)
 const buttonsWidth = ref(0);
@@ -1492,6 +1545,7 @@ watch(toolbarAdaptiveActive, (active) => {
   }
 }, { immediate: true });
 watch(toolbarAdaptiveMode, () => { toneSignature = ''; });
+watch(() => (props.file as any)?.id, () => { toneFresh = true; toneSignature = ''; });
 watch(() => [config.settings.toolbarToneThemeBelow, config.settings.toolbarToneBlackFrom, config.settings.toolbarToneDarkGreyFrom], () => { toneSignature = ''; });
 
 onBeforeUnmount(() => {

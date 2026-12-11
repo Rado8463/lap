@@ -2163,6 +2163,14 @@ fn fit_resize_encode(rgb: RgbImage, max_edge: u32, opts: FitOpts) -> Result<Vec<
     crate::t_jpeg::encode_rgb8_ex(&resized, FIT_PREVIEW_JPEG_QUALITY, true)
 }
 
+/// An image given as bytes (an upscaled result shown by the viewer) reduced to `max_edge` on the long side with the
+/// filter and sharpening of the fit previews (Settings), as a JPEG.
+pub fn fit_jpeg_from_bytes(bytes: &[u8], max_edge: u32, sharp: u32, filter: u32) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("decode: {e}"))?;
+    let opts = FitOpts { sharp: sharp.min(100), filter: filter.min(2), disk: false, hq: true };
+    fit_resize_encode(img.to_rgb8(), max_edge.clamp(16, 16384), opts)
+}
+
 fn jpeg_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let size = imagesize::size(file_path).map_err(|e| format!("Failed to read JPEG size: {}", e))?;
     let (w, h) = (size.width as u32, size.height as u32);
