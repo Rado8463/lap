@@ -871,6 +871,7 @@ const toolbarAdaptiveActive = computed(() => isFullScreen.value
 //   dark spots keep the colors of the theme (grey icons of a dark theme), lighter spots white icons, light spots
 //   black ones, white / very pale spots dark grey ones.
 const TONE_MARGIN = 8;
+const TONE_READABLE_BELOW = 20;
 function greyLuminance(level: number): number {
   return srgbToLinear(Math.max(0, Math.min(255, level)));
 }
@@ -1042,10 +1043,17 @@ function toneFor(luminance: number, previous: string | undefined, themeIsDark: b
 }
 // The icon would still be readable in this tone on this spot (contrast of black / white against the spot).
 function toneReadable(tone: string, luminance: number): boolean {
-  if (tone === 'dark') return luminance >= 0.10;           // black: contrast >= 3
+  // Black and dark grey: also readable a little below the limit set in Settings (TONE_READABLE_BELOW grey levels), so
+  // an icon on a slightly darker spot can keep its neighbours' tone.
+  const settings = config.settings as any;
+  const level = (value: any, fallback: number) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  if (tone === 'dark') {                                   // black: contrast >= 3
+    return luminance >= 0.10 || luminance >= greyLuminance(level(settings.toolbarToneBlackFrom, 135) - TONE_READABLE_BELOW);
+  }
   if (tone === 'darkgrey') {                               // dark grey (its color from Settings): contrast >= 1.75
-    const level = Math.max(0, Math.min(255, Number((config.settings as any).toolbarToneDarkGreyColor ?? 80) || 0));
-    return (luminance + 0.05) / (greyLuminance(level) + 0.05) >= 1.75;
+    const color = Math.max(0, Math.min(255, level(settings.toolbarToneDarkGreyColor, 80)));
+    return (luminance + 0.05) / (greyLuminance(color) + 0.05) >= 1.75
+      || luminance >= greyLuminance(level(settings.toolbarToneDarkGreyFrom, 225) - TONE_READABLE_BELOW);
   }
   if (tone === 'light') return luminance <= 0.37;          // white: contrast >= 2.5
   return luminance <= toneLimits().themeKeep + 0.03;       // grey of the theme
