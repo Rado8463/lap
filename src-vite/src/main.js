@@ -408,6 +408,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-navigatorZoomThreshold-changed', (event) => {
     config.settings.navigatorZoomThreshold = event.payload
   })
+  listen('settings-navigatorPortraitVisibleThreshold-changed', (event) => {
+    config.settings.navigatorPortraitVisibleThreshold = event.payload
+  })
   listen('settings-navigatorAdaptiveSize-changed', (event) => {
     config.settings.navigatorAdaptiveSize = event.payload
   })

@@ -244,6 +244,7 @@ export const useConfigStore = defineStore('configStore', {
       slideShowTransition: 0,    // 0: Slide, 1: Fade, 2: None
       navigatorViewMode: 0,      // 0: Auto, 1: Always show, 2: Always hide, 3: With the mouse cursor (hidden together with it), 4: Always show when zoomed in, 5: Always show above a zoom threshold, otherwise Auto
       navigatorZoomThreshold: 125, // mode 5: zoom (percent of fit to width) from which the navigator is always shown
+      navigatorPortraitVisibleThreshold: 50, // mode 5, portrait photos: visible part of the photo (percent of its area) up to which the navigator is always shown
       navigatorViewSize: 240,    // navigator view size (160, 240, 265, 300, 320, 400)
       navigatorAdaptiveSize: true, // wide / tall photos get a larger navigator (about the same area as a square one)
       navigatorSharpnessGrid: false,

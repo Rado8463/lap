@@ -535,18 +535,34 @@ const showNavigator = computed(() =>
   || (config.settings.navigatorViewMode === 5 && !props.suppressAutoNavigator && isGrabbing.value && (navigatorAboveThreshold.value || navigatorAutoVisible.value))
 );
 // Mode 5: the zoom is above the threshold. Switched on at the threshold and off 5 points below it, so the navigator
-// does not flicker while zooming around the threshold.
+// does not flicker while zooming around the threshold. A photo in portrait orientation (taller than wide, after
+// rotation) is mostly seen with its whole width and moved up and down: there the visible part of its area decides
+// (shown below its own threshold, hidden again 5 points above it).
 const navigatorAboveThreshold = ref(false);
 const NAVIGATOR_THRESHOLD_HYSTERESIS = 5;   // percent of fit to width
 function navigatorThresholdPercent(): number {
   const value = Number(config.settings.navigatorZoomThreshold);
   return Number.isFinite(value) && value > 0 ? value : 125;
 }
+function navigatorPortraitThresholdPercent(): number {
+  const value = Number(config.settings.navigatorPortraitVisibleThreshold);
+  return Number.isFinite(value) && value > 0 ? value : 50;
+}
 function updateNavigatorThreshold() {
   if (config.settings.navigatorViewMode !== 5) { navigatorAboveThreshold.value = false; return; }
   const fitWidth = getFitWidthScale();
   const current = scale.value[activeImage.value];
   if (!(fitWidth > 0) || !(current > 0)) { navigatorAboveThreshold.value = false; return; }
+  const rotated = imageSizeRotated.value[activeImage.value];
+  const container = containerSize.value;
+  if (rotated.height > rotated.width && container.height > 0) {
+    const shownW = rotated.width * current, shownH = rotated.height * current;
+    const visible = Math.min(1, container.width / shownW) * Math.min(1, container.height / shownH) * 100;
+    const limit = navigatorPortraitThresholdPercent();
+    if (visible <= limit + 1e-6) navigatorAboveThreshold.value = true;
+    else if (visible > limit + NAVIGATOR_THRESHOLD_HYSTERESIS) navigatorAboveThreshold.value = false;
+    return;
+  }
   const percent = current / fitWidth * 100;
   const threshold = navigatorThresholdPercent();
   if (percent >= threshold - 1e-6) navigatorAboveThreshold.value = true;
@@ -3167,9 +3183,12 @@ watch(
   () => [
     config.settings.navigatorViewMode,
     config.settings.navigatorZoomThreshold,
+    config.settings.navigatorPortraitVisibleThreshold,
     scale.value[activeImage.value],
     containerSize.value.width,
+    containerSize.value.height,
     imageSizeRotated.value[activeImage.value]?.width,
+    imageSizeRotated.value[activeImage.value]?.height,
   ],
   () => updateNavigatorThreshold(),
   { immediate: true }

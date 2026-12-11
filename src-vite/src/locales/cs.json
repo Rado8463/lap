@@ -1766,7 +1766,9 @@
         "Vždy zobrazit nad prahem zoomu, jinak automaticky"
       ],
       "navigator_zoom_threshold": "Práh zoomu pro navigátor",
-      "navigator_zoom_threshold_hint": "Zoom v procentech přizpůsobení šířce, od kterého zůstává navigátor zobrazený; pod ním se chová jako v režimu Automaticky.",
+      "navigator_zoom_threshold_hint": "Fotky na šířku: zoom v procentech přizpůsobení šířce, od kterého zůstává navigátor zobrazený; pod ním se chová jako v režimu Automaticky.",
+      "navigator_portrait_threshold": "Práh navigátoru pro fotky na výšku",
+      "navigator_portrait_threshold_hint": "Viditelná část fotky na výšku (v procentech její plochy), do které zůstává navigátor zobrazený; když je vidět víc, chová se jako v režimu Automaticky.",
       "navigator_view__size": "Velikost navigátoru",
       "navigator_view_size_options": [
         "Malé (160 px)",

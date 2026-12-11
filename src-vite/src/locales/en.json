@@ -1768,7 +1768,9 @@
         "Always show above the zoom threshold, otherwise Auto"
       ],
       "navigator_zoom_threshold": "Navigator zoom threshold",
-      "navigator_zoom_threshold_hint": "Zoom in percent of fit to width from which the navigator stays shown; below it the navigator behaves as in Auto.",
+      "navigator_zoom_threshold_hint": "Landscape photos: zoom in percent of fit to width from which the navigator stays shown; below it the navigator behaves as in Auto.",
+      "navigator_portrait_threshold": "Navigator threshold for portrait photos",
+      "navigator_portrait_threshold_hint": "Visible part of a portrait photo (percent of its area) up to which the navigator stays shown; with more of the photo visible it behaves as in Auto.",
       "navigator_view__size": "Navigator size",
       "navigator_view_size_options": [
         "Small (160 px)",
