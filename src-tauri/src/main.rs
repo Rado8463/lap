@@ -128,6 +128,10 @@ async fn main() {
                     tauri_plugin_window_state::StateFlags::all()
                         & !tauri_plugin_window_state::StateFlags::VISIBLE,
                 )
+                // Additional image viewers ("imageviewer-<time>", several viewers allowed) use the saved geometry of
+                // the image viewer: without it they loaded their photo in a 1200x800 window and only then turned
+                // full screen (a small blurred preview, a misplaced viewport); each new label would also be saved.
+                .map_label(|label| if label.starts_with("imageviewer-") { "imageviewer" } else { label })
                 .build(),
         )
     };
