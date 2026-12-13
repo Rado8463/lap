@@ -234,6 +234,12 @@ const handleClick = (event: Event) => {
   if (props.disabled) return;
   hideTooltip();
   emit('click', event);
+  // Clicked with the mouse or the pen: the button does not keep the focus. A focused button shows the dark focus
+  // background of the theme (after keys sent e.g. by AutoHotkey the browser treats the focus as keyboard focus), and
+  // Enter / Space would press it again. Activated by the keyboard it keeps the focus.
+  if (event instanceof MouseEvent && event.detail > 0) {
+    (event.currentTarget as HTMLElement | null)?.blur?.();
+  }
 };
 
 onBeforeUnmount(() => {
