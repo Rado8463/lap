@@ -204,6 +204,7 @@ export const useConfigStore = defineStore('configStore', {
         sizePerFolder: true,     // remember the thumbnail size separately for every folder / library item
         sortPerFolder: true,     // remember sort order and grouping separately for every folder / library item
         filterPerFolder: true,   // remember the filters (format, size, resolution, favorites, upscaled) separately for every folder / library item
+        libraryAlbumLink: 'select', // Library -> Albums: open the album of the selected photo and select it ('select'), only open the album ('album') or nothing ('off'); 'select' also selects the photo of Albums in Library
         folderSizes: {},         // { [album state key]: [position per style, null = follows the general value] }, most recent last
         style: 0,                // 0: card view, 1: tile view, 2: justified view, 3: masonry view
         viewMode: 'grid',        // grid | filmstrip | map

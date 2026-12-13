@@ -368,6 +368,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-gridFilterPerFolder-changed', (event) => {
     config.settings.grid.filterPerFolder = event.payload
   })
+  listen('settings-gridLibraryAlbumLink-changed', (event) => {
+    config.settings.grid.libraryAlbumLink = event.payload
+  })
   listen('settings-gridViewportBadges-changed', (event) => {
     config.settings.grid.viewportBadges = event.payload
   })

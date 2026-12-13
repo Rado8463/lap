@@ -32,6 +32,7 @@ import {
 
 import { isPreviewOnlyDocument } from '@/common/utils';
 import { upscalerConfigured } from '@/common/upscaler';
+import { standaloneViewer } from '@/common/standalone';
 
 const OPEN_IN_APP_LABELS = {
   generic: ['open_in_app', 'Open in external app...'],
@@ -54,6 +55,7 @@ export const useFileMenuItems = (
     selectionStorageUnavailable?: Ref<boolean>;
     selectionInCollection?: Ref<boolean>;
     selectionFirstFavorite?: Ref<boolean>;
+    showInAlbum?: boolean;   // "Show in album" (thumbnails of the main grid outside Albums)
   }
 ) => {
   const requiresAvailableFile = (action: string) => action === 'copy' || requiresOriginalAction(action) || requiresLocalContent(action);
@@ -358,6 +360,12 @@ export const useFileMenuItems = (
             action: createAction('copy-to-folder')
           },
         ]
+      },
+      {
+        label: String(localeMsg.value.menu.file.show_in_album || 'Show in album'),
+        hidden: !options?.showInAlbum || standaloneViewer.value || !(Number(f.album_id) > 0)
+          || (config.main.sidebarIndex === SIDEBAR.ALBUM && libConfig.activePane !== 'collection'),
+        action: createAction('show-in-album')
       },
       {
         label: isMac ? localeMsg.value.menu.file.reveal_in_finder : localeMsg.value.menu.file.reveal_in_file_explorer,

@@ -1953,15 +1953,31 @@ async function restoreSelectionAfterFileListRefresh() {
 // Back / Forward: the restored file is scrolled to the middle of the grid instead of the nearest edge.
 let centerFocusedFileOnRestore = false;
 
-// File to focus once the list of the next history location has loaded (Back / Forward).
-let historyFocusRequest: { fileId: number; expires: number } | null = null;
+// File to focus once the list of the next location has loaded (Back / Forward, Library <-> Albums, Show in album).
+// `fallback`: the remembered selection of that location, used when the file is not in its list (e.g. hidden by
+// a filter); `missingMessage`: told to the user in that case.
+type FocusFallback = { fileId: number; restore: { key: string; scrollTop: number; offset?: number } };
+let historyFocusRequest: { fileId: number; expires: number; missingMessage?: string; fallback?: FocusFallback } | null = null;
 
-function requestFocusFile(fileId: number) {
-  historyFocusRequest = fileId > 0 ? { fileId, expires: Date.now() + 8000 } : null;
+function requestFocusFile(fileId: number, options: { missingMessage?: string } = {}) {
+  historyFocusRequest = fileId > 0 ? { fileId, expires: Date.now() + 8000, missingMessage: options.missingMessage } : null;
 }
 
 function getFocusedFileId(): number {
   return Number(fileList.value[selectedItemIndex.value]?.id || 0);
+}
+
+// The focused file (for Library <-> Albums), null while none is loaded.
+function getFocusedFile(): { id: number; album_id: number; folder_id: number; file_path: string } | null {
+  const file = fileList.value[selectedItemIndex.value];
+  if (!isRealFileItem(file) || !file.file_path) return null;
+  return { id: Number(file.id), album_id: Number(file.album_id || 0), folder_id: Number(file.folder_id || 0), file_path: String(file.file_path) };
+}
+
+// The view has loaded and its selection is restored (no pending focus of a remembered or requested file).
+function isViewSettled(): boolean {
+  return contentReady.value && !isLoading.value && !pendingFocusedFileId && !historyFocusRequest
+    && !pendingAlbumRestore && !pendingSelectionRestore && fileList.value.length > 0;
 }
 
 async function applyHistoryFocusRequest() {
@@ -1971,6 +1987,17 @@ async function applyHistoryFocusRequest() {
   if (fileList.value.length === 0) return;
   const position = await resolveRefreshedFileIndex(request.fileId);
   if (historyFocusRequest !== request) return;
+  if (typeof position === 'number' && position < 0) {
+    // Not in this list (a filter hides it): the location's own remembered selection instead.
+    historyFocusRequest = null;
+    if (request.fallback) {
+      pendingFocusedFileId = request.fallback.fileId;
+      pendingAlbumRestore = request.fallback.restore;
+      void restoreFocusedFileAfterListRefresh();
+    }
+    if (request.missingMessage) toast.warning(request.missingMessage);
+    return;
+  }
   if (typeof position === 'number' && position >= 0) {
     historyFocusRequest = null;
     pendingFocusedFileId = request.fileId;
@@ -5972,6 +5999,10 @@ function handleItemAction(payload: { action: string, index: number }) {
       }
     },
     'reveal': () => revealPath(fileList.value[selectedItemIndex.value].file_path),
+    'show-in-album': () => {
+      const file = fileList.value[selectedItemIndex.value];
+      if (isRealFileItem(file)) emit('showInAlbum', file);
+    },
     'reveal-upscaled': () => void revealUpscaledResult(),
     'convert-to-jpeg': () => void openConvertDialog(),
     'add-restart-markers': () => void addRestartMarkersToSelection(),
@@ -8224,8 +8255,14 @@ watch(
       const albumKey = currentAlbumStateKey();
       const saved = albumKey ? readAlbumStates()[albumKey] : null;
       if (albumKey && saved && Number(saved.fileId) > 0) {
-        pendingFocusedFileId = Number(saved.fileId);
-        pendingAlbumRestore = { key: albumKey, scrollTop: Number(saved.scrollTop) || 0, offset: typeof saved.offset === 'number' ? saved.offset : undefined };
+        const restore = { key: albumKey, scrollTop: Number(saved.scrollTop) || 0, offset: typeof saved.offset === 'number' ? saved.offset : undefined };
+        if (historyFocusRequest && Date.now() <= historyFocusRequest.expires) {
+          // A requested file takes over; the remembered one is used only if the file is not in the list.
+          historyFocusRequest.fallback = { fileId: Number(saved.fileId), restore };
+        } else {
+          pendingFocusedFileId = Number(saved.fileId);
+          pendingAlbumRestore = restore;
+        }
       }
     }
   },
@@ -13766,7 +13803,7 @@ function stopDragging() {
   document.removeEventListener('mouseup', stopDragging);
 }
 
-const emit = defineEmits<{ startupReady: [] }>();
+const emit = defineEmits<{ startupReady: []; showInAlbum: [file: any] }>();
 let startupReadyEmitted = false;
 watch([contentReady, showWelcomeContent], ([ready, welcome]) => {
   if (startupReadyEmitted || (!ready && !welcome)) return;
@@ -13779,6 +13816,9 @@ defineExpose({
   refreshCenteredGridLayout: refreshGridLayoutPreservingScroll,
   selectAll: selectAllInCurrentList,
   getFocusedFileId,
+  getFocusedFile,
+  isViewSettled,
+  isQuickViewOpen: () => showQuickView.value,
   requestFocusFile,
 });
 </script>

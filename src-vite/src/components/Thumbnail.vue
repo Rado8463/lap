@@ -751,6 +751,7 @@ const menuItems = useFileMenuItems(
   isMac,
   t,
   (action) => emit('action', action),
+  { showInAlbum: true },
 );
 
 const getGridLabelText = (file: any, option: number) => {

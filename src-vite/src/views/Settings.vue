@@ -314,6 +314,19 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.grid.filterPerFolder" />
             </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.grid.library_album_link') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.grid.library_album_link_hint') }}
+                </div>
+              </div>
+              <select class="select select-bordered select-sm min-w-32 shrink-0" v-model="config.settings.grid.libraryAlbumLink">
+                <option value="select">{{ $t('settings.grid.library_album_link_select') }}</option>
+                <option value="album">{{ $t('settings.grid.library_album_link_album') }}</option>
+                <option value="off">{{ $t('settings.grid.library_album_link_off') }}</option>
+              </select>
+            </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.grid.show_viewport_badges') }}</div>
@@ -2516,6 +2529,8 @@ const shortcutDisplaySections: Array<{ key: string; items: ShortcutDisplayItem[]
       { actionId: 'file.openNewWindow', labelKey: 'open_new_window' },
       { actionId: 'nav.prevFolder', labelKey: 'prev_folder' },
       { actionId: 'nav.nextFolder', labelKey: 'next_folder' },
+      { actionId: 'nav.library', labelKey: 'go_library' },
+      { actionId: 'nav.albums', labelKey: 'go_albums' },
       { actionId: 'file.openExternalApp', labelKey: 'open_external_app' },
       { actionId: 'file.editImage', labelKey: 'edit_image' },
       { actionId: 'view.toggleBars', labelKey: 'toggle_bars' },
@@ -3142,6 +3157,9 @@ watch(() => config.settings.grid.sortPerFolder, (newValue) => {
 });
 watch(() => config.settings.grid.filterPerFolder, (newValue) => {
   emit('settings-gridFilterPerFolder-changed', newValue !== false);
+});
+watch(() => config.settings.grid.libraryAlbumLink, (newValue) => {
+  emit('settings-gridLibraryAlbumLink-changed', newValue);
 });
 watch(() => config.settings.grid.viewportBadges, (newValue) => {
   emit('settings-gridViewportBadges-changed', newValue !== false);

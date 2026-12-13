@@ -701,6 +701,7 @@
     }
   },
   "tooltip": {
+    "show_in_album_hidden": "Fotku skrývá filtr alba; album je otevřené s naposledy vybranou fotkou.",
     "loading": "Načítání…",
     "beta": {
       "person": "Rozpoznávání tváří je ve fázi beta a nemusí být přesné."
@@ -858,6 +859,7 @@
       "reveal_in_file_explorer": "Zobrazit v Průzkumníku souborů…",
       "reveal_upscaled_in_file_explorer": "Zobrazit zvětšenou fotku v Průzkumníku souborů…",
       "reveal_upscaled_in_finder": "Zobrazit zvětšenou fotku ve Finderu…",
+      "show_in_album": "Zobrazit v albu",
       "convert_to_jpeg": "Převést do JPEG…",
       "add_restart_markers": "Přidat restart markery (JPEG)",
       "refresh_file_info": "Aktualizovat informace o souboru",
@@ -1714,6 +1716,11 @@
       "sort_per_folder_hint": "Řazení a seskupení, které zvolíte ve složce (Album, položka Knihovny), se zapamatuje jen pro tuto složku; složka, kterou jste neměnili, používá výchozí hodnoty. Záložka Disk a ostatní pohledy mají jednu hodnotu pro celou záložku.",
       "filter_per_folder": "Pamatovat filtry pro každou složku",
       "filter_per_folder_hint": "Filtry (formát, velikost souboru, rozlišení, oblíbené, zvětšené), které nastavíte ve složce (Album, položka Knihovny), se zapamatují jen pro tuto složku. Záložka Disk a ostatní pohledy mají jednu hodnotu pro celou záložku.",
+      "library_album_link": "Propojení Knihovny a Alb",
+      "library_album_link_hint": "Přepnutí z Knihovny do Alb otevře album a složku fotky vybrané v Knihovně; přepnutí zpět vybere v Knihovně fotku z Alb, pokud v ní je. Jen když jste od příchodu na záložku vybrali jinou fotku.",
+      "library_album_link_select": "Otevřít album a vybrat fotku",
+      "library_album_link_album": "Jen otevřít album",
+      "library_album_link_off": "Vypnuto",
       "justified_last_row_match": "Poslední řádek zarovnaného zobrazení stejně vysoký",
       "justified_last_row_match_hint": "Poslední, nedokončený řádek má výšku řádku nad sebou, takže jeho náhledy nejsou větší než ostatní.",
       "thumbnail_badge_options": [
@@ -2092,6 +2099,8 @@
         "open_new_window": "Zobrazit v novém okně",
         "prev_folder": "Naposledy zobrazená složka / album (zpět)",
         "next_folder": "Další zobrazená složka / album (vpřed)",
+        "go_library": "Přejít do Knihovny",
+        "go_albums": "Přejít do Alb",
         "open_external_app": "Otevřít v externí aplikaci",
         "edit_image": "Upravit",
         "copy_file_path": "Kopírovat cestu k souboru",

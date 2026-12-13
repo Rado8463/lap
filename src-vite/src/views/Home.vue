@@ -165,7 +165,7 @@
           <h2 class="text-lg font-medium">{{ $t('library.database_corrupted') }}</h2>
           <p class="text-sm text-base-content/60">{{ $t('library.database_corrupted_hint') }}</p>
         </div>
-        <Content v-else-if="databaseCorrupted === false" ref="contentRef" :key="libraryVersion" :titlebar="contentTitle" :libraryEmpty="libraryEmpty" @startup-ready="finishStartup"/>
+        <Content v-else-if="databaseCorrupted === false" ref="contentRef" :key="libraryVersion" :titlebar="contentTitle" :libraryEmpty="libraryEmpty" @startup-ready="finishStartup" @show-in-album="(file: any) => void showFileInAlbum(file, true)"/>
       </div>
     </div>
 
@@ -199,7 +199,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { isWin, isMac, isLinux, SCALE_VALUES } from '@/common/utils';
 import { matchesShortcut, ShortcutPlatform } from '@/common/shortcuts';
 import { SIDEBAR, SETTINGS_TAB, SETTINGS_BASE_WIDTH, SETTINGS_BASE_HEIGHT, PANEL_ANIMATION_MS } from '@/common/constants';
-import { selectFolder as apiSelectFolder, getAppConfig, getLibraryVisibleCounts, switchLibrary, cancelIndexing, cancelFaceIndex } from '@/common/api';
+import { selectFolder as apiSelectFolder, getAlbum, getAppConfig, getLibraryVisibleCounts, switchLibrary, cancelIndexing, cancelFaceIndex } from '@/common/api';
 
 // vue components
 import Library from '@/components/Library.vue';
@@ -272,7 +272,7 @@ const checkLibraryEmpty = async () => {
 };
 
 /// i18n
-const { locale, messages } = useI18n();
+const { locale, messages, t } = useI18n();
 const localeMsg = computed(() => messages.value[locale.value] as any);
 
 const uiStore = useUIStore();
@@ -760,6 +760,15 @@ function handleHomeKeyDown(event: KeyboardEvent) {
     return;
   }
 
+  const tabKey = matchesShortcut('nav.library', event, shortcutPlatform) ? SIDEBAR.LIBRARY
+    : matchesShortcut('nav.albums', event, shortcutPlatform) ? SIDEBAR.ALBUM : -1;
+  if (tabKey >= 0 && uiStore.inputStack.length === 0 && !(contentRef.value as any)?.isQuickViewOpen?.()) {
+    event.preventDefault();
+    event.stopPropagation();
+    selectSidebarTabByKey(tabKey);
+    return;
+  }
+
   if (matchesShortcut('app.search', event, shortcutPlatform)) {
     event.preventDefault();
     event.stopPropagation();
@@ -876,6 +885,12 @@ function clickSidebar(index: number) {
   config.main.diskTreeActive = false;
   if (config.main.sidebarIndex === index) {
     showPanel.value = !showPanel.value;
+  } else if (linkTabs.includes(index) && linkTabs.includes(config.main.sidebarIndex)) {
+    void (async () => {
+      if (await switchLibraryAlbumTab(index)) return;
+      showPanel.value = true;
+      config.main.sidebarIndex = index;
+    })();
   } else {
     showPanel.value = true;
     config.main.sidebarIndex = index;
@@ -884,6 +899,105 @@ function clickSidebar(index: number) {
 
 function activateMainPanel() {
   libConfig.activePane = 'main';
+}
+
+// ---- Library <-> Albums -----------------------------------------------------------------------
+// Switching from Library to Albums opens the album (and folder) of the photo selected in Library and selects it
+// there; switching back selects the photo from Albums in the Library item, if it is in it. Only when another photo
+// was selected since the tab was entered, so a plain switch there and back returns to the previous place.
+// Setting grid.libraryAlbumLink: 'select' (default) | 'album' (only open the album) | 'off'.
+const linkTabs = [SIDEBAR.LIBRARY, SIDEBAR.ALBUM] as number[];
+let tabEntryFileId: number | null = null;   // focused file once the entered tab had loaded; null = not known yet
+let tabEntryTimer: any = null;
+function captureTabEntryFile() {
+  if (tabEntryTimer) clearInterval(tabEntryTimer);
+  tabEntryFileId = null;
+  const started = Date.now();
+  tabEntryTimer = setInterval(() => {
+    const content = contentRef.value as any;
+    if (content?.isViewSettled?.()) {
+      tabEntryFileId = Number(content.getFocusedFileId?.() || 0);
+    } else if (Date.now() - started < 15000) {
+      return;
+    }
+    clearInterval(tabEntryTimer);
+    tabEntryTimer = null;
+  }, 250);
+}
+watch(() => [config.main.sidebarIndex, config.main.diskTreeActive, libConfig.activePane], () => captureTabEntryFile(), { immediate: true });
+
+function libraryAlbumLinkMode(): 'select' | 'album' | 'off' {
+  const mode = (config.settings.grid as any)?.libraryAlbumLink;
+  return mode === 'album' || mode === 'off' ? mode : 'select';
+}
+
+const normPath = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+// Opens the album and folder of a file in Albums; `select`: the file is selected there (centered).
+async function showFileInAlbum(file: any, select: boolean) {
+  const albumId = Number(file?.album_id || 0);
+  const filePath = String(file?.file_path || '');
+  if (albumId <= 0 || !filePath || databaseCorrupted.value) return false;
+  const album = await getAlbum(albumId);
+  if (!album?.path) return false;
+  const cut = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'));
+  const folderPath = cut > 0 ? filePath.slice(0, cut) : '';
+  const isRoot = !folderPath || normPath(folderPath) === normPath(String(album.path));
+  // The folder record first, so the view changes only once (album, folder and its id together).
+  let folderId: number | null = null;
+  let shownPath = isRoot ? String(album.path) : folderPath;
+  if (!isRoot) {
+    const result = await apiSelectFolder(albumId, folderPath);
+    folderId = result?.id ?? (Number(file.folder_id || 0) || null);
+    if (result?.path) shownPath = result.path;
+  }
+  if (select) {
+    contentRef.value?.requestFocusFile?.(Number(file.id || 0), { missingMessage: t('tooltip.show_in_album_hidden') });
+  }
+  libConfig.activePane = 'main';
+  config.main.diskTreeActive = false;
+  showPanel.value = true;
+  config.main.sidebarIndex = SIDEBAR.ALBUM;
+  libConfig.album.id = albumId;
+  libConfig.album.folderPath = shownPath;
+  libConfig.album.selected = isRoot;
+  libConfig.album.folderId = folderId;
+  libConfig.album.activateTick = Number(libConfig.album.activateTick || 0) + 1;
+  uiStore.requestCountUpdate(isRoot
+    ? { source: 'album', id: albumId }
+    : { source: 'album-folder', path: shownPath });
+  return true;
+}
+
+// Switch between the Library and Albums tabs (sidebar click, Q / A), taking the selected photo along.
+async function switchLibraryAlbumTab(index: number) {
+  const from = config.main.sidebarIndex;
+  const mode = libraryAlbumLinkMode();
+  const content = contentRef.value as any;
+  const focused = content?.getFocusedFile?.();
+  const changed = !!focused && tabEntryFileId !== null && focused.id !== tabEntryFileId;
+  const plainView = libConfig.activePane !== 'collection' && !config.main.diskTreeActive;
+  if (mode !== 'off' && changed && plainView && from === SIDEBAR.LIBRARY && index === SIDEBAR.ALBUM) {
+    if (await showFileInAlbum(focused, mode === 'select')) return true;
+  }
+  if (mode === 'select' && changed && plainView && from === SIDEBAR.ALBUM && index === SIDEBAR.LIBRARY) {
+    content?.requestFocusFile?.(focused.id);   // silently keeps the Library selection if the photo is not there
+  }
+  return false;
+}
+
+// Q / A: Library / Albums (pen friendly). Shows the panel of the tab like a click on it.
+function selectSidebarTabByKey(index: number) {
+  if (databaseCorrupted.value || libraryEmpty.value) return;
+  if (index === SIDEBAR.LIBRARY && !config.settings.showLibrarySidebar) return;
+  if (config.main.sidebarIndex === index && !(index === SIDEBAR.ALBUM && config.main.diskTreeActive)) return;
+  activateMainPanel();
+  void (async () => {
+    if (await switchLibraryAlbumTab(index)) return;
+    config.main.diskTreeActive = false;
+    showPanel.value = true;
+    config.main.sidebarIndex = index;
+  })();
 }
 
 // Dragging the splitter

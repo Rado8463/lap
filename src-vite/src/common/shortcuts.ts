@@ -21,6 +21,8 @@ export type ShortcutActionId =
   | 'app.search'
   | 'nav.prevFolder'
   | 'nav.nextFolder'
+  | 'nav.library'
+  | 'nav.albums'
   | 'file.openNewWindow'
   | 'file.openExternalApp'
   | 'file.editImage'
@@ -209,6 +211,16 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     id: 'nav.nextFolder',
     contexts: ['content'],
     defaultBindings: [{ key: 'BrowserForward', label: 'Browser Forward' }],
+  },
+  {
+    id: 'nav.library',
+    contexts: ['content'],
+    defaultBindings: [{ code: 'KeyQ', label: 'Q' }],
+  },
+  {
+    id: 'nav.albums',
+    contexts: ['content'],
+    defaultBindings: [{ code: 'KeyA', label: 'A' }],
   },
   {
     id: 'file.openNewWindow',

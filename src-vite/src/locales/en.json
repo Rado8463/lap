@@ -701,6 +701,7 @@
     }
   },
   "tooltip": {
+    "show_in_album_hidden": "The photo is hidden by a filter of the album; the album is open with its last selected photo.",
     "loading": "Loading...",
     "beta": {
       "person": "Face recognition is in beta and may be inaccurate."
@@ -858,6 +859,7 @@
       "reveal_in_file_explorer": "Reveal in File Explorer...",
       "reveal_upscaled_in_file_explorer": "Reveal upscaled photo in File Explorer...",
       "reveal_upscaled_in_finder": "Reveal upscaled photo in Finder...",
+      "show_in_album": "Show in album",
       "convert_to_jpeg": "Convert to JPEG…",
       "add_restart_markers": "Add restart markers (JPEG)",
       "refresh_file_info": "Refresh file info",
@@ -1716,6 +1718,11 @@
       "sort_per_folder_hint": "The sort order and the grouping you choose in a folder (Album, Library item) are remembered for that folder only; a folder you have not changed uses the starting values. The Disk tab and the other views keep one value per tab.",
       "filter_per_folder": "Remember filters for each folder",
       "filter_per_folder_hint": "The filters (format, file size, resolution, favorites, upscaled) you set in a folder (Album, Library item) are remembered for that folder only. The Disk tab and the other views keep one value per tab.",
+      "library_album_link": "Library and Albums together",
+      "library_album_link_hint": "Switching from Library to Albums opens the album and folder of the photo selected in Library; switching back selects the photo from Albums in Library, if it is there. Only when you selected another photo since you came to the tab.",
+      "library_album_link_select": "Open album and select photo",
+      "library_album_link_album": "Only open album",
+      "library_album_link_off": "Off",
       "justified_last_row_match": "Last row of the Justified view as tall as the others",
       "justified_last_row_match_hint": "The last, incomplete row keeps the height of the row above it, so its thumbnails are not larger than the rest.",
       "thumbnail_badge_options": [
@@ -2113,6 +2120,8 @@
         "open_new_window": "View in new window",
         "prev_folder": "Previously shown folder / album (back)",
         "next_folder": "Next shown folder / album (forward)",
+        "go_library": "Go to Library",
+        "go_albums": "Go to Albums",
         "open_external_app": "Open in external app",
         "edit_image": "Edit",
         "copy_file_path": "Copy file path",
