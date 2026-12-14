@@ -81,7 +81,7 @@
               @click="setPreviewSize(size.value)"
             >{{ $t(size.label) }}</button>
           </div>
-          <button class="btn btn-xs" :disabled="!previews.length" @click="clearPreviews">{{ $t('upscale_studio.clear') }}</button>
+          <button class="btn btn-xs" :disabled="!region && shownIndex < 0" :title="$t('upscale_studio.clear_hint')" @click="clearSelection">{{ $t('upscale_studio.clear') }}</button>
           <!-- previews to compare: 1-9, 0 = original, hold Space = original -->
           <div v-if="previews.length" class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1">
             <button
@@ -89,7 +89,7 @@
               :class="shownIndex < 0 || comparing ? 'btn-primary' : ''"
               :title="$t('upscale_studio.compare_hint')"
               @click="showPreview(-1)"
-            >0 · {{ $t('upscale_studio.original') }}</button>
+            >{{ $t('upscale_studio.original') }}</button>
             <button
               v-for="(item, index) in previews"
               :key="item.id"
@@ -102,7 +102,6 @@
             >{{ item.patches.length ? $t('upscale_studio.preview_n', { n: index + 1 }) : $t('upscale_studio.result_n', { n: index + 1 }) }}<span v-if="item.patches.length > 1" class="ml-0.5 opacity-60">({{ item.patches.length }})</span><span v-if="item.full && item.patches.length" class="ml-0.5">★</span></button>
           </div>
           <div class="flex-1"></div>
-          <span class="tabular-nums text-base-content/50">{{ zoomText }}</span>
           <button class="btn btn-xs" :disabled="!photoUrl" @click="fitView">{{ $t('upscale_studio.fit') }}</button>
           <button class="btn btn-xs" :disabled="!photoUrl" :title="$t('upscale_studio.result_1to1_hint')" @click="resultOneToOne">{{ $t('upscale_studio.result_1to1') }}</button>
         </div>
@@ -420,7 +419,6 @@ const layerStyle = computed(() => ({
   height: `${photo.height}px`,
   transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`,
 }));
-const zoomText = computed(() => `${Math.round(view.s * 100)} %`);
 
 function rectStyle(rect: Rect) {
   return { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` };
@@ -764,6 +762,15 @@ function removePreview(index: number) {
   previews.value = previews.value.filter((_, i) => i !== index);
   if (shownIndex.value === index) showPreview(Math.min(index, previews.value.length - 1));
   else if (shownIndex.value > index) shownIndex.value -= 1;
+}
+
+// Clear: the previews stay to compare, but the photo shows the original without a square, so the next click starts a
+// new preview (the view is not moved).
+function clearSelection() {
+  shownIndex.value = -1;
+  showFull.value = false;
+  region.value = null;
+  regionCenter = null;
 }
 
 function clearPreviews() {
@@ -1274,11 +1281,13 @@ function onKeyDown(event: KeyboardEvent) {
   }
   const target = event.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
-  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);
-  if (digit && !event.ctrlKey && !event.altKey && !event.metaKey) {
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
+  if (event.code === 'Backquote' && !event.ctrlKey && !event.altKey && !event.metaKey) {
     event.preventDefault();
-    const n = Number(digit[1]);
-    showPreview(n === 0 ? -1 : n - 1);
+    showPreview(-1);                        // ` (left of 1): the original
+  } else if (digit && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    showPreview(Number(digit[1]) - 1);
   } else if (event.code === 'Space' && previews.value.length) {
     event.preventDefault();
     comparing.value = true;

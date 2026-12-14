@@ -709,7 +709,7 @@
     "size_large": "Large",
     "clear": "Clear",
     "compare": "Original",
-    "compare_hint": "Original (key 0; hold Space to see it for a moment).",
+    "compare_hint": "Original (key ` left of 1; hold Space to see it for a moment).",
     "fit": "Fit",
     "result_1to1": "1:1 result",
     "result_1to1_hint": "One pixel of the enlarged photo is one pixel of the screen.",
@@ -809,7 +809,8 @@
     "add_to_photo_hint": "Adds the result as an upscaled version of the photo in Lap (JPEG q97 next to the photo, like Add custom result).",
     "added_to_photo_done": "Added to the photo as {name}",
     "queued": "{n} more waiting",
-    "preview_button_hint": "A new preview with the settings of the panel, at all places of the shown preview (or at the chosen place)."
+    "preview_button_hint": "A new preview with the settings of the panel, at all places of the shown preview (or at the chosen place).",
+    "clear_hint": "Back to the original without the square: the next click makes a new preview. The previews stay (right-click on a button removes one)."
   },
   "tooltip": {
     "show_in_album_hidden": "The photo is hidden by a filter of the album; the album is open with its last selected photo.",
