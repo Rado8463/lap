@@ -125,6 +125,7 @@ export const useConfigStore = defineStore('configStore', {
       previewSize: 1024,       // edge of the preview in pixels of the result (512 / 1024 / 1536)
       presets: [],             // [{ name, params: { variant, steps, cfg, ... (seed, scale when chosen) } }]
       preset: '',              // the preset last loaded or saved ('' = none)
+      promptStyles: [],        // own prompt pairs: [{ name, aPrompt, nPrompt }]
     },
 
     imageEditor: {

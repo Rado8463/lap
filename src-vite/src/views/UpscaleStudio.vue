@@ -27,7 +27,7 @@
               draggable="false"
             />
             <div
-              v-if="hover && !panning && !comparing"
+              v-if="hover && !region && !panning && !comparing"
               class="absolute pointer-events-none"
               :style="{ ...rectStyle(hover), outline: `${1.5 / view.s}px dashed rgba(255,255,255,0.85)`, boxShadow: `0 0 0 ${1 / view.s}px rgba(0,0,0,0.5)` }"
             ></div>
@@ -79,7 +79,7 @@
               :title="previewTitle(index)"
               @click="showPreview(index)"
               @dblclick="usePreviewParams(index)"
-              @contextmenu.prevent="usePreviewParams(index)"
+              @contextmenu.prevent="removePreview(index)"
             >{{ $t('upscale_studio.preview_n', { n: index + 1 }) }}</button>
           </div>
           <div class="flex-1"></div>
@@ -186,6 +186,37 @@
             <span>{{ $t('upscale_studio.caption') }}</span>
             <textarea class="textarea textarea-bordered textarea-sm h-16 text-xs leading-4" spellcheck="false" v-model="cfg.caption" :placeholder="$t('upscale_studio.caption_placeholder')"></textarea>
           </div>
+          <!-- prompt pairs for kinds of photos, and own ones -->
+          <div class="flex flex-col gap-1">
+            <span>{{ $t('upscale_studio.prompt_style') }}</span>
+            <div class="flex items-center gap-1">
+              <select class="select select-bordered select-sm flex-1 min-w-0" :value="currentPromptStyleId" @change="applyPromptStyle(($event.target as HTMLSelectElement).value)">
+                <option v-if="!currentPromptStyleId" value="" disabled>{{ $t('upscale_studio.prompt_style_edited') }}</option>
+                <optgroup :label="$t('upscale_studio.prompt_style_builtin')">
+                  <option v-for="style in BUILTIN_PROMPT_STYLES" :key="style.id" :value="style.id">{{ $t(style.label) }}</option>
+                </optgroup>
+                <optgroup v-if="customPromptStyles.length" :label="$t('upscale_studio.prompt_style_own')">
+                  <option v-for="style in customPromptStyles" :key="style.name" :value="`custom:${style.name}`">{{ style.name }}</option>
+                </optgroup>
+              </select>
+              <button class="btn btn-sm" :title="$t('upscale_studio.prompt_style_save_hint')" @click="openPromptSave">{{ $t('upscale_studio.preset_save_as') }}</button>
+              <button class="btn btn-sm" :disabled="!currentPromptStyleId.startsWith('custom:')" :title="$t('upscale_studio.prompt_style_delete')" @click="deletePromptStyle">✕</button>
+            </div>
+            <div v-if="promptSave.open" class="flex items-center gap-1">
+              <input
+                ref="promptSaveInput"
+                type="text"
+                class="input input-bordered input-sm flex-1 min-w-0"
+                spellcheck="false"
+                :placeholder="$t('upscale_studio.prompt_style_name')"
+                v-model="promptSave.name"
+                @keydown.enter.prevent="confirmPromptSave"
+                @keydown.esc.prevent="promptSave.open = false"
+              />
+              <button class="btn btn-xs" @click="promptSave.open = false">{{ $t('upscale_studio.cancel') }}</button>
+              <button class="btn btn-xs btn-primary" :disabled="!promptSave.name.trim()" @click="confirmPromptSave">{{ $t('upscale_studio.preset_save') }}</button>
+            </div>
+          </div>
           <div class="flex flex-col gap-1">
             <div class="flex items-center justify-between">
               <span>{{ $t('upscale_studio.a_prompt') }}</span>
@@ -267,6 +298,7 @@ import { isWin, isLinux } from '@/common/utils';
 import { revealPath } from '@/common/api';
 import { useToast } from '@/common/toast';
 import { SUPIR_DEFAULT_A_PROMPT, SUPIR_DEFAULT_N_PROMPT, SUPIR_VARIANT_DEFAULTS } from '@/common/upscaleStudio';
+import { BUILTIN_PROMPT_STYLES } from '@/common/supirPrompts';
 import TitleBar from '@/components/TitleBar.vue';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -561,6 +593,15 @@ async function usePreviewParams(index: number) {
   toast.success(t('upscale_studio.preview_params_used', { n: index + 1 }));
 }
 
+function removePreview(index: number) {
+  const item = previews.value[index];
+  if (!item) return;
+  URL.revokeObjectURL(item.url);
+  previews.value = previews.value.filter((_, i) => i !== index);
+  if (shownIndex.value === index) showPreview(Math.min(index, previews.value.length - 1));
+  else if (shownIndex.value > index) shownIndex.value -= 1;
+}
+
 function clearPreviews() {
   for (const item of previews.value) URL.revokeObjectURL(item.url);
   previews.value = [];
@@ -580,6 +621,55 @@ const nPrompt = computed({
   get: () => (cfg.nPrompt ?? SUPIR_DEFAULT_N_PROMPT) as string,
   set: (value: string) => { cfg.nPrompt = value.trim() === SUPIR_DEFAULT_N_PROMPT ? null : value; },
 });
+
+// ---- prompt pairs --------------------------------------------------------------------------------------------------
+type OwnPromptStyle = { name: string; aPrompt: string; nPrompt: string };
+const customPromptStyles = computed<OwnPromptStyle[]>(() => (Array.isArray(cfg.promptStyles) ? cfg.promptStyles : []));
+const promptSave = reactive({ open: false, name: '' });
+const promptSaveInput = ref<HTMLInputElement | null>(null);
+
+// The pair the prompts match now ('' = edited by hand).
+const currentPromptStyleId = computed(() => {
+  const a = aPrompt.value.trim();
+  const n = nPrompt.value.trim();
+  const builtin = BUILTIN_PROMPT_STYLES.find((style) => style.aPrompt === a && style.nPrompt === n);
+  if (builtin) return builtin.id;
+  const own = customPromptStyles.value.find((style) => style.aPrompt.trim() === a && style.nPrompt.trim() === n);
+  return own ? `custom:${own.name}` : '';
+});
+
+function applyPromptStyle(id: string) {
+  const own = id.startsWith('custom:') ? customPromptStyles.value.find((style) => `custom:${style.name}` === id) : null;
+  const style = own ?? BUILTIN_PROMPT_STYLES.find((item) => item.id === id);
+  if (!style) return;
+  aPrompt.value = style.aPrompt;
+  nPrompt.value = style.nPrompt;
+}
+
+function openPromptSave() {
+  promptSave.open = true;
+  promptSave.name = currentPromptStyleId.value.startsWith('custom:') ? currentPromptStyleId.value.slice(7) : '';
+  void nextTick(() => promptSaveInput.value?.select());
+}
+
+function confirmPromptSave() {
+  const name = promptSave.name.trim();
+  if (!name) return;
+  const entry: OwnPromptStyle = { name, aPrompt: aPrompt.value, nPrompt: nPrompt.value };
+  const exists = customPromptStyles.value.some((style) => style.name === name);
+  cfg.promptStyles = exists
+    ? customPromptStyles.value.map((style) => (style.name === name ? entry : style))
+    : [...customPromptStyles.value, entry];
+  promptSave.open = false;
+}
+
+async function deletePromptStyle() {
+  const id = currentPromptStyleId.value;
+  if (!id.startsWith('custom:')) return;
+  const name = id.slice(7);
+  const confirmed = await ask(t('upscale_studio.prompt_style_delete_confirm', { name }), { kind: 'warning' });
+  if (confirmed) cfg.promptStyles = customPromptStyles.value.filter((style) => style.name !== name);
+}
 
 function resetGuidance() {
   const defaults = SUPIR_VARIANT_DEFAULTS[cfg.variant === 'F' ? 'F' : 'Q'];
