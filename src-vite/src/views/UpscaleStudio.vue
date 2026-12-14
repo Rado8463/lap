@@ -548,6 +548,17 @@ function placeRegion(cx: number, cy: number) {
 function setPreviewSize(size: number) {
   cfg.previewSize = size;
 }
+// Another scale: the view follows it, so the result stays at the same size on screen (1:1 stays 1:1), around the
+// middle of the view. A view showing the whole photo (fitted or smaller) is left as it is.
+watch(() => outSize.value.scale, (scale, previous) => {
+  const box = stageRef.value?.getBoundingClientRect();
+  if (!box || !photo.width || !(previous > 0) || !(scale > 0) || Math.abs(scale - previous) < 1e-6) return;
+  const fit = Math.min(box.width / photo.width, box.height / photo.height);
+  if (view.s <= fit * 1.001) return;
+  const dpr = window.devicePixelRatio || 1;
+  const oneToOne = Math.abs(view.s - previous / dpr) / (previous / dpr) < 0.03;
+  zoomAt(oneToOne ? scale / dpr : view.s * (scale / previous), box.width / 2, box.height / 2);
+});
 watch(() => [cfg.previewSize, outSize.value.scale], () => {
   if (regionCenter && !job.value) placeRegion(regionCenter.x, regionCenter.y);
 });
