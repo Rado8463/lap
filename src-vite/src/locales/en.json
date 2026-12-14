@@ -701,7 +701,7 @@
     }
   },
   "upscale_studio": {
-    "click_hint": "Click a place of the photo to render a preview of it. Wheel = zoom, drag = move.",
+    "click_hint": "Click a place for a preview. Ctrl+click adds the place to the shown preview, Ctrl+Shift+click to all previews. Wheel = zoom, drag = move.",
     "original": "Original",
     "preview_size": "Preview",
     "size_small": "Small",
@@ -807,7 +807,9 @@
     "add_to_photo": "Add to the photo",
     "added_to_photo": "Added to the photo",
     "add_to_photo_hint": "Adds the result as an upscaled version of the photo in Lap (JPEG q97 next to the photo, like Add custom result).",
-    "added_to_photo_done": "Added to the photo as {name}"
+    "added_to_photo_done": "Added to the photo as {name}",
+    "queued": "{n} more waiting",
+    "preview_button_hint": "A new preview with the settings of the panel, at all places of the shown preview (or at the chosen place)."
   },
   "tooltip": {
     "show_in_album_hidden": "The photo is hidden by a filter of the album; the album is open with its last selected photo.",

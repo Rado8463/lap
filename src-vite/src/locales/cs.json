@@ -701,7 +701,7 @@
     }
   },
   "upscale_studio": {
-    "click_hint": "Klikněte na místo fotky pro náhled. Kolečko = zoom, tažení = posun.",
+    "click_hint": "Klikněte na místo pro náhled. Ctrl+klik přidá místo k zobrazenému náhledu, Ctrl+Shift+klik ke všem náhledům. Kolečko = zoom, tažení = posun.",
     "original": "Originál",
     "preview_size": "Náhled",
     "size_small": "Malý",
@@ -807,7 +807,9 @@
     "add_to_photo": "Přidat k fotce",
     "added_to_photo": "Přidáno k fotce",
     "add_to_photo_hint": "Přidá výsledek jako zvětšenou verzi fotky v Lapu (JPEG q97 vedle fotky, jako Přidat vlastní výsledek).",
-    "added_to_photo_done": "Přidáno k fotce jako {name}"
+    "added_to_photo_done": "Přidáno k fotce jako {name}",
+    "queued": "čeká ještě {n}",
+    "preview_button_hint": "Nový náhled s nastavením panelu na všech místech zobrazeného náhledu (nebo na vybraném místě)."
   },
   "tooltip": {
     "show_in_album_hidden": "Fotku skrývá filtr alba; album je otevřené s naposledy vybranou fotkou.",

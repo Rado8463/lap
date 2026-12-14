@@ -29,16 +29,24 @@
         >
           <div v-if="photoUrl" class="absolute left-0 top-0 origin-top-left" :style="layerStyle">
             <img :src="showingFull && shownPreview?.full ? shownPreview.full.url : photoUrl" :style="{ width: `${photo.width}px`, height: `${photo.height}px` }" class="block max-w-none" draggable="false" />
-            <img
-              v-if="shownPreview && shownPreview.rect && shownPreview.url && !comparing && !showingFull"
-              :key="shownPreview.id"
-              :src="shownPreview.url"
-              class="absolute block max-w-none"
-              :style="rectStyle(shownPreview.rect!)"
-              draggable="false"
-            />
+            <template v-if="shownPreview && !comparing && !showingFull">
+              <img
+                v-for="(patch, p) in shownPreview.patches"
+                :key="`${shownPreview.id}-${p}`"
+                :src="patch.url"
+                class="absolute block max-w-none"
+                :style="rectStyle(patch.rect)"
+                draggable="false"
+              />
+              <div
+                v-for="(patch, p) in shownPreview.patches"
+                :key="`o-${shownPreview.id}-${p}`"
+                class="absolute pointer-events-none"
+                :style="{ ...rectStyle(patch.rect), outline: `${1 / view.s}px solid rgba(255,255,255,0.45)` }"
+              ></div>
+            </template>
             <div
-              v-if="hover && !region && !panning && !comparing && !showingFull"
+              v-if="hover && (!region || ctrlHeld) && !panning && !comparing && !showingFull"
               class="absolute pointer-events-none"
               :style="{ ...rectStyle(hover), outline: `${1.5 / view.s}px dashed rgba(255,255,255,0.85)`, boxShadow: `0 0 0 ${1 / view.s}px rgba(0,0,0,0.5)` }"
             ></div>
@@ -91,7 +99,7 @@
               @click="showPreview(index)"
               @dblclick="usePreviewParams(index)"
               @contextmenu.prevent="askRemovePreview(index, $event)"
-            >{{ item.url ? $t('upscale_studio.preview_n', { n: index + 1 }) : $t('upscale_studio.result_n', { n: index + 1 }) }}<span v-if="item.full && item.url" class="ml-0.5">★</span></button>
+            >{{ item.patches.length ? $t('upscale_studio.preview_n', { n: index + 1 }) : $t('upscale_studio.result_n', { n: index + 1 }) }}<span v-if="item.patches.length > 1" class="ml-0.5 opacity-60">({{ item.patches.length }})</span><span v-if="item.full && item.patches.length" class="ml-0.5">★</span></button>
           </div>
           <div class="flex-1"></div>
           <span class="tabular-nums text-base-content/50">{{ zoomText }}</span>
@@ -293,7 +301,7 @@
             </div>
           </div>
           <div class="flex gap-2">
-            <button class="btn btn-sm flex-1" :disabled="!photoUrl || !!job || !region" @click="runPreview">{{ $t('upscale_studio.preview') }}</button>
+            <button class="btn btn-sm flex-1" :disabled="!photoUrl || (!region && !shownPreview?.patches.length)" :title="$t('upscale_studio.preview_button_hint')" @click="runPreview">{{ $t('upscale_studio.preview') }}</button>
             <button v-if="!job" class="btn btn-sm btn-primary flex-1" :disabled="!photoUrl" @click="runFull">{{ $t('upscale_studio.upscale_full') }}</button>
             <button v-else class="btn btn-sm btn-warning flex-1" :disabled="stopping" @click="stopJob">{{ $t('upscale_studio.stop') }}</button>
           </div>
@@ -327,7 +335,8 @@ type StudioParams = {
   stage1: number; churn: number; noise: number; colorFix: string; tiled: string; maxMp: number; caption: string;
   aPrompt: string | null; nPrompt: string | null;
 };
-type Job = { id: number; kind: 'preview' | 'full'; rect: Rect | null; out: string; params: StudioParams };
+type Job = { id: number; kind: 'preview' | 'full'; rect: Rect | null; out: string; params: StudioParams; group: number };
+type QueuedPreview = { rect: Rect; params: StudioParams; group: number };
 type Preset = { name: string; params: Partial<StudioParams> };
 
 const PREVIEW_SIZES = [
@@ -475,6 +484,7 @@ function onPointerMove(event: PointerEvent) {
     const px = (event.clientX - box.left - view.x) / view.s;
     const py = (event.clientY - box.top - view.y) / view.s;
     hover.value = px >= 0 && py >= 0 && px <= photo.width && py <= photo.height ? rectAt(px, py) : null;
+    ctrlHeld.value = event.ctrlKey;
     return;
   }
   if (event.pointerId !== press.id) return;
@@ -499,14 +509,22 @@ function onPointerUp(event: PointerEvent) {
   const px = (event.clientX - box.left - view.x) / view.s;
   const py = (event.clientY - box.top - view.y) / view.s;
   if (px < 0 || py < 0 || px > photo.width || py > photo.height) return;
-  if (showingFull.value) {
-    // back to the original for a new preview
+  // Ctrl+Shift: this place for all previews; Ctrl: this place for the shown preview (with its settings)
+  if (event.ctrlKey && event.shiftKey && previews.value.length) {
+    addPlaceToAll(px, py);
+    return;
+  }
+  if (event.ctrlKey && shownPreview.value) {
+    addPlaceToShown(px, py);
+    return;
+  }
+  if (showingFull.value || shownIndex.value >= 0) {
+    // a new preview of its own, from the original
     showFull.value = false;
     shownIndex.value = -1;
   }
   placeRegion(px, py);
-  if (!job.value) runPreview();
-  else if (job.value.kind === 'preview') previewAfterJob = true;
+  enqueue([{ rect: { ...region.value! }, params: snapshotParams(), group: ++groupCounter }]);
 }
 
 function onPointerCancel() {
@@ -517,8 +535,9 @@ function onPointerCancel() {
 // ---- the preview box ---------------------------------------------------------------------------------------------
 const region = ref<Rect | null>(null);
 const hover = ref<Rect | null>(null);
+const ctrlHeld = ref(false);               // Ctrl: the square follows the cursor also when a place is chosen
 let regionCenter: { x: number; y: number } | null = null;
-let previewAfterJob = false;
+let groupCounter = 0;                      // ids of the compare entries
 
 // Scale of the result as the worker computes it: the limit of megapixels can lower it.
 const outSize = computed(() => {
@@ -530,9 +549,17 @@ const outSize = computed(() => {
   return { scale: used, reduced: used < scale - 1e-6, width: Math.round(photo.width * used), height: Math.round(photo.height * used) };
 });
 
-// The square of the preview around a point of the photo (inside the photo).
-function rectAt(cx: number, cy: number): Rect {
-  const edge = Math.max(16, Math.round(Number(cfg.previewSize || 1024) / outSize.value.scale));
+// Scale of a result with these settings (the megapixel limit can lower it).
+function effectiveScale(scale: number, maxMp: number) {
+  const s = Math.max(1, Number(scale) || 2);
+  const limit = Math.min(Math.max(1, Number(maxMp) || 16), HARD_MAX_MP);
+  const pixels = photo.width * photo.height;
+  return pixels > 0 && pixels * s * s > limit * 1e6 ? Math.sqrt((limit * 1e6) / pixels) : s;
+}
+
+// The square of the preview around a point of the photo (inside the photo); `scale`: of the settings it is made with.
+function rectAt(cx: number, cy: number, scale = outSize.value.scale): Rect {
+  const edge = Math.max(16, Math.round(Number(cfg.previewSize || 1024) / scale));
   const w = Math.min(edge, photo.width);
   const h = Math.min(edge, photo.height);
   const x = Math.round(Math.min(Math.max(cx - w / 2, 0), photo.width - w));
@@ -565,24 +592,26 @@ watch(() => [cfg.previewSize, outSize.value.scale], () => {
 
 // ---- previews on the photo ----------------------------------------------------------------------------------------
 // An entry to compare: a preview of a place (rect + url) and/or the whole photo made with the same settings (full).
+// An entry to compare: previews of places (patches) made with the same settings and/or the whole photo (full).
 type FullResult = { url: string; path: string };
-type CompareEntry = { id: number; rect: Rect | null; url: string; params: StudioParams; full?: FullResult };
+type Patch = { rect: Rect; url: string };
+type CompareEntry = { id: number; patches: Patch[]; params: StudioParams; full?: FullResult };
 const previews = ref<CompareEntry[]>([]);
 const comparing = ref(false);              // Space held: the original
 const shownIndex = ref(-1);                // the entry shown; -1 = the original
 const showFull = ref(false);               // the entry is shown as the whole result (not its preview)
 const shownPreview = computed(() => (shownIndex.value >= 0 ? previews.value[shownIndex.value] ?? null : null));
-const showingFull = computed(() => !comparing.value && !!shownPreview.value?.full && (showFull.value || !shownPreview.value.url));
+const showingFull = computed(() => !comparing.value && !!shownPreview.value?.full && (showFull.value || !shownPreview.value.patches.length));
 const shownLabel = computed(() => {
   const entry = shownPreview.value;
   if (!entry || comparing.value) return t('upscale_studio.original');
   const n = shownIndex.value + 1;
-  if (showingFull.value) return entry.url ? t('upscale_studio.result_of_preview', { n }) : t('upscale_studio.result_n', { n });
+  if (showingFull.value) return entry.patches.length ? t('upscale_studio.result_of_preview', { n }) : t('upscale_studio.result_n', { n });
   return t('upscale_studio.preview_n', { n });
 });
 
 const releaseEntry = (entry: CompareEntry) => {
-  if (entry.url) URL.revokeObjectURL(entry.url);
+  for (const patch of entry.patches) URL.revokeObjectURL(patch.url);
   if (entry.full) URL.revokeObjectURL(entry.full.url);
 };
 
@@ -590,15 +619,16 @@ const releaseEntry = (entry: CompareEntry) => {
 function showPreview(index: number) {
   if (index >= previews.value.length) return;
   const item = index >= 0 ? previews.value[index] : null;
-  if (item && index === shownIndex.value && item.full && item.url) {
+  if (item && index === shownIndex.value && item.full && item.patches.length) {
     showFull.value = !showFull.value;
     return;
   }
   shownIndex.value = index;
   showFull.value = !!item?.full;           // the whole result first; the same button again shows the preview
-  if (item?.rect && !job.value) {
-    region.value = { ...item.rect };
-    regionCenter = { x: item.rect.x + item.rect.w / 2, y: item.rect.y + item.rect.h / 2 };
+  const last = item?.patches[item.patches.length - 1];
+  if (last && !job.value) {
+    region.value = { ...last.rect };
+    regionCenter = { x: last.rect.x + last.rect.w / 2, y: last.rect.y + last.rect.h / 2 };
   }
 }
 
@@ -610,7 +640,44 @@ function addPreview(item: CompareEntry) {
   }
   previews.value = list;
   shownIndex.value = list.length - 1;
-  showFull.value = !item.url;
+  showFull.value = !item.patches.length;
+}
+
+// A finished preview: one more place of its entry, or a new entry.
+function addPatch(group: number, params: StudioParams, patch: Patch) {
+  const at = previews.value.findIndex((entry) => entry.id === group);
+  if (at < 0) {
+    addPreview({ id: group, patches: [patch], params });
+    return;
+  }
+  previews.value = previews.value.map((entry, i) => (i === at ? { ...entry, patches: [...entry.patches, patch] } : entry));
+  if (shownIndex.value === at) showFull.value = false;
+}
+
+// Ctrl+click: the place for the shown entry, with its own settings.
+function addPlaceToShown(px: number, py: number) {
+  const entry = shownPreview.value;
+  if (!entry) return;
+  const rect = rectAt(px, py, effectiveScale(entry.params.scale, entry.params.maxMp));
+  showFull.value = false;
+  region.value = rect;
+  regionCenter = { x: px, y: py };
+  enqueue([{ rect, params: entry.params, group: entry.id }]);
+}
+
+// Ctrl+Shift+click: the place for every entry, one after another.
+function addPlaceToAll(px: number, py: number) {
+  const order = [...previews.value.keys()];
+  if (shownIndex.value >= 0) order.unshift(...order.splice(shownIndex.value, 1));   // the shown one first
+  const items = order.map((i) => {
+    const entry = previews.value[i];
+    return { rect: rectAt(px, py, effectiveScale(entry.params.scale, entry.params.maxMp)), params: entry.params, group: entry.id };
+  });
+  if (shownIndex.value < 0) showPreview(0);
+  showFull.value = false;
+  region.value = items[0]?.rect ?? rectAt(px, py);
+  regionCenter = { x: px, y: py };
+  enqueue(items);
 }
 
 function sameParams(a: StudioParams, b: StudioParams) {
@@ -629,7 +696,7 @@ function addFullResult(id: number, params: StudioParams, full: FullResult) {
     shownIndex.value = match;
     showFull.value = true;
   } else {
-    addPreview({ id, rect: null, url: '', params, full });
+    addPreview({ id: ++groupCounter, patches: [], params, full });
   }
 }
 
@@ -649,7 +716,7 @@ function sameValue(a: any, b: any) {
 function previewTitle(index: number) {
   const item = previews.value[index];
   if (!item) return '';
-  const hint = t('upscale_studio.preview_use_hint') + (item.full && item.url ? `\n${t('upscale_studio.preview_full_hint')}` : '');
+  const hint = t('upscale_studio.preview_use_hint') + (item.full && item.patches.length ? `\n${t('upscale_studio.preview_full_hint')}` : '');
   if (index === 0) {
     const main: Array<keyof StudioParams> = ['variant', 'scale', 'control', 'cfgStart', 'cfg', 'stage1', 'steps', 'seed'];
     return `${main.map((key) => describe(key, item.params[key])).join(', ')}\n${hint}`;
@@ -821,6 +888,16 @@ function jobParams() {
     caption: String(cfg.caption || '').trim(),
     a_prompt: aPrompt.value,
     n_prompt: nPrompt.value,
+  };
+}
+
+// The job of the worker for these settings.
+function jobFromParams(p: StudioParams) {
+  return {
+    photo: photo.input, variant: p.variant, scale: p.scale, seed: p.seed, steps: p.steps, cfg: p.cfg, cfg_start: p.cfgStart,
+    control: p.control, stage1: p.stage1, churn: p.churn, noise: p.noise, color_fix: p.colorFix, tiled: p.tiled,
+    max_mp: p.maxMp, min_size: 1024, caption: p.caption,
+    a_prompt: p.aPrompt ?? SUPIR_DEFAULT_A_PROMPT, n_prompt: p.nPrompt ?? SUPIR_DEFAULT_N_PROMPT,
   };
 }
 
@@ -1042,14 +1119,29 @@ const elapsedText = computed(() => {
 });
 const phaseText = computed(() => {
   if (stopping.value) return t('upscale_studio.phase_stopping');
-  if (phase.value === 'sampling' && progress.total) return t('upscale_studio.phase_sampling', { step: progress.step + 1, total: progress.total });
-  return phase.value ? t(`upscale_studio.phase_${phase.value}`) : t('upscale_studio.phase_starting');
+  const waiting = queue.value.length ? ` · ${t('upscale_studio.queued', { n: queue.value.length })}` : '';
+  if (phase.value === 'sampling' && progress.total) return t('upscale_studio.phase_sampling', { step: progress.step + 1, total: progress.total }) + waiting;
+  return (phase.value ? t(`upscale_studio.phase_${phase.value}`) : t('upscale_studio.phase_starting')) + waiting;
 });
 
-async function startJob(kind: 'preview' | 'full', rect: Rect | null) {
+// Previews wait in a queue (several places, all previews); one job runs at a time.
+const queue = ref<QueuedPreview[]>([]);
+
+function enqueue(items: QueuedPreview[]) {
+  queue.value = [...queue.value, ...items];
+  startNext();
+}
+
+function startNext() {
+  if (job.value || !queue.value.length) return;
+  const [next, ...rest] = queue.value;
+  queue.value = rest;
+  void startJob('preview', next.rect, next.params, next.group);
+}
+
+async function startJob(kind: 'preview' | 'full', rect: Rect | null, snapshot: StudioParams = snapshotParams(), group = 0) {
   if (job.value || !photo.input) return;
-  const params = jobParams();
-  const snapshot = snapshotParams();
+  const params = jobFromParams(snapshot);
   errorText.value = '';
   phase.value = '';
   progress.step = 0;
@@ -1063,28 +1155,38 @@ async function startJob(kind: 'preview' | 'full', rect: Rect | null) {
       outName: resultName(params),
       job: { ...params, crop: rect ? [rect.x, rect.y, rect.w, rect.h] : null, info: kind === 'full' ? resultInfo(params) : undefined },
     });
-    job.value = { id: Number(started.id), kind, rect, out: String(started.out), params: snapshot };
+    job.value = { id: Number(started.id), kind, rect, out: String(started.out), params: snapshot, group };
     startedAt.value = Date.now();
     now.value = Date.now();
     if (!clock) clock = setInterval(() => { now.value = Date.now(); }, 500);
   } catch (error) {
     errorText.value = String(error);
+    queue.value = [];
   }
 }
 
+// Preview button: the panel's settings at the places of the shown preview (or the chosen place), as a new preview.
 function runPreview() {
-  if (region.value) void startJob('preview', { ...region.value });
+  const entry = shownPreview.value;
+  const centers = entry?.patches.length
+    ? entry.patches.map((patch) => ({ x: patch.rect.x + patch.rect.w / 2, y: patch.rect.y + patch.rect.h / 2 }))
+    : regionCenter ? [regionCenter] : [];
+  if (!centers.length) return;
+  const params = snapshotParams();
+  const group = ++groupCounter;
+  showFull.value = false;
+  enqueue(centers.map((c) => ({ rect: rectAt(c.x, c.y), params, group })));
 }
 
 function runFull() {
-  previewAfterJob = false;
+  queue.value = [];
   void startJob('full', null);
 }
 
 async function stopJob() {
   if (!job.value) return;
   stopping.value = true;
-  previewAfterJob = false;
+  queue.value = [];
   try {
     await invoke('supir_stop');
   } catch (error) {
@@ -1100,10 +1202,7 @@ function finishJob() {
     clearInterval(clock);
     clock = null;
   }
-  if (previewAfterJob) {
-    previewAfterJob = false;
-    runPreview();
-  }
+  startNext();
 }
 
 async function onWorkerEvent(payload: any) {
@@ -1111,7 +1210,7 @@ async function onWorkerEvent(payload: any) {
   if (payload.event === 'exit') {
     if (job.value) {
       errorText.value = `${t('upscale_studio.worker_ended')}${payload.tail ? `\n${payload.tail}` : ''}`;
-      previewAfterJob = false;
+      queue.value = [];
       finishJob();
     }
     return;
@@ -1132,7 +1231,7 @@ async function onWorkerEvent(payload: any) {
         try {
           const bytes: ArrayBuffer = await invoke('supir_read_png', { path: String(payload.path) });
           const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
-          addPreview({ id: current.id, rect: current.rect, url, params: current.params });
+          addPatch(current.group, current.params, { rect: current.rect, url });
         } catch (error) {
           errorText.value = String(error);
         }
@@ -1149,12 +1248,12 @@ async function onWorkerEvent(payload: any) {
       finishJob();
       break;
     case 'cancelled':
-      previewAfterJob = false;
+      queue.value = [];
       finishJob();
       break;
     case 'error':
       errorText.value = String(payload.error || 'error');
-      previewAfterJob = false;
+      queue.value = [];
       finishJob();
       break;
   }
@@ -1166,6 +1265,7 @@ let unlistenOpen: UnlistenFn | null = null;
 let unlistenClose: UnlistenFn | null = null;
 
 function onKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Control') ctrlHeld.value = true;
   if (removeAsk.value) {
     if (event.key === 'Enter') confirmRemovePreview();
     else removeAsk.value = null;
@@ -1187,6 +1287,7 @@ function onKeyDown(event: KeyboardEvent) {
   }
 }
 function onKeyUp(event: KeyboardEvent) {
+  if (event.key === 'Control') ctrlHeld.value = false;
   if (event.code === 'Space') comparing.value = false;
 }
 
