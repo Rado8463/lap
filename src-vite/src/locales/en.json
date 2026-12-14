@@ -1520,7 +1520,7 @@
     "upscale_show_original": "Original photo",
     "upscale_cycle_none": "This photo has no saved upscaled result",
     "upscale_add_custom": "Add custom result…",
-    "upscale_studio": "Upscale studio (SUPIR)…",
+    "upscale_studio": "Upscale studio…",
     "upscale_add_custom_title": "Add an upscaled picture to this photo",
     "upscale_custom_pictures": "Pictures",
     "upscale_custom_added": "Added {count} custom result(s)",

@@ -930,6 +930,7 @@ import { PREVIEW_WINDOW_FOCUS_RESTORED } from '@/common/previewWindow';
 import { useI18n } from 'vue-i18n';
 import { syncUpscaledFlags, upscaleResultPath } from '@/common/upscaleBadges';
 import { upscalerConfigured } from '@/common/upscaler';
+import { openUpscaleStudio } from '@/common/upscaleStudio';
 import { useToast } from '@/common/toast';
 import { useUIStore } from '@/stores/uiStore';
 import { getAlbum, getAllAlbums, recountAlbum, getQueryCountAndSum, getQueryTimeLine, getQueryFiles, getFilesByIds, getGroupedQueryRows, getGroupedFilePosition, getGroupFileIds, getQueryFileIds, syncAlbumFolderMtimes, reconcileRawJpegPairs,
@@ -5999,6 +6000,10 @@ function handleItemAction(payload: { action: string, index: number }) {
       }
     },
     'reveal': () => revealPath(fileList.value[selectedItemIndex.value].file_path),
+    'upscale-studio': () => {
+      const file = fileList.value[selectedItemIndex.value];
+      if (isRealFileItem(file) && file.file_path) void openUpscaleStudio(String(file.file_path));
+    },
     'show-in-album': () => {
       const file = fileList.value[selectedItemIndex.value];
       if (isRealFileItem(file)) emit('showInAlbum', file);

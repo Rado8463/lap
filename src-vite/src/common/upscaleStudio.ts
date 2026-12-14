@@ -6,6 +6,13 @@ import { isMac } from '@/common/utils';
 
 export const UPSCALE_STUDIO_LABEL = 'upscale-studio';
 
+// Photos the studio can open (decoded by the image crate in the backend).
+const STUDIO_EXTENSIONS = ['jpg', 'jpeg', 'jpe', 'png', 'webp', 'bmp', 'tif', 'tiff'];
+export function isUpscaleStudioPath(path: string): boolean {
+  const match = /\.([^.\\/]+)$/.exec(path || '');
+  return !!match && STUDIO_EXTENSIONS.includes(match[1].toLowerCase());
+}
+
 // The prompts of the SUPIR authors (options/SUPIR_v0.yaml), also used by supir_run.py.
 export const SUPIR_DEFAULT_A_PROMPT = 'Cinematic, High Contrast, highly detailed, taken using a Canon EOS R camera, hyper detailed photo - '
   + 'realistic maximum detail, 32k, Color Grading, ultra HD, extreme meticulous detailing, skin pore detailing, hyper sharpness, '

@@ -620,7 +620,7 @@ import {
 import ContextMenu from '@/components/ContextMenu.vue';
 import iconLogo from '@/assets/images/icon.png';
 import { standaloneViewer } from '@/common/standalone';
-import { openUpscaleStudio } from '@/common/upscaleStudio';
+import { openUpscaleStudio, isUpscaleStudioPath } from '@/common/upscaleStudio';
 import { useFileMenuItems } from '@/common/fileMenu';
 
 const Video = defineAsyncComponent(() => import('@/components/Video.vue'));
@@ -1811,7 +1811,7 @@ const buildUpscaleMenuItems = (info: any) => {
     });
   }
   items.push({ label: t('image_viewer.upscale_add_custom'), icon: null, action: () => void pickUpscaleCustom() });
-  if (!standaloneViewer.value && props.file?.file_path) {
+  if (!standaloneViewer.value && props.file?.file_path && isUpscaleStudioPath(String(props.file.file_path))) {
     const path = String(props.file.file_path);
     items.push({ label: t('image_viewer.upscale_studio'), icon: null, action: () => void openUpscaleStudio(path) });
   }

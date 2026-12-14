@@ -33,6 +33,7 @@ import {
 import { isPreviewOnlyDocument } from '@/common/utils';
 import { upscalerConfigured } from '@/common/upscaler';
 import { standaloneViewer } from '@/common/standalone';
+import { isUpscaleStudioPath } from '@/common/upscaleStudio';
 
 const OPEN_IN_APP_LABELS = {
   generic: ['open_in_app', 'Open in external app...'],
@@ -366,6 +367,11 @@ export const useFileMenuItems = (
         hidden: !options?.showInAlbum || standaloneViewer.value || !(Number(f.album_id) > 0)
           || (config.main.sidebarIndex === SIDEBAR.ALBUM && libConfig.activePane !== 'collection'),
         action: createAction('show-in-album')
+      },
+      {
+        label: String(localeMsg.value.image_viewer?.upscale_studio || 'Upscale studio…'),
+        hidden: !options?.showInAlbum || standaloneViewer.value || !isUpscaleStudioPath(String(f.file_path || '')),
+        action: createAction('upscale-studio')
       },
       {
         label: isMac ? localeMsg.value.menu.file.reveal_in_finder : localeMsg.value.menu.file.reveal_in_file_explorer,

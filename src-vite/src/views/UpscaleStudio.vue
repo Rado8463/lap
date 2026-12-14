@@ -13,6 +13,7 @@
           @pointermove="onPointerMove"
           @pointerup="onPointerUp"
           @pointercancel="onPointerCancel"
+          @pointerleave="hover = null"
           @contextmenu.prevent
         >
           <div v-if="photoUrl" class="absolute left-0 top-0 origin-top-left" :style="layerStyle">
@@ -27,6 +28,11 @@
                 draggable="false"
               />
             </template>
+            <div
+              v-if="hover && !panning && !comparing"
+              class="absolute pointer-events-none"
+              :style="{ ...rectStyle(hover), outline: `${1.5 / view.s}px dashed rgba(255,255,255,0.85)`, boxShadow: `0 0 0 ${1 / view.s}px rgba(0,0,0,0.5)` }"
+            ></div>
             <div
               v-if="region"
               class="absolute pointer-events-none"
@@ -281,7 +287,8 @@ async function loadPhoto(path: string) {
     photo.width = prepared.width;
     photo.height = prepared.height;
     photoUrl.value = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
-    requestAnimationFrame(fitView);
+    // opens at 1:1 of the result (one pixel of the enlarged photo = one pixel of the screen), centered
+    requestAnimationFrame(() => { fitView(); resultOneToOne(); });
   } catch (error) {
     photoError.value = String(error);
   } finally {
@@ -354,7 +361,16 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onPointerMove(event: PointerEvent) {
-  if (!press || event.pointerId !== press.id) return;
+  if (!press) {
+    // The box of the preview follows the cursor, so the covered area is seen before the click.
+    const box = stageRef.value?.getBoundingClientRect();
+    if (!box || !photo.width) return;
+    const px = (event.clientX - box.left - view.x) / view.s;
+    const py = (event.clientY - box.top - view.y) / view.s;
+    hover.value = px >= 0 && py >= 0 && px <= photo.width && py <= photo.height ? rectAt(px, py) : null;
+    return;
+  }
+  if (event.pointerId !== press.id) return;
   const dx = event.clientX - press.x;
   const dy = event.clientY - press.y;
   if (!press.moved && Math.hypot(dx, dy) > 5) press.moved = true;
@@ -388,6 +404,7 @@ function onPointerCancel() {
 
 // ---- the preview box ---------------------------------------------------------------------------------------------
 const region = ref<Rect | null>(null);
+const hover = ref<Rect | null>(null);
 let regionCenter: { x: number; y: number } | null = null;
 let previewAfterJob = false;
 
@@ -401,14 +418,19 @@ const outSize = computed(() => {
   return { scale: used, reduced: used < scale - 1e-6, width: Math.round(photo.width * used), height: Math.round(photo.height * used) };
 });
 
-function placeRegion(cx: number, cy: number) {
-  regionCenter = { x: cx, y: cy };
+// The square of the preview around a point of the photo (inside the photo).
+function rectAt(cx: number, cy: number): Rect {
   const edge = Math.max(16, Math.round(Number(cfg.previewSize || 1024) / outSize.value.scale));
   const w = Math.min(edge, photo.width);
   const h = Math.min(edge, photo.height);
   const x = Math.round(Math.min(Math.max(cx - w / 2, 0), photo.width - w));
   const y = Math.round(Math.min(Math.max(cy - h / 2, 0), photo.height - h));
-  region.value = { x, y, w, h };
+  return { x, y, w, h };
+}
+
+function placeRegion(cx: number, cy: number) {
+  regionCenter = { x: cx, y: cy };
+  region.value = rectAt(cx, cy);
 }
 
 function setPreviewSize(size: number) {
@@ -425,6 +447,10 @@ const comparing = ref(false);
 function clearPreviews() {
   for (const item of previews.value) URL.revokeObjectURL(item.url);
   previews.value = [];
+  if (!job.value) {
+    region.value = null;
+    regionCenter = null;
+  }
 }
 
 // ---- parameters ------------------------------------------------------------------------------------------------------
