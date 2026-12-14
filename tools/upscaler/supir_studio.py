@@ -57,6 +57,7 @@ from sgm.modules.diffusionmodules import sampling as sampling_module  # noqa: E4
 CONFIG = "options/SUPIR_v0.yaml"
 HARD_MAX_MP = 16.5
 TILED_FROM_MP = 4.0
+PREVIEW_WHOLE_EDGE = 2304         # a preview up to this working edge is sampled whole (fits 24 GB)
 TILE_LATENT = 128                 # tiles of the tiled sampler (in latent pixels, x8 in the picture)
 CANCEL = threading.Event()
 CURRENT = {"id": 0}
@@ -163,7 +164,9 @@ def run(job: dict) -> None:
         part = image.crop((ex0, ey0, ex1, ey1))
         low, _, _ = PIL2Tensor(part, upsacle=work, min_size=0)
         out_w, out_h = round((ex1 - ex0) * scale), round((ey1 - ey0) * scale)
-        # the tiled sampler needs at least one whole tile; a smaller part is one tile anyway
+        # A preview is sampled whole: tiles of 1024 px overlap by half, so a part of 1.2k px would cost four tiles
+        # (about three times the time) for the same look; only a really big part needs them.
+        tiled = tiled_mode == "yes" or (tiled_mode == "auto" and max(low.shape[1], low.shape[2]) > PREVIEW_WHOLE_EDGE)
         tiled = tiled and min(low.shape[1], low.shape[2]) >= TILE_LATENT * 8
     else:
         low, out_h, out_w = PIL2Tensor(image, upsacle=scale, min_size=min_size)
