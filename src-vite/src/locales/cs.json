@@ -800,7 +800,14 @@
     "style_fantasy": "Fantasy, digitální malba",
     "style_render": "3D render, CG",
     "style_anime": "Anime, ilustrace",
-    "remove_preview": "Odstranit náhled {n}"
+    "remove_preview": "Odstranit náhled {n}",
+    "result_n": "Výsledek {n}",
+    "result_of_preview": "Celý výsledek náhledu {n}",
+    "preview_full_hint": "★ S tímto nastavením je zvětšená celá fotka: stejné tlačítko znovu přepíná náhled / celý výsledek.",
+    "add_to_photo": "Přidat k fotce",
+    "added_to_photo": "Přidáno k fotce",
+    "add_to_photo_hint": "Přidá výsledek jako zvětšenou verzi fotky v Lapu (JPEG q97 vedle fotky, jako Přidat vlastní výsledek).",
+    "added_to_photo_done": "Přidáno k fotce jako {name}"
   },
   "tooltip": {
     "show_in_album_hidden": "Fotku skrývá filtr alba; album je otevřené s naposledy vybranou fotkou.",

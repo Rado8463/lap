@@ -28,22 +28,22 @@
           @contextmenu.prevent
         >
           <div v-if="photoUrl" class="absolute left-0 top-0 origin-top-left" :style="layerStyle">
-            <img :src="photoUrl" :style="{ width: `${photo.width}px`, height: `${photo.height}px` }" class="block max-w-none" draggable="false" />
+            <img :src="showingFull && shownPreview?.full ? shownPreview.full.url : photoUrl" :style="{ width: `${photo.width}px`, height: `${photo.height}px` }" class="block max-w-none" draggable="false" />
             <img
-              v-if="shownPreview && !comparing"
+              v-if="shownPreview && shownPreview.rect && shownPreview.url && !comparing && !showingFull"
               :key="shownPreview.id"
               :src="shownPreview.url"
               class="absolute block max-w-none"
-              :style="rectStyle(shownPreview.rect)"
+              :style="rectStyle(shownPreview.rect!)"
               draggable="false"
             />
             <div
-              v-if="hover && !region && !panning && !comparing"
+              v-if="hover && !region && !panning && !comparing && !showingFull"
               class="absolute pointer-events-none"
               :style="{ ...rectStyle(hover), outline: `${1.5 / view.s}px dashed rgba(255,255,255,0.85)`, boxShadow: `0 0 0 ${1 / view.s}px rgba(0,0,0,0.5)` }"
             ></div>
             <div
-              v-if="region"
+              v-if="region && !showingFull"
               class="absolute pointer-events-none"
               :style="{ ...rectStyle(region), outline: `${2 / view.s}px solid ${busyPreview ? 'var(--color-warning)' : 'white'}`, boxShadow: `0 0 0 ${1 / view.s}px rgba(0,0,0,0.6)` }"
             ></div>
@@ -59,7 +59,7 @@
           <div
             v-if="previews.length"
             class="pointer-events-none absolute left-3 top-3 rounded-box bg-base-100/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide"
-          >{{ shownPreview && !comparing ? $t('upscale_studio.preview_n', { n: shownIndex + 1 }) : $t('upscale_studio.original') }}</div>
+          >{{ shownLabel }}</div>
         </div>
         <!-- Preview controls -->
         <div class="relative h-11 shrink-0 flex items-center gap-2 px-3 bg-base-200/70 border-t border-base-content/5 text-xs">
@@ -91,7 +91,7 @@
               @click="showPreview(index)"
               @dblclick="usePreviewParams(index)"
               @contextmenu.prevent="askRemovePreview(index, $event)"
-            >{{ $t('upscale_studio.preview_n', { n: index + 1 }) }}</button>
+            >{{ item.url ? $t('upscale_studio.preview_n', { n: index + 1 }) : $t('upscale_studio.result_n', { n: index + 1 }) }}<span v-if="item.full && item.url" class="ml-0.5">★</span></button>
           </div>
           <div class="flex-1"></div>
           <span class="tabular-nums text-base-content/50">{{ zoomText }}</span>
@@ -280,9 +280,17 @@
             <progress class="progress progress-primary w-full" :value="progress.total ? progress.step + 1 : undefined" :max="progress.total || undefined"></progress>
           </div>
           <div v-if="errorText" class="text-xs text-error whitespace-pre-line break-words max-h-32 overflow-y-auto select-text">{{ errorText }}</div>
-          <div v-if="lastResult" class="text-xs text-base-content/60 flex items-center gap-2">
-            <span class="truncate flex-1 select-text" :title="lastResult">{{ lastResultName }}</span>
-            <button class="btn btn-xs" @click="revealPath(lastResult)">{{ $t('upscale_studio.reveal') }}</button>
+          <div v-if="resultPath" class="text-xs text-base-content/60 flex flex-col gap-1">
+            <span class="truncate select-text" :title="resultPath">{{ resultFileName }}</span>
+            <div class="flex items-center gap-1">
+              <button
+                class="btn btn-xs flex-1"
+                :disabled="addedResults.has(resultPath) || adding"
+                :title="$t('upscale_studio.add_to_photo_hint')"
+                @click="addResultToPhoto"
+              >{{ addedResults.has(resultPath) ? $t('upscale_studio.added_to_photo') : $t('upscale_studio.add_to_photo') }}</button>
+              <button class="btn btn-xs flex-1" @click="revealPath(resultPath)">{{ $t('upscale_studio.reveal') }}</button>
+            </div>
           </div>
           <div class="flex gap-2">
             <button class="btn btn-sm flex-1" :disabled="!photoUrl || !!job || !region" @click="runPreview">{{ $t('upscale_studio.preview') }}</button>
@@ -491,6 +499,11 @@ function onPointerUp(event: PointerEvent) {
   const px = (event.clientX - box.left - view.x) / view.s;
   const py = (event.clientY - box.top - view.y) / view.s;
   if (px < 0 || py < 0 || px > photo.width || py > photo.height) return;
+  if (showingFull.value) {
+    // back to the original for a new preview
+    showFull.value = false;
+    shownIndex.value = -1;
+  }
   placeRegion(px, py);
   if (!job.value) runPreview();
   else if (job.value.kind === 'preview') previewAfterJob = true;
@@ -540,29 +553,73 @@ watch(() => [cfg.previewSize, outSize.value.scale], () => {
 });
 
 // ---- previews on the photo ----------------------------------------------------------------------------------------
-const previews = ref<Array<{ id: number; rect: Rect; url: string; params: StudioParams }>>([]);
+// An entry to compare: a preview of a place (rect + url) and/or the whole photo made with the same settings (full).
+type FullResult = { url: string; path: string };
+type CompareEntry = { id: number; rect: Rect | null; url: string; params: StudioParams; full?: FullResult };
+const previews = ref<CompareEntry[]>([]);
 const comparing = ref(false);              // Space held: the original
-const shownIndex = ref(-1);                // the preview shown in its square; -1 = the original
+const shownIndex = ref(-1);                // the entry shown; -1 = the original
+const showFull = ref(false);               // the entry is shown as the whole result (not its preview)
 const shownPreview = computed(() => (shownIndex.value >= 0 ? previews.value[shownIndex.value] ?? null : null));
+const showingFull = computed(() => !comparing.value && !!shownPreview.value?.full && (showFull.value || !shownPreview.value.url));
+const shownLabel = computed(() => {
+  const entry = shownPreview.value;
+  if (!entry || comparing.value) return t('upscale_studio.original');
+  const n = shownIndex.value + 1;
+  if (showingFull.value) return entry.url ? t('upscale_studio.result_of_preview', { n }) : t('upscale_studio.result_n', { n });
+  return t('upscale_studio.preview_n', { n });
+});
 
+const releaseEntry = (entry: CompareEntry) => {
+  if (entry.url) URL.revokeObjectURL(entry.url);
+  if (entry.full) URL.revokeObjectURL(entry.full.url);
+};
+
+// Shows an entry; the same one again switches between its preview and its whole result.
 function showPreview(index: number) {
   if (index >= previews.value.length) return;
+  const item = index >= 0 ? previews.value[index] : null;
+  if (item && index === shownIndex.value && item.full && item.url) {
+    showFull.value = !showFull.value;
+    return;
+  }
   shownIndex.value = index;
-  const item = previews.value[index];
-  if (item && !job.value) {
+  showFull.value = !!item?.full && !item.url;
+  if (item?.rect && !job.value) {
     region.value = { ...item.rect };
     regionCenter = { x: item.rect.x + item.rect.w / 2, y: item.rect.y + item.rect.h / 2 };
   }
 }
 
-function addPreview(item: { id: number; rect: Rect; url: string; params: StudioParams }) {
+function addPreview(item: CompareEntry) {
   const list = [...previews.value, item];
   while (list.length > MAX_PREVIEWS) {
     const dropped = list.shift();
-    if (dropped) URL.revokeObjectURL(dropped.url);
+    if (dropped) releaseEntry(dropped);
   }
   previews.value = list;
   shownIndex.value = list.length - 1;
+  showFull.value = !item.url;
+}
+
+function sameParams(a: StudioParams, b: StudioParams) {
+  return (Object.keys(PARAM_LABELS) as Array<keyof StudioParams>).every((key) => sameValue(a[key], b[key]));
+}
+
+// A whole-photo result joins the preview made with the same settings (the shown one first), else gets its own entry.
+function addFullResult(id: number, params: StudioParams, full: FullResult) {
+  const list = previews.value;
+  const shown = shownIndex.value >= 0 && list[shownIndex.value] && sameParams(list[shownIndex.value].params, params) ? shownIndex.value : -1;
+  const match = shown >= 0 ? shown : list.findIndex((entry) => sameParams(entry.params, params));
+  if (match >= 0) {
+    const entry = list[match];
+    if (entry.full) URL.revokeObjectURL(entry.full.url);
+    previews.value = list.map((item, i) => (i === match ? { ...item, full } : item));
+    shownIndex.value = match;
+    showFull.value = true;
+  } else {
+    addPreview({ id, rect: null, url: '', params, full });
+  }
 }
 
 const describe = (key: keyof StudioParams, value: any) => {
@@ -581,7 +638,7 @@ function sameValue(a: any, b: any) {
 function previewTitle(index: number) {
   const item = previews.value[index];
   if (!item) return '';
-  const hint = t('upscale_studio.preview_use_hint');
+  const hint = t('upscale_studio.preview_use_hint') + (item.full && item.url ? `\n${t('upscale_studio.preview_full_hint')}` : '');
   if (index === 0) {
     const main: Array<keyof StudioParams> = ['variant', 'scale', 'control', 'cfgStart', 'cfg', 'stage1', 'steps', 'seed'];
     return `${main.map((key) => describe(key, item.params[key])).join(', ')}\n${hint}`;
@@ -625,16 +682,17 @@ function onWindowPointerDown(event: PointerEvent) {
 function removePreview(index: number) {
   const item = previews.value[index];
   if (!item) return;
-  URL.revokeObjectURL(item.url);
+  releaseEntry(item);
   previews.value = previews.value.filter((_, i) => i !== index);
   if (shownIndex.value === index) showPreview(Math.min(index, previews.value.length - 1));
   else if (shownIndex.value > index) shownIndex.value -= 1;
 }
 
 function clearPreviews() {
-  for (const item of previews.value) URL.revokeObjectURL(item.url);
+  for (const item of previews.value) releaseEntry(item);
   previews.value = [];
   shownIndex.value = -1;
+  showFull.value = false;
   if (!job.value) {
     region.value = null;
     regionCenter = null;
@@ -933,6 +991,35 @@ const progress = reactive({ step: 0, total: 0 });
 const errorText = ref('');
 const lastResult = ref('');
 const lastResultName = computed(() => lastResult.value.split(/[\\/]/).pop() || '');
+// The result the buttons work with: the whole result shown, else the last one made.
+const resultPath = computed(() => (showingFull.value && shownPreview.value?.full ? shownPreview.value.full.path : lastResult.value));
+const resultFileName = computed(() => resultPath.value.split(/[\\/]/).pop() || '');
+const addedResults = reactive(new Set<string>());
+const adding = ref(false);
+
+// The result becomes an upscaled version of the photo in Lap (JPEG q97 next to the photo, like "Add custom result").
+async function addResultToPhoto() {
+  const source = resultPath.value;
+  const photoPath = filePath.value;
+  if (!source || !photoPath || adding.value) return;
+  adding.value = true;
+  try {
+    const results = await invoke<{ label: string; ok: boolean; error: string }[]>('upscale_add_custom', { filePath: photoPath, sources: [source] });
+    const result = results[0];
+    if (result?.ok) {
+      addedResults.add(source);
+      toast.success(t('upscale_studio.added_to_photo_done', { name: result.label }));
+      void tauriEmit('upscale-level-changed', { path: photoPath, level: 2 });
+      void tauriEmit('upscale-custom-added', { filePath: photoPath, label: result.label });
+    } else {
+      errorText.value = t('image_viewer.upscale_custom_failed', { name: result?.label || resultFileName.value, reason: result?.error || '' });
+    }
+  } catch (error) {
+    errorText.value = String(error);
+  } finally {
+    adding.value = false;
+  }
+}
 const startedAt = ref(0);
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | null = null;
@@ -1041,6 +1128,12 @@ async function onWorkerEvent(payload: any) {
       } else {
         lastResult.value = String(payload.path);
         toast.success(t('upscale_studio.saved', { name: lastResultName.value, seconds: Math.round(Number(payload.seconds) || 0) }));
+        try {
+          const bytes: ArrayBuffer = await invoke('supir_read_png', { path: String(payload.path) });
+          addFullResult(current.id, current.params, { url: URL.createObjectURL(new Blob([bytes], { type: 'image/png' })), path: String(payload.path) });
+        } catch (error) {
+          errorText.value = String(error);
+        }
       }
       finishJob();
       break;

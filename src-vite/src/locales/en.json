@@ -800,7 +800,14 @@
     "style_fantasy": "Fantasy, digital painting",
     "style_render": "3D render, CG",
     "style_anime": "Anime, illustration",
-    "remove_preview": "Remove preview {n}"
+    "remove_preview": "Remove preview {n}",
+    "result_n": "Result {n}",
+    "result_of_preview": "Whole result of preview {n}",
+    "preview_full_hint": "★ The whole photo is made with these settings: the same button again switches preview / whole result.",
+    "add_to_photo": "Add to the photo",
+    "added_to_photo": "Added to the photo",
+    "add_to_photo_hint": "Adds the result as an upscaled version of the photo in Lap (JPEG q97 next to the photo, like Add custom result).",
+    "added_to_photo_done": "Added to the photo as {name}"
   },
   "tooltip": {
     "show_in_album_hidden": "The photo is hidden by a filter of the album; the album is open with its last selected photo.",

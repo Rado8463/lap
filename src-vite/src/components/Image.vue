@@ -5144,6 +5144,17 @@ watch([
 watch(() => UPSCALER_SETTING_KEYS.map(key => (config.settings as any)[key]), () => { resetUpscale(); queueUpscaleEvaluation(); });
 onBeforeUnmount(() => resetUpscale());
 
+// A result added to a photo in the Upscale studio: the upscale button of this photo follows.
+let unlistenCustomAdded: (() => void) | null = null;
+onMounted(async () => {
+  const { listen } = await import('@tauri-apps/api/event');
+  unlistenCustomAdded = await listen('upscale-custom-added', (event: any) => {
+    const path = String(event.payload?.filePath || '');
+    if (path && path === props.filePath) void refreshUpscaleLevel(path).catch(() => {});
+  });
+});
+onBeforeUnmount(() => unlistenCustomAdded?.());
+
 // Expose methods
 defineExpose({
   cycleRawPreview,
