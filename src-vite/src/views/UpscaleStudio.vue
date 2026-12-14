@@ -214,7 +214,7 @@
                 {{ captionJob ? captionPhaseText : $t('upscale_studio.describe') }}
               </button>
             </div>
-            <textarea class="textarea textarea-bordered textarea-sm h-16 text-xs leading-4" spellcheck="false" v-model="cfg.caption" :placeholder="$t('upscale_studio.caption_placeholder')"></textarea>
+            <textarea class="textarea textarea-bordered textarea-sm h-16 text-xs leading-4" spellcheck="false" v-model="cfg.caption" :placeholder="$t('upscale_studio.caption_placeholder')" @input="syncPromptToCaption"></textarea>
           </div>
           <!-- prompt pairs for kinds of photos, and own ones -->
           <div class="flex flex-col gap-1">
@@ -250,11 +250,14 @@
           <div class="flex flex-col gap-1">
             <div class="flex items-center justify-between">
               <span>{{ $t('upscale_studio.a_prompt') }}</span>
-              <button class="btn btn-ghost btn-xs" :disabled="cfg.aPrompt === null" @click="cfg.aPrompt = null">{{ $t('upscale_studio.default') }}</button>
+              <button class="btn btn-ghost btn-xs" :disabled="aPrompt.trim() === defaultPositive" @click="aPrompt = defaultPositive">{{ $t('upscale_studio.default') }}</button>
             </div>
             <textarea class="textarea textarea-bordered textarea-sm h-24 text-xs leading-4" spellcheck="false" v-model="aPrompt"></textarea>
-            <div class="text-[11px] leading-4" :class="positiveTokens > CLIP_TOKENS ? 'text-warning' : 'text-base-content/35'" :title="$t('upscale_studio.tokens_hint')">
-              {{ $t('upscale_studio.tokens', { n: positiveTokens, max: CLIP_TOKENS }) }}<span v-if="positiveTokens > CLIP_TOKENS"> · {{ $t('upscale_studio.tokens_over') }}</span>
+            <div class="text-[11px] leading-4" :class="positiveCount.tokens > CLIP_TOKENS ? 'text-warning' : 'text-base-content/35'" :title="$t('upscale_studio.tokens_hint')">
+              {{ $t(positiveCount.exact ? 'upscale_studio.tokens' : 'upscale_studio.tokens_approx', { n: positiveCount.tokens, max: CLIP_TOKENS }) }}
+            </div>
+            <div v-if="positiveCut" class="text-[11px] leading-4 text-warning/80 line-clamp-3" :title="positiveCut">
+              {{ $t('upscale_studio.tokens_cut') }} <span class="line-through">{{ positiveCut }}</span>
             </div>
           </div>
           <div class="flex flex-col gap-1">
@@ -347,7 +350,8 @@ import { isWin, isLinux } from '@/common/utils';
 import { revealPath } from '@/common/api';
 import { useToast } from '@/common/toast';
 import { SUPIR_DEFAULT_A_PROMPT, SUPIR_DEFAULT_N_PROMPT, SUPIR_VARIANT_DEFAULTS } from '@/common/upscaleStudio';
-import { BUILTIN_PROMPT_STYLES } from '@/common/supirPrompts';
+import { BUILTIN_PROMPT_STYLES, positiveOf, positiveForCaption } from '@/common/supirPrompts';
+import { loadClipMerges, countClipTokens } from '@/common/clipTokens';
 import TitleBar from '@/components/TitleBar.vue';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -827,7 +831,7 @@ const promptSaveInput = ref<HTMLInputElement | null>(null);
 const currentPromptStyleId = computed(() => {
   const a = aPrompt.value.trim();
   const n = nPrompt.value.trim();
-  const builtin = BUILTIN_PROMPT_STYLES.find((style) => style.aPrompt === a && style.nPrompt === n);
+  const builtin = BUILTIN_PROMPT_STYLES.find((style) => (style.aPrompt === a || style.aPromptShort === a) && style.nPrompt === n);
   if (builtin) return builtin.id;
   const own = customPromptStyles.value.find((style) => style.aPrompt.trim() === a && style.nPrompt.trim() === n);
   return own ? `custom:${own.name}` : '';
@@ -837,8 +841,17 @@ function applyPromptStyle(id: string) {
   const own = id.startsWith('custom:') ? customPromptStyles.value.find((style) => `custom:${style.name}` === id) : null;
   const style = own ?? BUILTIN_PROMPT_STYLES.find((item) => item.id === id);
   if (!style) return;
-  aPrompt.value = style.aPrompt;
+  aPrompt.value = positiveOf(style, hasCaption.value);
   nPrompt.value = style.nPrompt;
+}
+
+// A photo with a caption gets the short form of a built-in positive prompt (both fit in the 75 tokens), one without a
+// caption the long form. Only when the caption is typed or described: loaded settings stay exactly as they were.
+const hasCaption = computed(() => String(cfg.caption || '').trim() !== '');
+const defaultPositive = computed(() => positiveOf(BUILTIN_PROMPT_STYLES[0], hasCaption.value));
+function syncPromptToCaption() {
+  const other = positiveForCaption(aPrompt.value, hasCaption.value);
+  if (other !== null) aPrompt.value = other;
 }
 
 function openPromptSave() {
@@ -901,20 +914,36 @@ function onCaption(payload: any) {
   const kind = String(payload.type || '');
   const style = kind === 'photo' ? STYLE_FOR_PHOTO[String(payload.subject || '')] : STYLE_FOR[kind];
   if (cfg.captionSetsStyle !== false && style) applyPromptStyle(style);
+  else syncPromptToCaption();
   const styleName = style ? t(BUILTIN_PROMPT_STYLES.find((item) => item.id === style)?.label || '') : '';
   toast.success(t('upscale_studio.described', { seconds: Math.round(Number(payload.seconds) || 0) }) + (styleName && cfg.captionSetsStyle !== false ? ` · ${styleName}` : ''));
 }
 
-// About how many CLIP tokens the caption and the positive prompt take together (SUPIR joins them). Common English
-// words are one token, long or rare words several; punctuation one each.
-function estimateTokens(text: string): number {
-  const parts = text.toLowerCase().match(/[a-z]+|[0-9]|[^\sa-z0-9]/g) || [];
-  return parts.reduce((sum, part) => sum + (part.length > 9 ? Math.ceil(part.length / 6) : 1), 0);
-}
-const positiveTokens = computed(() => {
-  const caption = String(cfg.caption || '').trim();
-  return estimateTokens(caption ? `${caption}. ${aPrompt.value}` : aPrompt.value);
+// The tokens of the caption and the positive prompt as the worker joins them (caption_text in supir_studio.py), counted
+// by the CLIP tokenizer once its merges are loaded from the SUPIR folder, and the part the text encoders cut off.
+const clipLoaded = ref(false);
+const positiveText = computed(() => {
+  let caption = String(cfg.caption || '').split(/\s+/).filter(Boolean).join(' ');
+  if (caption && !'.,;:!?'.includes(caption.slice(-1))) caption += '.';
+  return caption ? `${caption} ${aPrompt.value}` : aPrompt.value;
 });
+const positiveCount = computed(() => {
+  void clipLoaded.value;
+  return countClipTokens(positiveText.value, CLIP_TOKENS);
+});
+const positiveCut = computed(() => (positiveCount.value.cutAt >= 0 ? positiveText.value.slice(positiveCount.value.cutAt).trim() : ''));
+
+async function loadClipTokenizer() {
+  try {
+    const merges: string = await invoke('supir_clip_merges', {
+      supirDir: String(config.settings.upscaleSupirDir || ''),
+      upscalerArgs: String(config.settings.upscalerArgs || ''),
+    });
+    clipLoaded.value = loadClipMerges(merges);
+  } catch {
+    clipLoaded.value = false;                 // the count stays an estimate
+  }
+}
 
 function resetGuidance() {
   const defaults = SUPIR_VARIANT_DEFAULTS[cfg.variant === 'F' ? 'F' : 'Q'];
@@ -1394,6 +1423,7 @@ onMounted(async () => {
   // Closing the studio frees the graphics card (SUPIR holds most of its memory).
   unlistenClose = await appWindow.onCloseRequested(() => { void invoke('supir_shutdown').catch(() => {}); });
   void appWindow.show();
+  void loadClipTokenizer();
   await loadPhoto(String(router.currentRoute.value.query.filePath || ''));
 });
 

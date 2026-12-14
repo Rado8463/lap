@@ -314,6 +314,54 @@ pub async fn supir_read_text(path: String) -> Result<String, String> {
     tokio::fs::read_to_string(&path).await.map_err(|e| format!("read: {e}"))
 }
 
+/// The BPE merges of the CLIP tokenizer that splits the prompts for the text encoders of SUPIR (header line + merges),
+/// so the studio can count the tokens of the caption and the positive prompt exactly.
+#[tauri::command]
+pub async fn supir_clip_merges(supir_dir: String, upscaler_args: String) -> Result<String, String> {
+    let dir = resolve_dir(&supir_dir, &upscaler_args)?;
+    tokio::task::spawn_blocking(move || read_clip_merges(&dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+const CLIP_MERGES: usize = 48894;
+
+fn read_clip_merges(dir: &Path) -> Result<String, String> {
+    let first_lines = |text: &str| text.lines().take(CLIP_MERGES + 1).collect::<Vec<_>>().join("\n");
+    // the tokenizer of the first text encoder in the Hugging Face cache of the SUPIR folder (or HF_HOME)
+    let mut homes = vec![dir.join("hf")];
+    if let Ok(home) = std::env::var("HF_HOME") {
+        homes.push(PathBuf::from(home));
+    }
+    for home in homes {
+        let snapshots = home.join("hub").join("models--openai--clip-vit-large-patch14").join("snapshots");
+        if let Ok(entries) = std::fs::read_dir(&snapshots) {
+            for entry in entries.flatten() {
+                if let Ok(text) = std::fs::read_to_string(entry.path().join("merges.txt")) {
+                    return Ok(first_lines(&text));
+                }
+            }
+        }
+    }
+    // open_clip (the second text encoder) has the same merges in its package
+    let venv = dir.join("venv");
+    let mut packages = vec![venv.join("Lib").join("site-packages")];
+    if let Ok(entries) = std::fs::read_dir(venv.join("lib")) {
+        packages.extend(entries.flatten().map(|entry| entry.path().join("site-packages")));
+    }
+    for package in packages {
+        if let Ok(bytes) = std::fs::read(package.join("open_clip").join("bpe_simple_vocab_16e6.txt.gz")) {
+            use std::io::Read;
+            let mut text = String::new();
+            flate2::read::GzDecoder::new(&bytes[..])
+                .read_to_string(&mut text)
+                .map_err(|e| format!("read: {e}"))?;
+            return Ok(first_lines(&text));
+        }
+    }
+    Err("the CLIP tokenizer was not found in the SUPIR folder".to_string())
+}
+
 /// Bytes of a picture made by the studio (a preview or a result): PNG files only.
 #[tauri::command]
 pub async fn supir_read_png(path: String) -> Result<tauri::ipc::Response, String> {
