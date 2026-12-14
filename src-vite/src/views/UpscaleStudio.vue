@@ -586,7 +586,7 @@ const releaseEntry = (entry: CompareEntry) => {
   if (entry.full) URL.revokeObjectURL(entry.full.url);
 };
 
-// Shows an entry; the same one again switches between its preview and its whole result.
+// Shows an entry (its whole result first, when there is one); the same one again switches to its preview and back.
 function showPreview(index: number) {
   if (index >= previews.value.length) return;
   const item = index >= 0 ? previews.value[index] : null;
@@ -595,7 +595,7 @@ function showPreview(index: number) {
     return;
   }
   shownIndex.value = index;
-  showFull.value = !!item?.full && !item.url;
+  showFull.value = !!item?.full;           // the whole result first; the same button again shows the preview
   if (item?.rect && !job.value) {
     region.value = { ...item.rect };
     regionCenter = { x: item.rect.x + item.rect.w / 2, y: item.rect.y + item.rect.h / 2 };
