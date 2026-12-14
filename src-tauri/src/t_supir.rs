@@ -226,6 +226,12 @@ pub async fn supir_run(
     fields.insert("id".into(), id.into());
     fields.insert("out".into(), out.to_string_lossy().to_string().into());
 
+    send_to_worker(&app, &dir, &job).await?;
+    Ok(StartedJob { id, out: out.to_string_lossy().to_string() })
+}
+
+/// Sends a command, starting the worker first when it does not run.
+async fn send_to_worker(app: &AppHandle, dir: &Path, job: &serde_json::Value) -> Result<(), String> {
     let mut guard = WORKER.lock().await;
     let alive = match guard.as_mut() {
         Some(worker) => worker.dir == dir && matches!(worker.child.try_wait(), Ok(None)),
@@ -233,14 +239,31 @@ pub async fn supir_run(
     };
     if !alive {
         *guard = None;
-        *guard = Some(start_worker(&app, &dir).await?);
+        *guard = Some(start_worker(app, dir).await?);
     }
     let worker = guard.as_mut().ok_or_else(|| "SUPIR is not running".to_string())?;
-    if let Err(error) = send(worker, &job).await {
+    if let Err(error) = send(worker, job).await {
         *guard = None;
         return Err(error);
     }
-    Ok(StartedJob { id, out: out.to_string_lossy().to_string() })
+    Ok(())
+}
+
+/// A description of the prepared photo (`input` from supir_prepare) by a vision-language model, for the caption.
+/// Returns the id of the job; the answer comes as "supir-event" { event: "caption", caption, type, subject }.
+#[tauri::command]
+pub async fn supir_caption(
+    app: AppHandle,
+    supir_dir: String,
+    upscaler_args: String,
+    input: String,
+    model: String,
+) -> Result<u64, String> {
+    let dir = resolve_dir(&supir_dir, &upscaler_args)?;
+    let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+    let job = serde_json::json!({ "cmd": "caption", "id": id, "photo": input, "model": model.trim() });
+    send_to_worker(&app, &dir, &job).await?;
+    Ok(id)
 }
 
 /// Stops the running job (between two steps of the sampler); the model stays loaded.

@@ -201,7 +201,19 @@
           </div>
 
           <div class="flex flex-col gap-1">
-            <span>{{ $t('upscale_studio.caption') }}</span>
+            <div class="flex items-center justify-between gap-2">
+              <span>{{ $t('upscale_studio.caption') }}</span>
+              <button
+                class="btn btn-xs"
+                :disabled="!photo.input || !!captionJob"
+                :title="$t('upscale_studio.describe_hint')"
+                @click="describePhoto"
+              >
+                <span v-if="captionJob" class="loading loading-spinner loading-xs"></span>
+                <span v-else>✨</span>
+                {{ captionJob ? captionPhaseText : $t('upscale_studio.describe') }}
+              </button>
+            </div>
             <textarea class="textarea textarea-bordered textarea-sm h-16 text-xs leading-4" spellcheck="false" v-model="cfg.caption" :placeholder="$t('upscale_studio.caption_placeholder')"></textarea>
           </div>
           <!-- prompt pairs for kinds of photos, and own ones -->
@@ -241,6 +253,9 @@
               <button class="btn btn-ghost btn-xs" :disabled="cfg.aPrompt === null" @click="cfg.aPrompt = null">{{ $t('upscale_studio.default') }}</button>
             </div>
             <textarea class="textarea textarea-bordered textarea-sm h-24 text-xs leading-4" spellcheck="false" v-model="aPrompt"></textarea>
+            <div class="text-[11px] leading-4" :class="positiveTokens > CLIP_TOKENS ? 'text-warning' : 'text-base-content/35'" :title="$t('upscale_studio.tokens_hint')">
+              {{ $t('upscale_studio.tokens', { n: positiveTokens, max: CLIP_TOKENS }) }}<span v-if="positiveTokens > CLIP_TOKENS"> · {{ $t('upscale_studio.tokens_over') }}</span>
+            </div>
           </div>
           <div class="flex flex-col gap-1">
             <div class="flex items-center justify-between">
@@ -273,6 +288,14 @@
                   <option value="no">{{ $t('upscale_studio.tiled_no') }}</option>
                 </select>
               </div>
+              <div class="flex flex-col gap-1" :title="$t('upscale_studio.caption_model_hint')">
+                <span>{{ $t('upscale_studio.caption_model') }}</span>
+                <input type="text" class="input input-bordered input-sm w-full" spellcheck="false" v-model.lazy="cfg.captionModel" placeholder="Qwen/Qwen2.5-VL-3B-Instruct" />
+              </div>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" class="checkbox checkbox-xs" v-model="cfg.captionSetsStyle" />
+                <span>{{ $t('upscale_studio.caption_sets_style') }}</span>
+              </label>
             </div>
           </details>
         </div>
@@ -843,6 +866,56 @@ async function deletePromptStyle() {
   if (confirmed) cfg.promptStyles = customPromptStyles.value.filter((style) => style.name !== name);
 }
 
+// ---- describing the photo (caption by a vision-language model in the worker) --------------------------------------
+const CLIP_TOKENS = 75;                     // SDXL reads 77 tokens of a prompt, 2 of them are start and end
+const captionJob = ref(0);
+const captionPhase = ref('');
+const captionPhaseText = computed(() => t(`upscale_studio.phase_${captionPhase.value || 'starting'}`));
+// The kind of picture from the describer -> the prompts for it.
+const STYLE_FOR: Record<string, string> = { painting: 'fantasy', render: 'render', anime: 'anime' };
+const STYLE_FOR_PHOTO: Record<string, string> = {
+  portrait: 'portrait', person: 'figure', landscape: 'landscape', city: 'architecture', animal: 'animal', other: 'default',
+};
+
+async function describePhoto() {
+  if (!photo.input || captionJob.value) return;
+  errorText.value = '';
+  captionPhase.value = '';
+  try {
+    captionJob.value = Number(await invoke('supir_caption', {
+      supirDir: String(config.settings.upscaleSupirDir || ''),
+      upscalerArgs: String(config.settings.upscalerArgs || ''),
+      input: photo.input,
+      model: String(cfg.captionModel || ''),
+    }));
+  } catch (error) {
+    errorText.value = String(error);
+    captionJob.value = 0;
+  }
+}
+
+function onCaption(payload: any) {
+  captionJob.value = 0;
+  const text = String(payload.caption || '').trim();
+  if (text) cfg.caption = text;
+  const kind = String(payload.type || '');
+  const style = kind === 'photo' ? STYLE_FOR_PHOTO[String(payload.subject || '')] : STYLE_FOR[kind];
+  if (cfg.captionSetsStyle !== false && style) applyPromptStyle(style);
+  const styleName = style ? t(BUILTIN_PROMPT_STYLES.find((item) => item.id === style)?.label || '') : '';
+  toast.success(t('upscale_studio.described', { seconds: Math.round(Number(payload.seconds) || 0) }) + (styleName && cfg.captionSetsStyle !== false ? ` · ${styleName}` : ''));
+}
+
+// About how many CLIP tokens the caption and the positive prompt take together (SUPIR joins them). Common English
+// words are one token, long or rare words several; punctuation one each.
+function estimateTokens(text: string): number {
+  const parts = text.toLowerCase().match(/[a-z]+|[0-9]|[^\sa-z0-9]/g) || [];
+  return parts.reduce((sum, part) => sum + (part.length > 9 ? Math.ceil(part.length / 6) : 1), 0);
+}
+const positiveTokens = computed(() => {
+  const caption = String(cfg.caption || '').trim();
+  return estimateTokens(caption ? `${caption}. ${aPrompt.value}` : aPrompt.value);
+});
+
 function resetGuidance() {
   const defaults = SUPIR_VARIANT_DEFAULTS[cfg.variant === 'F' ? 'F' : 'Q'];
   cfg.cfg = defaults.cfg;
@@ -1215,10 +1288,21 @@ function finishJob() {
 async function onWorkerEvent(payload: any) {
   if (!payload || typeof payload !== 'object') return;
   if (payload.event === 'exit') {
+    if (captionJob.value && !job.value) errorText.value = `${t('upscale_studio.worker_ended')}${payload.tail ? `\n${payload.tail}` : ''}`;
+    captionJob.value = 0;
     if (job.value) {
       errorText.value = `${t('upscale_studio.worker_ended')}${payload.tail ? `\n${payload.tail}` : ''}`;
       queue.value = [];
       finishJob();
+    }
+    return;
+  }
+  if (captionJob.value && Number(payload.id) === captionJob.value) {
+    if (payload.event === 'phase') captionPhase.value = String(payload.phase || '');
+    else if (payload.event === 'caption') onCaption(payload);
+    else if (payload.event === 'error') {
+      errorText.value = String(payload.error || 'error');
+      captionJob.value = 0;
     }
     return;
   }

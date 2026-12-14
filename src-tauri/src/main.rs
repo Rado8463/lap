@@ -477,6 +477,7 @@ async fn main() {
             t_supir::supir_running,
             t_supir::supir_read_png,
             t_supir::supir_read_text,
+            t_supir::supir_caption,
             t_startup::get_jpeg_restart_info,
             t_startup::start_jpeg_ram,
             t_cmds::prepare_motion_photo_video,

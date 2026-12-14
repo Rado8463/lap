@@ -810,7 +810,19 @@
     "added_to_photo_done": "Přidáno k fotce jako {name}",
     "queued": "čeká ještě {n}",
     "preview_button_hint": "Nový náhled s nastavením panelu na všech místech zobrazeného náhledu (nebo na vybraném místě).",
-    "clear_hint": "Zpět na originál bez čtverce: další klik vytvoří nový náhled. Náhledy zůstanou (pravý klik na tlačítko jeden odstraní)."
+    "clear_hint": "Zpět na originál bez čtverce: další klik vytvoří nový náhled. Náhledy zůstanou (pravý klik na tlačítko jeden odstraní).",
+    "describe": "Popsat",
+    "describe_hint": "Krátký popis fotky AI modelem (Qwen2.5-VL), anglicky, a prompty pro její druh obrázku. Poprvé se model stáhne (asi 7,5 GB).",
+    "described": "Popsáno za {seconds} s",
+    "phase_caption_download": "Stahuji model…",
+    "phase_caption_loading": "Nahrávám model…",
+    "phase_captioning": "Popisuji…",
+    "tokens": "≈ {n} z {max} tokenů (popis a pozitivní prompt)",
+    "tokens_over": "konec se odřízne",
+    "tokens_hint": "SUPIR čte popis a pozitivní prompt dohromady, nejvýš 75 tokenů; slova navíc ignoruje. Počet je odhad.",
+    "caption_model": "Model pro Popsat",
+    "caption_model_hint": "Hugging Face id vision-language modelu, např. Qwen/Qwen2.5-VL-3B-Instruct nebo Qwen/Qwen2.5-VL-7B-Instruct (7B jen bez nahraného SUPIR).",
+    "caption_sets_style": "Popsat vybere i Prompty pro"
   },
   "tooltip": {
     "show_in_album_hidden": "Fotku skrývá filtr alba; album je otevřené s naposledy vybranou fotkou.",

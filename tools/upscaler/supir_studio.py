@@ -7,6 +7,8 @@ Lap starts it with the Python of the SUPIR environment (LapUpscaler\\supir\\venv
              "scale": 3, "seed": 1234, "steps": 50, "cfg": 7.5, "cfg_start": 4.0, "control": 1.0, "stage1": -1,
              "churn": 5, "noise": 1.003, "color_fix": "Wavelet", "caption": "", "a_prompt": "...", "n_prompt": "...",
              "tiled": "auto", "max_mp": 16, "min_size": 1024, "info": "text written next to the result (optional)"}
+            {"cmd": "caption", "id": 2, "photo": "in.png", "model": "Qwen/Qwen2.5-VL-3B-Instruct"}
+                              a short description of the photo for the caption, and the kind of picture
             {"cmd": "stop"}   stops the running job between two steps
             end of input       the worker ends (Lap quit or the studio was closed)
     stdout  events, one JSON line each after the marker "@@LAP " (everything else is output of the libraries):
@@ -15,6 +17,7 @@ Lap starts it with the Python of the SUPIR environment (LapUpscaler\\supir\\venv
             {"id": 1, "event": "progress", "step": 3, "total": 50}
             {"id": 1, "event": "done", "path": "out.png", "width": 3072, "height": 3072, "seconds": 41.5}
             {"id": 1, "event": "cancelled"}
+            {"id": 2, "event": "caption", "caption": "...", "type": "photo", "subject": "portrait", "seconds": 4.2}
             {"id": 1, "event": "error", "error": "..."}
 
 "crop" makes a preview: only that part of the photo (in pixels of the photo) is enlarged, with a margin around it that
@@ -25,6 +28,7 @@ import copy
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -98,6 +102,7 @@ class Supir:
 
     def ensure(self, sign: str, job_id: int) -> None:
         if self.model is None:
+            CAPTIONER.unload()          # the describer gives its video memory to SUPIR
             emit({"id": job_id, "event": "phase", "phase": "loading"})
             model = create_SUPIR_model(CONFIG, SUPIR_sign=sign)
             model = model.half()
@@ -127,6 +132,127 @@ class Supir:
 
 
 SUPIR = Supir()
+
+
+def caption_text(caption) -> str:
+    # SUPIR joins the caption and the positive prompt without a space: end the caption with ". ".
+    text = " ".join(str(caption or "").split())
+    if not text:
+        return ""
+    if text[-1] not in ".,;:!?":
+        text += "."
+    return text + " "
+
+
+# ---- captions: a vision-language model describes the photo ------------------------------------------------------------
+CAPTION_MODEL = "Qwen/Qwen2.5-VL-3B-Instruct"
+CAPTION_PROMPT = (
+    "Write a caption for an AI image upscaler: one sentence of at most 25 words naming the main subject, its materials "
+    "and surface textures, and the lighting. Start directly with the subject, not with 'The image shows'. Describe only "
+    "what is clearly visible; no names, places or stories.\nThen on new lines:\n"
+    "TYPE: photo, painting, render or anime\nSUBJECT: portrait, person, landscape, city, animal or other"
+)
+CAPTION_MAX_WORDS = 40
+FILLERS = ("the image depicts ", "the image shows ", "this image shows ", "this image depicts ", "the picture shows ",
+           "in this image, ", "an image of ", "a picture of ")
+
+
+def tidy_caption(text: str) -> str:
+    # One line, no "The image shows", whole sentences up to CAPTION_MAX_WORDS words (SDXL reads 75 tokens in all).
+    text = " ".join(text.split())
+    lowered = text.lower()
+    for filler in FILLERS:
+        if lowered.startswith(filler):
+            text = text[len(filler):]
+            text = text[:1].upper() + text[1:]
+            break
+    words, kept = 0, []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        count = len(sentence.split())
+        if kept and words + count > CAPTION_MAX_WORDS:
+            break
+        kept.append(sentence)
+        words += count
+    result = " ".join(kept)
+    if len(result.split()) > CAPTION_MAX_WORDS:
+        result = " ".join(result.split()[:CAPTION_MAX_WORDS]).rstrip(",;:") + "."
+    return result
+TYPES = ("photo", "painting", "render", "anime")
+SUBJECTS = ("portrait", "person", "landscape", "city", "animal", "other")
+
+
+class Captioner:
+    def __init__(self) -> None:
+        self.name = ""
+        self.model = None
+        self.processor = None
+
+    def unload(self) -> None:
+        if self.model is not None:
+            self.model = None
+            self.processor = None
+            self.name = ""
+            torch.cuda.empty_cache()
+
+    def ensure(self, name: str, job_id: int) -> None:
+        if self.model is not None and self.name == name:
+            return
+        self.unload()
+        from huggingface_hub import snapshot_download
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+        patterns = ["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "tokenizer*"]
+        try:
+            path = snapshot_download(name, allow_patterns=patterns, local_files_only=True)
+        except Exception:  # noqa: BLE001 - not downloaded yet
+            emit({"id": job_id, "event": "phase", "phase": "caption_download"})
+            path = snapshot_download(name, allow_patterns=patterns)
+        emit({"id": job_id, "event": "phase", "phase": "caption_loading"})
+        self.model = AutoModelForImageTextToText.from_pretrained(
+            path, dtype=torch.bfloat16, device_map="cuda:0", attn_implementation="sdpa")
+        self.processor = AutoProcessor.from_pretrained(path)
+        self.size = {"shortest_edge": 256 * 28 * 28, "longest_edge": 1024 * 1024}   # pixels of the image for the model
+        self.name = name
+
+    def describe(self, job: dict) -> dict:
+        job_id = int(job.get("id", 0))
+        began = time.time()
+        self.ensure(str(job.get("model") or CAPTION_MODEL), job_id)
+        emit({"id": job_id, "event": "phase", "phase": "captioning"})
+        image = Image.open(job["photo"]).convert("RGB")
+        image.thumbnail((1024, 1024))
+        messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": CAPTION_PROMPT}]}]
+        text = self.processor.apply_chat_template(messages, add_generation_prompt=True)
+        try:
+            inputs = self.processor(text=[text], images=[image], images_kwargs={"size": self.size}, return_tensors="pt")
+        except TypeError:
+            inputs = self.processor(text=[text], images=[image], return_tensors="pt")
+        inputs = inputs.to("cuda:0")
+        with torch.no_grad():
+            ids = self.model.generate(**inputs, max_new_tokens=100, do_sample=False)
+        answer = self.processor.batch_decode(ids[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)[0]
+        caption_lines, kind, subject = [], "", ""
+        for line in answer.splitlines():
+            key, _, value = line.partition(":")
+            word = value.strip().strip(".").lower()
+            if key.strip().upper() == "TYPE" and word in TYPES:
+                kind = word
+            elif key.strip().upper() == "SUBJECT":
+                subject = word if word in SUBJECTS else "other"
+            elif line.strip() and not key.strip().upper() in ("TYPE", "SUBJECT"):
+                caption_lines.append(line.strip())
+        return {"id": job_id, "event": "caption", "caption": tidy_caption(" ".join(caption_lines)),
+                "type": kind, "subject": subject, "seconds": round(time.time() - began, 1)}
+
+
+CAPTIONER = Captioner()
+
+
+def caption(job: dict) -> None:
+    result = CAPTIONER.describe(job)
+    # Next to SUPIR the describer would leave too little video memory for the upscaling: it is loaded only for this.
+    if SUPIR.model is not None:
+        CAPTIONER.unload()
+    emit(result)
 
 
 def run(job: dict) -> None:
@@ -177,7 +303,7 @@ def run(job: dict) -> None:
     cfg_start = float(job.get("cfg_start", 4.0 if sign == "Q" else 1.0))
     with torch.no_grad():
         samples = SUPIR.model.batchify_sample(
-            low, [str(job.get("caption", ""))], num_steps=int(job.get("steps", 50)),
+            low, [caption_text(job.get("caption", ""))], num_steps=int(job.get("steps", 50)),
             restoration_scale=float(job.get("stage1", -1)), s_churn=float(job.get("churn", 5)),
             s_noise=float(job.get("noise", 1.003)), cfg_scale=cfg, control_scale=float(job.get("control", 1.0)),
             seed=int(job.get("seed", 1234)), num_samples=1, p_p=str(job.get("a_prompt", "")),
@@ -212,7 +338,7 @@ def read_commands(jobs: "queue.Queue") -> None:
             continue
         if command.get("cmd") == "stop":
             CANCEL.set()
-        elif command.get("cmd") == "run":
+        elif command.get("cmd") in ("run", "caption"):
             jobs.put(command)
     jobs.put(None)
 
@@ -231,7 +357,10 @@ def main() -> int:
         CANCEL.clear()
         job_id = int(job.get("id", 0))
         try:
-            run(job)
+            if job.get("cmd") == "caption":
+                caption(job)
+            else:
+                run(job)
         except Cancelled:
             emit({"id": job_id, "event": "cancelled"})
         except torch.cuda.OutOfMemoryError:

@@ -810,7 +810,19 @@
     "added_to_photo_done": "Added to the photo as {name}",
     "queued": "{n} more waiting",
     "preview_button_hint": "A new preview with the settings of the panel, at all places of the shown preview (or at the chosen place).",
-    "clear_hint": "Back to the original without the square: the next click makes a new preview. The previews stay (right-click on a button removes one)."
+    "clear_hint": "Back to the original without the square: the next click makes a new preview. The previews stay (right-click on a button removes one).",
+    "describe": "Describe",
+    "describe_hint": "A short description of the photo by an AI model (Qwen2.5-VL), in English, and the prompts for its kind of picture. The first time the model is downloaded (about 7.5 GB).",
+    "described": "Described in {seconds} s",
+    "phase_caption_download": "Downloading the model…",
+    "phase_caption_loading": "Loading the model…",
+    "phase_captioning": "Describing…",
+    "tokens": "≈ {n} of {max} tokens (caption and positive prompt)",
+    "tokens_over": "the end is cut off",
+    "tokens_hint": "SUPIR reads the caption and the positive prompt together, at most 75 tokens; words beyond are ignored. The count is an estimate.",
+    "caption_model": "Model for Describe",
+    "caption_model_hint": "Hugging Face id of a vision-language model, e.g. Qwen/Qwen2.5-VL-3B-Instruct or Qwen/Qwen2.5-VL-7B-Instruct (7B needs SUPIR not loaded).",
+    "caption_sets_style": "Describe also chooses Prompts for"
   },
   "tooltip": {
     "show_in_album_hidden": "The photo is hidden by a filter of the album; the album is open with its last selected photo.",

@@ -126,6 +126,8 @@ export const useConfigStore = defineStore('configStore', {
       presets: [],             // [{ name, params: { variant, steps, cfg, ... (seed, scale when chosen) } }]
       preset: '',              // the preset last loaded or saved ('' = none)
       promptStyles: [],        // own prompt pairs: [{ name, aPrompt, nPrompt }]
+      captionModel: 'Qwen/Qwen2.5-VL-3B-Instruct', // describes the photo for the caption (Hugging Face id)
+      captionSetsStyle: true,  // the description also chooses the prompts for the kind of picture
     },
 
     imageEditor: {
