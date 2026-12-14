@@ -1,5 +1,16 @@
 <template>
   <div class="w-screen h-screen flex flex-col overflow-hidden bg-base-300 text-base-content/80 select-none">
+    <!-- confirmation of removing a preview, at the cursor; a click elsewhere keeps it -->
+    <div
+      v-if="removeAsk"
+      ref="removeAskRef"
+      class="fixed z-[100] -translate-x-1/2 -translate-y-full"
+      :style="{ left: `${removeAsk.x}px`, top: `${removeAsk.y - 8}px` }"
+    >
+      <button class="btn btn-sm btn-error shadow-lg whitespace-nowrap" @click="confirmRemovePreview">
+        {{ $t('upscale_studio.remove_preview', { n: removeAsk.index + 1 }) }}
+      </button>
+    </div>
     <TitleBar v-if="showDesktopTitleBar" :titlebar="titleText" :resizable="true" viewName="UpscaleStudio" class="shrink-0 z-50" />
     <div class="flex-1 flex min-h-0">
       <!-- Photo: wheel = zoom, drag = move, click = preview of that place -->
@@ -79,7 +90,7 @@
               :title="previewTitle(index)"
               @click="showPreview(index)"
               @dblclick="usePreviewParams(index)"
-              @contextmenu.prevent="removePreview(index)"
+              @contextmenu.prevent="askRemovePreview(index, $event)"
             >{{ $t('upscale_studio.preview_n', { n: index + 1 }) }}</button>
           </div>
           <div class="flex-1"></div>
@@ -593,6 +604,24 @@ async function usePreviewParams(index: number) {
   toast.success(t('upscale_studio.preview_params_used', { n: index + 1 }));
 }
 
+const removeAsk = ref<{ index: number; x: number; y: number } | null>(null);
+const removeAskRef = ref<HTMLElement | null>(null);
+
+function askRemovePreview(index: number, event: MouseEvent) {
+  removeAsk.value = { index, x: event.clientX, y: event.clientY };
+}
+
+function confirmRemovePreview() {
+  const ask = removeAsk.value;
+  removeAsk.value = null;
+  if (ask) removePreview(ask.index);
+}
+
+// A press anywhere else than on the confirmation button keeps the preview.
+function onWindowPointerDown(event: PointerEvent) {
+  if (removeAsk.value && !removeAskRef.value?.contains(event.target as Node)) removeAsk.value = null;
+}
+
 function removePreview(index: number) {
   const item = previews.value[index];
   if (!item) return;
@@ -1033,6 +1062,12 @@ let unlistenOpen: UnlistenFn | null = null;
 let unlistenClose: UnlistenFn | null = null;
 
 function onKeyDown(event: KeyboardEvent) {
+  if (removeAsk.value) {
+    if (event.key === 'Enter') confirmRemovePreview();
+    else removeAsk.value = null;
+    event.preventDefault();
+    return;
+  }
   const target = event.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
   const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);
@@ -1053,6 +1088,7 @@ function onKeyUp(event: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('pointerdown', onWindowPointerDown, true);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('resize', fitIfFitted);
   unlistenEvents = await listen('supir-event', (event: any) => { void onWorkerEvent(event.payload); });
@@ -1079,6 +1115,7 @@ watch(() => photoUrl.value, () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('pointerdown', onWindowPointerDown, true);
   window.removeEventListener('keyup', onKeyUp);
   window.removeEventListener('resize', fitIfFitted);
   unlistenEvents?.();

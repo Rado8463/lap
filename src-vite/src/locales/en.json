@@ -799,7 +799,8 @@
     "style_animal": "Animals",
     "style_fantasy": "Fantasy, digital painting",
     "style_render": "3D render, CG",
-    "style_anime": "Anime, illustration"
+    "style_anime": "Anime, illustration",
+    "remove_preview": "Remove preview {n}"
   },
   "tooltip": {
     "show_in_album_hidden": "The photo is hidden by a filter of the album; the album is open with its last selected photo.",
