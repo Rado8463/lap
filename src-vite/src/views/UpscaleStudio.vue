@@ -18,16 +18,14 @@
         >
           <div v-if="photoUrl" class="absolute left-0 top-0 origin-top-left" :style="layerStyle">
             <img :src="photoUrl" :style="{ width: `${photo.width}px`, height: `${photo.height}px` }" class="block max-w-none" draggable="false" />
-            <template v-if="!comparing">
-              <img
-                v-for="item in previews"
-                :key="item.id"
-                :src="item.url"
-                class="absolute block max-w-none"
-                :style="rectStyle(item.rect)"
-                draggable="false"
-              />
-            </template>
+            <img
+              v-if="shownPreview && !comparing"
+              :key="shownPreview.id"
+              :src="shownPreview.url"
+              class="absolute block max-w-none"
+              :style="rectStyle(shownPreview.rect)"
+              draggable="false"
+            />
             <div
               v-if="hover && !panning && !comparing"
               class="absolute pointer-events-none"
@@ -48,12 +46,12 @@
             class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-box bg-base-100/80 px-3 py-1 text-xs"
           >{{ $t('upscale_studio.click_hint') }}</div>
           <div
-            v-if="comparing"
+            v-if="previews.length"
             class="pointer-events-none absolute left-3 top-3 rounded-box bg-base-100/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide"
-          >{{ $t('upscale_studio.original') }}</div>
+          >{{ shownPreview && !comparing ? $t('upscale_studio.preview_n', { n: shownIndex + 1 }) : $t('upscale_studio.original') }}</div>
         </div>
         <!-- Preview controls -->
-        <div class="h-11 shrink-0 flex items-center gap-2 px-3 bg-base-200/70 border-t border-base-content/5 text-xs">
+        <div class="relative h-11 shrink-0 flex items-center gap-2 px-3 bg-base-200/70 border-t border-base-content/5 text-xs">
           <span class="text-base-content/50">{{ $t('upscale_studio.preview_size') }}</span>
           <div class="join">
             <button
@@ -65,16 +63,25 @@
             >{{ $t(size.label) }}</button>
           </div>
           <button class="btn btn-xs" :disabled="!previews.length" @click="clearPreviews">{{ $t('upscale_studio.clear') }}</button>
-          <button
-            class="btn btn-xs"
-            :class="comparing ? 'btn-primary' : ''"
-            :disabled="!previews.length"
-            :title="$t('upscale_studio.compare_hint')"
-            @pointerdown.prevent="comparing = true"
-            @pointerup="comparing = false"
-            @pointerleave="comparing = false"
-            @pointercancel="comparing = false"
-          >{{ $t('upscale_studio.compare') }}</button>
+          <!-- previews to compare: 1-9, 0 = original, hold Space = original -->
+          <div v-if="previews.length" class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1">
+            <button
+              class="btn btn-xs"
+              :class="shownIndex < 0 || comparing ? 'btn-primary' : ''"
+              :title="$t('upscale_studio.compare_hint')"
+              @click="showPreview(-1)"
+            >0 · {{ $t('upscale_studio.original') }}</button>
+            <button
+              v-for="(item, index) in previews"
+              :key="item.id"
+              class="btn btn-xs min-w-16"
+              :class="shownIndex === index && !comparing ? 'btn-primary' : ''"
+              :title="previewTitle(index)"
+              @click="showPreview(index)"
+              @dblclick="usePreviewParams(index)"
+              @contextmenu.prevent="usePreviewParams(index)"
+            >{{ $t('upscale_studio.preview_n', { n: index + 1 }) }}</button>
+          </div>
           <div class="flex-1"></div>
           <span class="tabular-nums text-base-content/50">{{ zoomText }}</span>
           <button class="btn btn-xs" :disabled="!photoUrl" @click="fitView">{{ $t('upscale_studio.fit') }}</button>
@@ -91,6 +98,39 @@
               {{ photo.width }}×{{ photo.height }} → {{ outSize.width }}×{{ outSize.height }}
               <span v-if="outSize.reduced" class="text-warning">({{ $t('upscale_studio.scale_reduced', { scale: fmt(outSize.scale) }) }})</span>
             </div>
+          </div>
+
+          <!-- presets -->
+          <div class="flex flex-col gap-1.5 rounded-box bg-base-100/20 p-2">
+            <div class="flex items-center gap-1">
+              <select class="select select-bordered select-sm flex-1 min-w-0" :value="cfg.preset || ''" @change="loadPreset(($event.target as HTMLSelectElement).value)">
+                <option value="">{{ $t('upscale_studio.preset_none') }}</option>
+                <option v-for="preset in presets" :key="preset.name" :value="preset.name">{{ preset.name }}{{ preset.name === cfg.preset && presetModified ? ' *' : '' }}</option>
+              </select>
+              <button class="btn btn-sm" :disabled="!currentPreset || !presetModified" :title="$t('upscale_studio.preset_save_hint')" @click="savePreset">{{ $t('upscale_studio.preset_save') }}</button>
+              <button class="btn btn-sm" @click="openSaveAs">{{ $t('upscale_studio.preset_save_as') }}</button>
+              <button class="btn btn-sm" :disabled="!currentPreset" :title="$t('upscale_studio.preset_delete')" @click="deletePreset">✕</button>
+            </div>
+            <div v-if="saveAs.open" class="flex flex-col gap-1.5">
+              <input
+                ref="saveAsInput"
+                type="text"
+                class="input input-bordered input-sm w-full"
+                spellcheck="false"
+                :placeholder="$t('upscale_studio.preset_name')"
+                v-model="saveAs.name"
+                @keydown.enter.prevent="confirmSaveAs"
+                @keydown.esc.prevent="saveAs.open = false"
+              />
+              <div class="flex items-center gap-3 text-xs">
+                <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" class="checkbox checkbox-xs" v-model="saveAs.seed" />{{ $t('upscale_studio.preset_with_seed') }}</label>
+                <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" class="checkbox checkbox-xs" v-model="saveAs.scale" />{{ $t('upscale_studio.preset_with_scale') }}</label>
+                <div class="flex-1"></div>
+                <button class="btn btn-xs" @click="saveAs.open = false">{{ $t('upscale_studio.cancel') }}</button>
+                <button class="btn btn-xs btn-primary" :disabled="!saveAs.name.trim()" @click="confirmSaveAs">{{ $t('upscale_studio.preset_save') }}</button>
+              </div>
+            </div>
+            <button class="btn btn-ghost btn-xs self-start" :title="$t('upscale_studio.load_txt_hint')" @click="loadFromTxt">{{ $t('upscale_studio.load_txt') }}</button>
           </div>
 
           <div class="flex items-center justify-between gap-2">
@@ -215,7 +255,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { invoke } from '@tauri-apps/api/core';
@@ -229,7 +270,14 @@ import { SUPIR_DEFAULT_A_PROMPT, SUPIR_DEFAULT_N_PROMPT, SUPIR_VARIANT_DEFAULTS 
 import TitleBar from '@/components/TitleBar.vue';
 
 type Rect = { x: number; y: number; w: number; h: number };
-type Job = { id: number; kind: 'preview' | 'full'; rect: Rect | null; out: string };
+// The settings of a run, in the names of config.upscaleStudio.
+type StudioParams = {
+  variant: 'Q' | 'F'; scale: number; seed: number; steps: number; cfg: number; cfgStart: number; control: number;
+  stage1: number; churn: number; noise: number; colorFix: string; tiled: string; maxMp: number; caption: string;
+  aPrompt: string | null; nPrompt: string | null;
+};
+type Job = { id: number; kind: 'preview' | 'full'; rect: Rect | null; out: string; params: StudioParams };
+type Preset = { name: string; params: Partial<StudioParams> };
 
 const PREVIEW_SIZES = [
   { value: 512, label: 'upscale_studio.size_small' },
@@ -248,6 +296,14 @@ const ADVANCED_FIELDS = [
   { key: 'noise', label: 'upscale_studio.noise', hint: 'upscale_studio.noise_hint', min: 1, max: 1.1, step: 0.001 },
   { key: 'maxMp', label: 'upscale_studio.max_mp', hint: 'upscale_studio.max_mp_hint', min: 1, max: 16.5, step: 0.5 },
 ];
+const MAX_PREVIEWS = 9;
+// Saved in a preset; seed and scale only when chosen, the caption never (it belongs to the photo).
+const PRESET_KEYS = ['variant', 'steps', 'cfg', 'cfgStart', 'control', 'stage1', 'churn', 'noise', 'colorFix', 'tiled', 'maxMp', 'aPrompt', 'nPrompt'] as const;
+const PARAM_LABELS: Record<keyof StudioParams, string> = {
+  variant: 'model', scale: 'scale', seed: 'seed', steps: 'steps', cfg: 's_cfg', cfgStart: 'cfg-start', control: 's_stage2',
+  stage1: 's_stage1', churn: 's_churn', noise: 's_noise', colorFix: 'color fix', tiled: 'tiled', maxMp: 'Mpx', caption: 'caption',
+  aPrompt: 'positive prompt', nPrompt: 'negative prompt',
+};
 const TILED_FROM_MP = 4;
 const HARD_MAX_MP = 16.5;
 
@@ -441,12 +497,74 @@ watch(() => [cfg.previewSize, outSize.value.scale], () => {
 });
 
 // ---- previews on the photo ----------------------------------------------------------------------------------------
-const previews = ref<Array<{ id: number; rect: Rect; url: string }>>([]);
-const comparing = ref(false);
+const previews = ref<Array<{ id: number; rect: Rect; url: string; params: StudioParams }>>([]);
+const comparing = ref(false);              // Space held: the original
+const shownIndex = ref(-1);                // the preview shown in its square; -1 = the original
+const shownPreview = computed(() => (shownIndex.value >= 0 ? previews.value[shownIndex.value] ?? null : null));
+
+function showPreview(index: number) {
+  if (index >= previews.value.length) return;
+  shownIndex.value = index;
+  const item = previews.value[index];
+  if (item && !job.value) {
+    region.value = { ...item.rect };
+    regionCenter = { x: item.rect.x + item.rect.w / 2, y: item.rect.y + item.rect.h / 2 };
+  }
+}
+
+function addPreview(item: { id: number; rect: Rect; url: string; params: StudioParams }) {
+  const list = [...previews.value, item];
+  while (list.length > MAX_PREVIEWS) {
+    const dropped = list.shift();
+    if (dropped) URL.revokeObjectURL(dropped.url);
+  }
+  previews.value = list;
+  shownIndex.value = list.length - 1;
+}
+
+const describe = (key: keyof StudioParams, value: any) => {
+  if (key === 'aPrompt' || key === 'nPrompt') return `${PARAM_LABELS[key]} ${value === null ? 'default' : 'custom'}`;
+  if (key === 'caption') return value ? `${PARAM_LABELS[key]} "${String(value).slice(0, 40)}"` : `${PARAM_LABELS[key]} none`;
+  if (key === 'variant') return `SUPIR-v0${value}`;
+  if (key === 'scale') return `${fmt(Number(value))}×`;
+  return `${PARAM_LABELS[key]} ${typeof value === 'number' ? fmt(value) : value}`;
+};
+
+function sameValue(a: any, b: any) {
+  return typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a === b;
+}
+
+// Tooltip: the first preview with its main settings, the others with what differs from the one before.
+function previewTitle(index: number) {
+  const item = previews.value[index];
+  if (!item) return '';
+  const hint = t('upscale_studio.preview_use_hint');
+  if (index === 0) {
+    const main: Array<keyof StudioParams> = ['variant', 'scale', 'control', 'cfgStart', 'cfg', 'stage1', 'steps', 'seed'];
+    return `${main.map((key) => describe(key, item.params[key])).join(', ')}\n${hint}`;
+  }
+  const before = previews.value[index - 1].params;
+  const changed = (Object.keys(PARAM_LABELS) as Array<keyof StudioParams>).filter((key) => !sameValue(item.params[key], before[key]));
+  const text = changed.length
+    ? t('upscale_studio.preview_diff', { n: index, changes: changed.map((key) => describe(key, item.params[key])).join(', ') })
+    : t('upscale_studio.preview_same', { n: index });
+  return `${text}\n${hint}`;
+}
+
+// The settings of a preview back into the panel (to run the whole photo with them).
+async function usePreviewParams(index: number) {
+  const item = previews.value[index];
+  if (!item) return;
+  await applyParams(item.params);
+  cfg.preset = '';
+  showPreview(index);
+  toast.success(t('upscale_studio.preview_params_used', { n: index + 1 }));
+}
 
 function clearPreviews() {
   for (const item of previews.value) URL.revokeObjectURL(item.url);
   previews.value = [];
+  shownIndex.value = -1;
   if (!job.value) {
     region.value = null;
     regionCenter = null;
@@ -473,7 +591,9 @@ function resetGuidance() {
 }
 
 // Another variant: its own CFG defaults, unless they were changed by hand.
+let applyingParams = false;
 watch(() => cfg.variant, (variant, previous) => {
+  if (applyingParams) return;
   const old = SUPIR_VARIANT_DEFAULTS[previous === 'F' ? 'F' : 'Q'];
   const next = SUPIR_VARIANT_DEFAULTS[variant === 'F' ? 'F' : 'Q'];
   if (Number(cfg.cfg) === old.cfg) cfg.cfg = next.cfg;
@@ -516,6 +636,147 @@ function jobParams() {
   };
 }
 
+function snapshotParams(): StudioParams {
+  const p = jobParams();
+  return {
+    variant: p.variant as 'Q' | 'F', scale: num(cfg.scale, 2, 1, 8), seed: p.seed, steps: p.steps, cfg: p.cfg, cfgStart: p.cfg_start,
+    control: p.control, stage1: p.stage1, churn: p.churn, noise: p.noise, colorFix: p.color_fix, tiled: p.tiled, maxMp: p.max_mp,
+    caption: p.caption, aPrompt: cfg.aPrompt ?? null, nPrompt: cfg.nPrompt ?? null,
+  };
+}
+
+async function applyParams(params: Partial<StudioParams>) {
+  applyingParams = true;
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && key in PARAM_LABELS) (cfg as any)[key] = value;
+  }
+  await nextTick();
+  applyingParams = false;
+}
+
+// ---- presets -----------------------------------------------------------------------------------------------------
+const presets = computed<Preset[]>(() => (Array.isArray(cfg.presets) ? cfg.presets : []));
+const currentPreset = computed(() => presets.value.find((preset) => preset.name === cfg.preset) ?? null);
+const saveAs = reactive({ open: false, name: '', seed: false, scale: false });
+const saveAsInput = ref<HTMLInputElement | null>(null);
+
+function presetValues(withSeed: boolean, withScale: boolean): Partial<StudioParams> {
+  const current = snapshotParams();
+  const values: any = {};
+  for (const key of PRESET_KEYS) values[key] = current[key];
+  if (withSeed) values.seed = current.seed;
+  if (withScale) values.scale = current.scale;
+  return values;
+}
+
+const presetModified = computed(() => {
+  const preset = currentPreset.value;
+  if (!preset) return false;
+  const current = snapshotParams() as any;
+  return Object.entries(preset.params).some(([key, value]) => !sameValue(current[key], value));
+});
+
+async function loadPreset(name: string) {
+  cfg.preset = name;
+  const preset = presets.value.find((item) => item.name === name);
+  if (preset) await applyParams(preset.params);
+}
+
+function savePreset() {
+  const preset = currentPreset.value;
+  if (!preset) return;
+  const params = presetValues('seed' in preset.params, 'scale' in preset.params);
+  cfg.presets = presets.value.map((item) => (item.name === preset.name ? { name: item.name, params } : item));
+}
+
+function openSaveAs() {
+  const preset = currentPreset.value;
+  saveAs.open = true;
+  saveAs.name = preset?.name ?? '';
+  saveAs.seed = !!preset && 'seed' in preset.params;
+  saveAs.scale = !!preset && 'scale' in preset.params;
+  void nextTick(() => saveAsInput.value?.select());
+}
+
+function confirmSaveAs() {
+  const name = saveAs.name.trim();
+  if (!name) return;
+  const entry: Preset = { name, params: presetValues(saveAs.seed, saveAs.scale) };
+  const others = presets.value.filter((item) => item.name !== name);
+  const at = presets.value.findIndex((item) => item.name === name);
+  cfg.presets = at >= 0 ? presets.value.map((item) => (item.name === name ? entry : item)) : [...others, entry];
+  cfg.preset = name;
+  saveAs.open = false;
+}
+
+async function deletePreset() {
+  const preset = currentPreset.value;
+  if (!preset) return;
+  const confirmed = await ask(t('upscale_studio.preset_delete_confirm', { name: preset.name }), { kind: 'warning' });
+  if (!confirmed) return;
+  cfg.presets = presets.value.filter((item) => item.name !== preset.name);
+  cfg.preset = '';
+}
+
+// The settings of an earlier result from its .txt (written next to every whole-photo result).
+async function loadFromTxt() {
+  const selected = await openDialog({
+    multiple: false,
+    directory: false,
+    defaultPath: outDir.value || undefined,
+    filters: [{ name: 'Upscale studio', extensions: ['txt'] }],
+  });
+  if (typeof selected !== 'string' || !selected) return;
+  try {
+    const text: string = await invoke('supir_read_text', { path: selected });
+    const params = parseInfo(text);
+    if (!Object.keys(params).length) {
+      errorText.value = t('upscale_studio.load_txt_nothing');
+      return;
+    }
+    await applyParams(params);
+    cfg.preset = '';
+    toast.success(t('upscale_studio.load_txt_done'));
+  } catch (error) {
+    errorText.value = String(error);
+  }
+}
+
+function parseInfo(text: string): Partial<StudioParams> {
+  const params: Partial<StudioParams> = {};
+  const numbers: Record<string, keyof StudioParams> = {
+    seed: 'seed', steps: 'steps', s_cfg: 'cfg', spt_linear_cfg: 'cfgStart', s_stage2: 'control', s_stage1: 'stage1',
+    s_churn: 'churn', s_noise: 'noise', max_mp: 'maxMp',
+  };
+  for (const line of text.split(/\r?\n/)) {
+    const at = line.indexOf(':');
+    if (at <= 0) continue;
+    const key = line.slice(0, at).trim().toLowerCase();
+    const value = line.slice(at + 1).trim();
+    if (key in numbers) {
+      const n = Number(value);
+      if (Number.isFinite(n)) (params as any)[numbers[key]] = n;
+    } else if (key === 'variant') {
+      const match = /v0([QF])/i.exec(value);
+      if (match) params.variant = match[1].toUpperCase() as 'Q' | 'F';
+    } else if (key === 'size') {
+      const match = /scale\s+([\d.]+)/.exec(value);
+      if (match) params.scale = Number(match[1]);
+    } else if (key === 'color_fix' && ['Wavelet', 'AdaIn', 'None'].includes(value)) {
+      params.colorFix = value;
+    } else if (key === 'tiled' && ['auto', 'yes', 'no'].includes(value)) {
+      params.tiled = value;
+    } else if (key === 'caption') {
+      params.caption = value;
+    } else if (key === 'positive prompt') {
+      params.aPrompt = value === SUPIR_DEFAULT_A_PROMPT ? null : value;
+    } else if (key === 'negative prompt') {
+      params.nPrompt = value === SUPIR_DEFAULT_N_PROMPT ? null : value;
+    }
+  }
+  return params;
+}
+
 // <photo>_SUPIR-v0Q#1234@3_s0.85_c1.5 (+ _g<cfg> when not the default, _r<stage1>, _k<steps>, _cap with a caption)
 function resultName(params: ReturnType<typeof jobParams>) {
   const stem = fileName.value.replace(/\.[^.]+$/, '') || 'photo';
@@ -528,6 +789,8 @@ function resultName(params: ReturnType<typeof jobParams>) {
   return name;
 }
 
+const oneLine = (text: string) => String(text || '').replace(/\s*\r?\n\s*/g, ' ').trim();
+
 function resultInfo(params: ReturnType<typeof jobParams>) {
   const lines = [
     `photo: ${filePath.value}`,
@@ -536,7 +799,7 @@ function resultInfo(params: ReturnType<typeof jobParams>) {
     `seed: ${params.seed}`, `steps: ${params.steps}`, `s_cfg: ${params.cfg}`, `spt_linear_CFG: ${params.cfg_start}`,
     `s_stage2: ${params.control}`, `s_stage1: ${params.stage1}`, `s_churn: ${params.churn}`, `s_noise: ${params.noise}`,
     `color_fix: ${params.color_fix}`, `tiled: ${params.tiled}`, `max_mp: ${params.max_mp}`,
-    `caption: ${params.caption}`, `positive prompt: ${params.a_prompt}`, `negative prompt: ${params.n_prompt}`,
+    `caption: ${oneLine(params.caption)}`, `positive prompt: ${oneLine(params.a_prompt)}`, `negative prompt: ${oneLine(params.n_prompt)}`,
     `made: ${new Date().toLocaleString()}`,
   ];
   return lines.join('\n') + '\n';
@@ -569,6 +832,7 @@ const phaseText = computed(() => {
 async function startJob(kind: 'preview' | 'full', rect: Rect | null) {
   if (job.value || !photo.input) return;
   const params = jobParams();
+  const snapshot = snapshotParams();
   errorText.value = '';
   phase.value = '';
   progress.step = 0;
@@ -582,7 +846,7 @@ async function startJob(kind: 'preview' | 'full', rect: Rect | null) {
       outName: resultName(params),
       job: { ...params, crop: rect ? [rect.x, rect.y, rect.w, rect.h] : null, info: kind === 'full' ? resultInfo(params) : undefined },
     });
-    job.value = { id: Number(started.id), kind, rect, out: String(started.out) };
+    job.value = { id: Number(started.id), kind, rect, out: String(started.out), params: snapshot };
     startedAt.value = Date.now();
     now.value = Date.now();
     if (!clock) clock = setInterval(() => { now.value = Date.now(); }, 500);
@@ -651,7 +915,7 @@ async function onWorkerEvent(payload: any) {
         try {
           const bytes: ArrayBuffer = await invoke('supir_read_png', { path: String(payload.path) });
           const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
-          previews.value = [...previews.value, { id: current.id, rect: current.rect, url }];
+          addPreview({ id: current.id, rect: current.rect, url, params: current.params });
         } catch (error) {
           errorText.value = String(error);
         }
@@ -681,7 +945,12 @@ let unlistenClose: UnlistenFn | null = null;
 function onKeyDown(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
-  if (event.code === 'Space' && previews.value.length) {
+  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);
+  if (digit && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    const n = Number(digit[1]);
+    showPreview(n === 0 ? -1 : n - 1);
+  } else if (event.code === 'Space' && previews.value.length) {
     event.preventDefault();
     comparing.value = true;
   } else if (event.key === 'Escape' && job.value) {

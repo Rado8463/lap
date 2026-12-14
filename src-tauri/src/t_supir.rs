@@ -278,6 +278,19 @@ pub async fn supir_running() -> bool {
     matches!(guard.as_mut().map(|w| w.child.try_wait()), Some(Ok(None)))
 }
 
+/// Text of a .txt written next to a result (its settings), to load them again.
+#[tauri::command]
+pub async fn supir_read_text(path: String) -> Result<String, String> {
+    if !path.to_ascii_lowercase().ends_with(".txt") {
+        return Err("not a .txt file".to_string());
+    }
+    let meta = tokio::fs::metadata(&path).await.map_err(|e| format!("read: {e}"))?;
+    if meta.len() > 1_000_000 {
+        return Err("the file is too big".to_string());
+    }
+    tokio::fs::read_to_string(&path).await.map_err(|e| format!("read: {e}"))
+}
+
 /// Bytes of a picture made by the studio (a preview or a result): PNG files only.
 #[tauri::command]
 pub async fn supir_read_png(path: String) -> Result<tauri::ipc::Response, String> {

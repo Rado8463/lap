@@ -123,6 +123,8 @@ export const useConfigStore = defineStore('configStore', {
       aPrompt: null,           // null = the default positive prompt (see common/upscaleStudio.ts)
       nPrompt: null,           // null = the default negative prompt
       previewSize: 1024,       // edge of the preview in pixels of the result (512 / 1024 / 1536)
+      presets: [],             // [{ name, params: { variant, steps, cfg, ... (seed, scale when chosen) } }]
+      preset: '',              // the preset last loaded or saved ('' = none)
     },
 
     imageEditor: {
