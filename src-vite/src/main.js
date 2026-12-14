@@ -77,6 +77,13 @@ listen('montage-config-changed', (event) => {
   }
 })
 
+listen('upscale-studio-config-changed', (event) => {
+  // Keep other windows current so their later writes preserve the settings of the Upscale studio.
+  if (currentWindowLabel !== 'upscale-studio') {
+    Object.assign(config.upscaleStudio, event.payload)
+  }
+})
+
 listen('image-editor-config-changed', (event) => {
   // Keep other windows current so their later writes preserve editor preferences.
   if (currentWindowLabel !== 'imageeditor') {
@@ -509,7 +516,7 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-hideCursorIdle-changed', (event) => {
     config.settings.hideCursorIdle = event.payload
   })
-  for (const key of ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelManual2', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes']) {
+  for (const key of ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelManual2', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes', 'upscaleStudioOutDir', 'upscaleSupirDir']) {
     listen(`settings-${key}-changed`, (event) => {
       config.settings[key] = event.payload
     })

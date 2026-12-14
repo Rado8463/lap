@@ -104,6 +104,27 @@ export const useConfigStore = defineStore('configStore', {
       volume: 1.0,            // video volume (0.0-1.0)
     },
 
+    // Upscale studio (SUPIR with a preview of a part of the photo); the last used settings.
+    upscaleStudio: {
+      variant: 'Q',            // 'Q' (quality) | 'F' (fidelity)
+      scale: 2,
+      seed: 1234,
+      steps: 50,
+      cfg: 7.5,                // s_cfg
+      cfgStart: 4.0,           // spt_linear_CFG
+      control: 1.0,            // s_stage2
+      stage1: -1,              // s_stage1 (restoration; -1 = off)
+      churn: 5,
+      noise: 1.003,
+      colorFix: 'Wavelet',     // 'Wavelet' | 'AdaIn' | 'None'
+      tiled: 'auto',           // 'auto' | 'yes' | 'no'
+      maxMp: 16,
+      caption: '',
+      aPrompt: null,           // null = the default positive prompt (see common/upscaleStudio.ts)
+      nPrompt: null,           // null = the default negative prompt
+      previewSize: 1024,       // edge of the preview in pixels of the result (512 / 1024 / 1536)
+    },
+
     imageEditor: {
       tab: 'edit',               // image editor active tab ('edit' | 'adjust')
       custom: {
@@ -275,6 +296,8 @@ export const useConfigStore = defineStore('configStore', {
       upscaleMigratedToPhotos: false,   // the HQ results of the cache folder were moved next to the photos once
       upscaleCycleNotice: 'always',   // name of the result after [ / ] bottom right: 'always', 'never', 'noTooltip' (only when the info tooltip does not show it)
       upscalerIdleMinutes: 10,  // ... and end it after this many minutes without a photo (0 = never)
+      upscaleStudioOutDir: 'V:\\upscale-test\\supir_test',   // Upscale studio: whole-photo results (PNG) go here
+      upscaleSupirDir: '',      // Upscale studio: the SUPIR folder (venv, SUPIR-master, supir_studio.py); empty = "supir" next to lap_upscale.py
       toolbarSelectedNoBackground: true, // ... switched-on buttons without their square background (the accent color marks them)
       toolbarIconsShadow: false,    // ... with a narrow outline around the icons (opposite tone)
       toolbarToneThemeBelow: 100,     // ... background (grey level 0-255) up to which the icons keep the theme color

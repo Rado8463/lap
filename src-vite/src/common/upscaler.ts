@@ -5,6 +5,8 @@ export const UPSCALER_DEFAULT_MODEL = 'realesrgan-x4plus';
 // Settings keys that change what the program produces (a change drops the shown result).
 export const UPSCALER_SETTING_KEYS = ['upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelManual2', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes'] as const;
 export const UPSCALER_DEFAULT_IDLE_MINUTES = 10;
+// Settings of the Upscale studio, sent to the other windows like the ones above (they do not drop shown results).
+export const UPSCALE_STUDIO_SETTING_KEYS = ['upscaleStudioOutDir', 'upscaleSupirDir'] as const;
 
 const UPSCALABLE_EXTENSIONS = ['jpg', 'jpeg', 'jpe', 'png', 'webp', 'bmp'];
 

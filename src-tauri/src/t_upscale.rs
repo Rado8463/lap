@@ -441,6 +441,17 @@ fn server_prefix(template: &str) -> Vec<String> {
     }
 }
 
+/// The Python script of the command template (lap_upscale.py), used to find the folders next to it.
+pub fn script_of(template: &str) -> Option<PathBuf> {
+    server_prefix(template).into_iter().find(|token| token.to_ascii_lowercase().ends_with(".py")).map(PathBuf::from)
+}
+
+/// Ends the kept-running upscaler (and its models in the graphics card), e.g. before the Upscale studio loads SUPIR.
+pub async fn stop_resident() {
+    let mut guard = SERVER.lock().await;
+    *guard = None;
+}
+
 fn tail_text(tail: &Arc<Mutex<Vec<String>>>, count: usize) -> String {
     match tail.lock() {
         Ok(lines) => lines[lines.len().saturating_sub(count)..].join(" | "),
@@ -641,6 +652,7 @@ async fn run_program(file_path: &str, settings: &UpscaleSettings, target: &Path,
 
     let args = build_args(&settings.args, &input.to_string_lossy(), &output.to_string_lossy(), settings);
     let prefix = server_prefix(&settings.args);
+    crate::t_supir::shutdown().await;   // SUPIR of the Upscale studio would leave no video memory
     let outcome = match run_conversion(settings, &args, &prefix).await {
         Err(e) => Err(e),
         Ok(()) => {

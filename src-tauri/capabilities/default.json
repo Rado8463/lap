@@ -9,7 +9,8 @@
     "imageeditor",
     "montage",
     "info",
-    "settings"
+    "settings",
+    "upscale-studio"
   ],
   "permissions": [
     "core:default",

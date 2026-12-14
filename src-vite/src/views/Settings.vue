@@ -1262,6 +1262,30 @@
             </div>
             <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscale_studio_out_dir') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscale_studio_out_dir_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscaleStudioOutDir" />
+                <button class="btn btn-sm" @click="browseStudioOutDir">{{ $t('settings.image_view.upscaler_browse') }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.upscale_supir_dir') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.upscale_supir_dir_hint') }}
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <input type="text" class="input input-bordered input-sm w-72" spellcheck="false" v-model.lazy="config.settings.upscaleSupirDir" />
+                <button class="btn btn-sm" @click="browseSupirDir">{{ $t('settings.image_view.upscaler_browse') }}</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.upscale_cycle_notice') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.upscale_cycle_notice_hint') }}
@@ -1976,7 +2000,7 @@ import { useAppearance } from '@/composables/useAppearance';
 import { getShortcut, getShortcutLabels, getActiveBindings, getBindingSignature, setShortcutOverrides, SHORTCUTS, ShortcutActionId, ShortcutBinding, ShortcutModifier, ShortcutPlatform } from '@/common/shortcuts';
 import { useToast } from '@/common/toast';
 import { resetUpscaleLevels, migrateUpscaledToPhotos } from '@/common/upscaleBadges';
-import { UPSCALER_DEFAULT_ARGS, UPSCALER_DEFAULT_MODEL, UPSCALER_SETTING_KEYS } from '@/common/upscaler';
+import { UPSCALER_DEFAULT_ARGS, UPSCALER_DEFAULT_MODEL, UPSCALER_SETTING_KEYS, UPSCALE_STUDIO_SETTING_KEYS } from '@/common/upscaler';
 import { IconClose, IconRestore } from '@/common/icons';
 
 import TitleBar from '@/components/TitleBar.vue';
@@ -3371,8 +3395,16 @@ watch(() => config.settings.hideCursorIdle, (newValue) => {
 watch(() => config.settings.upscaleCycleNotice, (value) => {
   emit('settings-upscaleCycleNotice-changed', value || 'always');
 });
-for (const key of UPSCALER_SETTING_KEYS) {
+for (const key of [...UPSCALER_SETTING_KEYS, ...UPSCALE_STUDIO_SETTING_KEYS]) {
   watch(() => (config.settings as any)[key], (value) => emit(`settings-${key}-changed`, value));
+}
+async function browseStudioOutDir() {
+  const selected = await openDialog({ multiple: false, directory: true });
+  if (typeof selected === 'string' && selected) config.settings.upscaleStudioOutDir = selected;
+}
+async function browseSupirDir() {
+  const selected = await openDialog({ multiple: false, directory: true });
+  if (typeof selected === 'string' && selected) config.settings.upscaleSupirDir = selected;
 }
 async function browseUpscalerProgram() {
   const selected = await openDialog({ multiple: false, directory: false });

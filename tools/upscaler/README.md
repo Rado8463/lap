@@ -123,3 +123,18 @@ Ak 7B na tvojej karte nestačí na pamäť (typicky fp16 pri výstupe nad ~10 Mp
 Zrno (film grain) sa pridá k hotovému výsledku SeedVR2 písmenom `g` v názve modelu: `seedvr2-7b~16g3@4` (3 = smerodajná odchýlka v 8-bitových
 úrovniach, 2–5 je jemné; veľkosť zrna určuje `--grain-size`). Zápis môže spájať `#seed`, `~swap` a `gzrno` v ľubovoľnom poradí
 (`seedvr2-7b#7~16g3@4`). Globálne `--grain` sa na SeedVR2 neuplatní, len zrno v názve.
+
+## Upscale studio (SUPIR s náhľadom výrezu)
+
+Okno Lapu „Upscale studio“ (menu tlačidla Upscale v Image Vieweri, položka „Upscale studio (SUPIR)…“) zväčšuje
+fotku SUPIR-om a pred zväčšením celej fotky dovolí urobiť náhľad vybraného miesta. Potrebuje:
+
+- priečinok SUPIR (`LapUpscaler\supir`: `venv`, `SUPIR-master`, `models`, `hf`) a v ňom **`supir_studio.py`**
+  (z tohto priečinka; nahrať ho tam ručne),
+- v Settings > Upscaling: „Upscale studio: SUPIR folder“ (prázdne = `supir` vedľa `lap_upscale.py`) a výstupný
+  priečinok (predvolene `V:\upscale-test\supir_test`).
+
+`supir_studio.py` beží ako proces, ktorý drží SUPIR v grafickej karte medzi náhľadmi (prvé nahratie asi minútu).
+Pri jeho štarte Lap ukončí svoj upscaler na pozadí; pri zatvorení okna studia sa SUPIR ukončí a pamäť grafiky sa
+uvoľní. Výsledky celej fotky sú PNG s parametrami v názve (`foto_SUPIR-v0Q#1234@3_s0.85_c1.5.png`) a vedľa nich `.txt`
+so všetkými nastaveniami; do zväčšení fotky v Lape sa nepridávajú (dajú sa pridať ručne cez „Add custom result…“).

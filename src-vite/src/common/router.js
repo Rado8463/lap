@@ -29,6 +29,11 @@ const routes = [
     component: () => import('@/views/InfoWindow.vue'),
   },
   {
+    path: '/upscale-studio',
+    name: 'UpscaleStudio',
+    component: () => import('@/views/UpscaleStudio.vue'),
+  },
+  {
     path: '/settings',
     name: 'Settings',
     component: () => import('@/views/Settings.vue'),

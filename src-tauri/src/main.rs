@@ -53,6 +53,7 @@ mod t_standalone;
 mod t_startup;
 mod t_synclog;
 mod t_upscale;
+mod t_supir;
 mod t_utils;
 mod t_video;
 #[cfg(target_os = "windows")]
@@ -469,6 +470,12 @@ async fn main() {
             t_upscale::upscale_set_storage,
             t_upscale::upscale_fit_bytes,
             t_upscale::upscale_migrate_to_photos,
+            t_supir::supir_prepare,
+            t_supir::supir_run,
+            t_supir::supir_stop,
+            t_supir::supir_shutdown,
+            t_supir::supir_running,
+            t_supir::supir_read_png,
             t_startup::get_jpeg_restart_info,
             t_startup::start_jpeg_ram,
             t_cmds::prepare_motion_photo_video,
