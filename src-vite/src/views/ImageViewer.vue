@@ -345,6 +345,7 @@ const shortcutPlatform: ShortcutPlatform = isMac ? 'mac' : (isLinux ? 'linux' : 
 // input parameters
 const fileId = ref(0);       // File ID
 const fileIndex = ref(0);       // Index of the current file
+const listDetached = ref(false); // the main window shows another list: this viewer keeps its own (answers come as detached)
 const fileCount = ref(0);       // Total number of files
 
 const fileInfo = ref<any>(null);
@@ -422,6 +423,7 @@ let unlistenStandalone: (() => void) | null = null;
 let unlistenCloseToGrid: (() => void) | null = null;
 let unlistenAlbumAccessChanged: (() => void) | null = null;
 let unlistenFilesDeleted: (() => void) | null = null;
+let unlistenListAttached: (() => void) | null = null;
 
 const activeFileInfo = computed(() => {
   return getFileInfoByPane(splitCount.value > 1 ? activePane.value : 'left');
@@ -848,6 +850,7 @@ onMounted(async() => {
     if(uiStore.inputStack.length > 0) {
       return;
     }
+    listDetached.value = !!event.payload?.detached;
 
     const requestedPane = String(event.payload?.pane || 'left');
     const pane: Pane = allPanes.includes(requestedPane as Pane) ? requestedPane as Pane : 'left';
@@ -944,7 +947,12 @@ onMounted(async() => {
     }
   });
 
+  unlistenListAttached = await listen('viewer-list-attached', (event: any) => {
+    if (event.payload?.targetLabel === appWindow.label) listDetached.value = false;
+  });
   unlistenFilesDeleted = await listen('files-deleted', (event: any) => {
+    // With its own list the viewer is told by the main window what changed (count, the photo to show).
+    if (listDetached.value) return;
     const deletedIds = Array.isArray(event?.payload?.fileIds)
       ? event.payload.fileIds.map((id: any) => Number(id)).filter((id: number) => id > 0)
       : [];
@@ -1045,6 +1053,7 @@ onUnmounted(() => {
   unlistenStandalone?.();
   unlistenCloseToGrid?.();
   if (unlistenFilesDeleted) unlistenFilesDeleted();
+  if (unlistenListAttached) unlistenListAttached();
   unlistenAlbumAccessChanged?.();
 });
 

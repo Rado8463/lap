@@ -1500,7 +1500,167 @@ onBeforeUnmount(() => {
   cancelBarsHide();
 });
 
+// ---- the list of an image viewer ---------------------------------------------------------------------------------
+// A viewer opened from a list keeps that list: when the main window switches to another album or Library item, the
+// viewer goes on with the photos of the list it was opened from (not with the photo of the same number in the new one).
+// While the main window shows the list of the viewer, the viewer follows it as before (selection, changes of the list).
+type ViewerBinding = {
+  key: string;                                 // which list the main window showed when the viewer was opened
+  getIds: () => Promise<any>;                  // the ids of that list in its order (asked only when the list is left)
+  ids: number[] | null;
+  idsPromise: Promise<number[] | null> | null;
+  items: Map<number, any>;
+  lastId: number;                              // the photo the viewer shows (left pane) and its number in the list
+  lastIndex: number;
+  verified: boolean;
+};
+const viewerBindings = new Map<string, ViewerBinding>();
+
+function currentListKey(): string {
+  try {
+    return JSON.stringify([
+      libConfig._libraryId, currentQuerySource.value, currentCollectionId.value, getGroupingQueryParams(),
+      currentSmartQueryParams.value ?? null, groupedModeActive.value,
+      currentQuerySource.value === 'search' ? currentSearchFileIds.value.length : 0,
+    ]);
+  } catch {
+    return `request-${currentContentRequestId}`;
+  }
+}
+
+// The query of the list shown now, to ask for its ids later when the main window shows something else.
+function captureQueryIdsGetter(): () => Promise<any> {
+  const source = currentQuerySource.value;
+  const collectionId = currentCollectionId.value;
+  const smart = source === 'smart' && !!currentSmartQueryParams.value;
+  let params: any = getGroupingQueryParams();
+  try { params = JSON.parse(JSON.stringify(params)); } catch { /* the shallow copy stays */ }
+  const searchIds = source === 'search' ? [...currentSearchFileIds.value] : [];
+  return () => {
+    if (source === 'search') return Promise.resolve(searchIds);
+    if (source === 'collection' && collectionId) return getCollectionQueryFileIds(collectionId, params);
+    if (smart) return getSmartQueryFileIds(params);
+    return getQueryFileIds(params);
+  };
+}
+
+function bindViewerList(label: string) {
+  viewerBindings.set(label, {
+    key: currentListKey(), getIds: captureQueryIdsGetter(), ids: null, idsPromise: null, items: new Map(),
+    lastId: 0, lastIndex: -1, verified: false,
+  });
+}
+
+function isViewerDetached(label: string) {
+  const binding = viewerBindings.get(label);
+  return !!binding && binding.key !== currentListKey();
+}
+
+function noteViewerShows(label: string, fileId: number, index: number) {
+  const binding = viewerBindings.get(label);
+  if (!binding) return;
+  binding.lastId = Number(fileId) || 0;
+  binding.lastIndex = index;
+  if (binding.key === currentListKey()) {
+    // the viewer follows the list of the main window again: forget what was loaded for the time it was away
+    binding.ids = null;
+    binding.idsPromise = null;
+    binding.items.clear();
+    binding.verified = false;
+  }
+}
+
+function loadDetachedIds(binding: ViewerBinding): Promise<number[] | null> {
+  if (!binding.idsPromise) {
+    binding.idsPromise = binding.getIds().then((result: any) => {
+      if (!Array.isArray(result)) { binding.idsPromise = null; return null; }
+      binding.ids = result.map(Number);
+      return binding.ids;
+    }).catch(() => { binding.idsPromise = null; return null; });
+  }
+  return binding.idsPromise;
+}
+
+// The answer to a viewer asking for the photo at `requestIndex` of its own list (the main window shows another one).
+async function answerDetachedRequest(label: string, binding: ViewerBinding, requestIndex: number, pane: string) {
+  const ids = await loadDetachedIds(binding);
+  if (!ids || viewerBindings.get(label) !== binding) return;
+  const imageWindow = await WebviewWindow.getByLabel(label);
+  if (!imageWindow) return;
+  const direction = binding.lastIndex >= 0 && requestIndex < binding.lastIndex ? -1 : 1;
+  let index = requestIndex;
+  if (!binding.verified) {
+    binding.verified = true;
+    // the first answer from the list the viewer was left with: go on from the photo it shows, also when the order differs
+    if (binding.lastId > 0 && binding.lastIndex >= 0 && ids[binding.lastIndex] !== binding.lastId) {
+      const position = ids.indexOf(binding.lastId);
+      if (position >= 0) index = requestIndex + (position - binding.lastIndex);
+    }
+  }
+  if (ids.length === 0 || index < 0 || index >= ids.length) return;
+  const wanted: number[] = [];
+  for (let i = index - PRELOAD_BEHIND; i <= index + PRELOAD_AHEAD; i++) {
+    if (i >= 0 && i < ids.length && !binding.items.has(ids[i])) wanted.push(ids[i]);
+  }
+  if (wanted.length) {
+    const rows = await getFilesByIds(wanted);
+    for (const row of Array.isArray(rows) ? rows : []) binding.items.set(Number(row.id), row);
+    if (viewerBindings.get(label) !== binding) return;
+  }
+  const near: Record<number, any> = {};
+  for (let i = index - PRELOAD_BEHIND; i <= index + PRELOAD_AHEAD; i++) {
+    if (i >= 0 && i < ids.length) near[i] = binding.items.get(ids[i]);
+  }
+  // a photo that is gone from the library is skipped
+  while (index >= 0 && index < ids.length && !isRealFileItem(near[index]) && Math.abs(index - requestIndex) <= PRELOAD_AHEAD) {
+    index += direction;
+  }
+  const file = near[index];
+  if (!isRealFileItem(file)) return;
+  const next = near[index + 1];
+  imageWindow.emit('update-img', {
+    targetLabel: imageWindow.label,
+    fileId: file.id,
+    fileIndex: index,
+    fileCount: ids.length,
+    nextFilePath: isRealFileItem(next) && next.file_type === 1 ? next.file_path : '',
+    neighborFilePaths: getNeighborImagePaths(index, near as any),
+    pane,
+    detached: true,
+  });
+  if (pane === 'left') {
+    binding.lastId = Number(file.id);
+    binding.lastIndex = index;
+  }
+}
+
+// Deleted photos leave the lists of the viewers that were left with them, and the viewer moves to the next photo.
+function pruneDetachedViewers(fileIds: number[]) {
+  if (viewerBindings.size === 0) return;
+  const deleted = new Set(fileIds.map(Number));
+  const key = currentListKey();
+  for (const [label, binding] of viewerBindings) {
+    for (const id of deleted) binding.items.delete(id);
+    if (binding.key === key || !binding.ids || !binding.ids.some(id => deleted.has(id))) continue;
+    const shownDeleted = deleted.has(binding.lastId);
+    const shownIndex = Math.max(binding.lastIndex, 0);
+    binding.ids = binding.ids.filter(id => !deleted.has(id));
+    binding.idsPromise = Promise.resolve(binding.ids);
+    binding.verified = true;
+    if (binding.ids.length === 0) {
+      void WebviewWindow.getByLabel(label).then(win => win?.emit('update-img', {
+        targetLabel: win.label, fileId: 0, fileIndex: -1, fileCount: 0, nextFilePath: '', pane: 'left', detached: true,
+      }));
+      continue;
+    }
+    let target = shownDeleted ? shownIndex : binding.ids.indexOf(binding.lastId);
+    if (target < 0) target = shownIndex;
+    void answerDetachedRequest(label, binding, Math.min(target, binding.ids.length - 1), 'left');
+  }
+}
+
 function removeDeletedFilesFromImageViewerSession(fileIds: number[]) {
+  pruneDetachedViewers(fileIds);
   const session = imageViewerSession.value;
   if (session.mode !== 'compare') return undefined;
   const deletedIds = new Set(fileIds);
@@ -7684,6 +7844,13 @@ onMounted( async() => {
           ? requestedPane
           : 'left';
         const session = imageViewerSession.value;
+        const requestLabel = String((event.payload as any).windowLabel || 'imageviewer');
+        const requestBinding = session.mode === 'normal' ? viewerBindings.get(requestLabel) : undefined;
+        if (requestBinding && requestBinding.key !== currentListKey()) {
+          // The main window shows another list now: the viewer goes on with the one it was opened from.
+          await answerDetachedRequest(requestLabel, requestBinding, Number(requestIndex), pane);
+          break;
+        }
         if (session.mode === 'normal') {
           if (!isRealFileItem(fileList.value[requestIndex])) {
             ensureGroupedFileAtIndex(requestIndex);
@@ -7705,6 +7872,7 @@ onMounted( async() => {
            const replyLabel = String((event.payload as any).windowLabel || 'imageviewer');
            const imageWindow = await WebviewWindow.getByLabel(replyLabel.startsWith('imageviewer') ? replyLabel : 'imageviewer');
            if (imageWindow) {
+             if (pane === 'left' && session.mode === 'normal') noteViewerShows(imageWindow.label, file.id, requestIndex);
              imageWindow.emit('update-img', {
                targetLabel: imageWindow.label,
                fileId: file.id,
@@ -7724,7 +7892,18 @@ onMounted( async() => {
         // Delete requested (and already confirmed) in the Image Viewer window.
         const deleteId = Number((event.payload as any).fileId);
         const deleteIndex = fileList.value.findIndex(item => isRealFileItem(item) && Number(item.id) === deleteId);
-        if (deleteIndex < 0) break;
+        if (deleteIndex < 0) {
+          // the photo of a viewer that was left with its list: it is not in the list of the main window
+          for (const binding of viewerBindings.values()) {
+            if (binding.lastId !== deleteId || binding.key === currentListKey()) continue;
+            const row = binding.items.get(deleteId) ?? (await getFilesByIds([deleteId]))?.[0];
+            if (isRealFileItem(row)) {
+              void openFileDeletion((event.payload as any).permanently ? 'permanent' : 'trash', { file: row, confirmed: true });
+            }
+            break;
+          }
+          break;
+        }
         void openFileDeletion((event.payload as any).permanently ? 'permanent' : 'trash',
           { file: fileList.value[deleteIndex], confirmed: true });
         break;
@@ -13434,6 +13613,8 @@ async function openImageViewer(
   // Content refreshes are for the normal viewer only. Preserve an active
   // comparison session until the user explicitly opens a normal viewer again.
   if (!isCompareRequest && imageViewerSession.value.mode === 'compare' && !newViewer) return;
+  // A viewer that was left with its list is not changed by what the main window does (list or selection changes).
+  if (!isCompareRequest && !newViewer && isViewerDetached(webViewLabel)) return;
 
   if (isCompareRequest) {
     imageViewerSession.value = {
@@ -13508,6 +13689,10 @@ async function openImageViewer(
       windowLabel = `imageviewer-${Date.now()}`;
     }
   }
+  const viewerLabel = imageWindow ? imageWindow.label : windowLabel;
+  if (isCompareRequest) viewerBindings.delete(viewerLabel);
+  else if (newViewer) bindViewerList(viewerLabel);
+  if (!isCompareRequest && (imageWindow || newViewer)) noteViewerShows(viewerLabel, leftFileId, leftIndex);
   if (!imageWindow) {
     if (newViewer) {
       const forceSplitParam = compareSplitCount || 0;
@@ -13539,6 +13724,7 @@ async function openImageViewer(
 
       imageWindow.once('tauri://close-requested', () => {
         if (windowLabel === 'imageviewer') isImageViewerWindowOpen.value = false;
+        viewerBindings.delete(windowLabel);
         imageWindow?.close();
       });
 
@@ -13599,6 +13785,19 @@ async function openImageViewer(
   }
 }
 
+// The main window shows the list of a viewer again: the viewer follows it again (it ignores the deletions of other
+// lists while it keeps its own).
+watch(() => currentListKey(), (key) => {
+  for (const [label, binding] of viewerBindings) {
+    if (binding.key !== key || !binding.ids) continue;
+    binding.ids = null;
+    binding.idsPromise = null;
+    binding.items.clear();
+    binding.verified = false;
+    void WebviewWindow.getByLabel(label).then(win => win?.emit('viewer-list-attached', { targetLabel: win.label }));
+  }
+});
+
 // Push the main-window selection to an open (normal-mode) image viewer, reusing
 // the existing update-img channel. Gated on isImageViewerWindowOpen so a
 // selection change does no async window lookup when no viewer is open, and it
@@ -13609,12 +13808,14 @@ async function syncSelectionToImageViewer(index: number) {
   if (!isImageViewerWindowOpen.value) return;
   if (imageViewerSession.value.mode !== 'normal') return;
   if (!isRealFileItem(fileList.value[index])) return;
+  if (isViewerDetached('imageviewer')) return;          // the viewer keeps the list it was opened from
   const imageWindow = await WebviewWindow.getByLabel('imageviewer');
   if (!imageWindow || selectedItemIndex.value !== index) return;
   // With several viewers allowed, a minimized viewer keeps its photo.
   if (config.settings.multipleImageViewers && await imageWindow.isMinimized()) return;
   const file = fileList.value[index];
   const next = fileList.value[index + 1];
+  noteViewerShows(imageWindow.label, file.id, index);
   imageWindow.emit('update-img', {
     targetLabel: imageWindow.label,
     fileId: file.id,
