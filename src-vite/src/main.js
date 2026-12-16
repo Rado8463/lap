@@ -156,9 +156,11 @@ if (standaloneViewer.value) {
 // Standalone viewer: the settings saved by the previous launches replace the defaults above (small file, read by Rust),
 // and every later change is saved a moment after it was made (never on the startup path).
 if (standaloneViewer.value) {
-  Object.assign(config.settings, parseStandaloneSettings(standaloneBoot?.settings))
-  const scheduleStandaloneSave = watchStandaloneSettings(config.settings, snapshotStandaloneSettings(config.settings))
-  watch(() => snapshotStandaloneSettings(config.settings), scheduleStandaloneSave)
+  const { upscaleStudio: savedStudio, ...savedSettings } = parseStandaloneSettings(standaloneBoot?.settings)
+  Object.assign(config.settings, savedSettings)
+  if (savedStudio) Object.assign(config.upscaleStudio, savedStudio)
+  const scheduleStandaloneSave = watchStandaloneSettings(config.settings, snapshotStandaloneSettings(config.settings, config.upscaleStudio), config.upscaleStudio)
+  watch(() => snapshotStandaloneSettings(config.settings, config.upscaleStudio), scheduleStandaloneSave)
 }
 // The backend starts with 4 megapixels as the size from which a PNG / BMP is shown as a backend JPEG; apply a different saved value.
 if (isMainWindow || standaloneViewer.value) {

@@ -1140,6 +1140,18 @@
             </div>
           </div>
 
+          <!-- external editor (Ctrl+Shift+X): the standalone viewer has no Advanced tab -->
+          <section v-if="standaloneProcess" class="rounded-box p-2 space-y-2 bg-base-300/30 border border-base-content/5 shadow-sm" aria-labelledby="standalone-external-apps-settings">
+            <h2 id="standalone-external-apps-settings" class="font-bold uppercase text-[10px] tracking-widest text-base-content/30">{{ $t('settings.advanced.external_app.section_external_apps') }}</h2>
+            <div class="flex items-center justify-between gap-4 px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="min-w-0 flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.advanced.external_app.manage_external_apps') }}</div>
+                <div class="text-xs text-base-content/30">{{ $t('settings.advanced.external_app.manage_hint') }}</div>
+              </div>
+              <button class="btn btn-sm shrink-0" @click="showExternalAppsDialog = true">{{ $t('settings.advanced.external_app.choose_app') }}</button>
+            </div>
+          </section>
+
         </div>
 
         <!-- Upscaling Tab -->

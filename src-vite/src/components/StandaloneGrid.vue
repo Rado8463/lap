@@ -61,11 +61,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { config } from '@/common/config';
-import { getThumbUrl, extractFileName, combineFileName } from '@/common/utils';
+import { getThumbUrl, extractFileName, combineFileName, isMac, isLinux } from '@/common/utils';
 import { thumbnailProfile } from '@/common/thumbnailProfiles';
 import GridView from '@/components/GridView.vue';
 import StatusBar from '@/components/StatusBar.vue';
-import { getFileInfo, renameFile } from '@/common/api';
+import { getFileInfo, renameFile, openFilesWithApp } from '@/common/api';
+import { matchesShortcut, ShortcutPlatform } from '@/common/shortcuts';
 import MessageBox from '@/components/MessageBox.vue';
 import { useI18n } from 'vue-i18n';
 import { useUIStore } from '@/stores/uiStore';
@@ -354,10 +355,36 @@ function onContextMenu(event: MouseEvent) {
   event.stopPropagation();
 }
 
+const shortcutPlatform: ShortcutPlatform = isMac ? 'mac' : (isLinux ? 'linux' : 'windows');
+
+// Ctrl+Shift+X: the photo under the keyboard cursor opens in the external editor (Settings > Image View > External apps).
+async function openSelectedInExternalApp() {
+  const item = fileList.value[selectedIndex.value];
+  const path = String(item?.file_path || '');
+  if (!path) return;
+  const appPath = String(config.defaultExternalApp(Number(item?.file_type) === 2 ? 'video' : 'image')?.path || '');
+  if (!appPath) {
+    toast.warning(t('tooltip.open_external.no_app'));
+    return;
+  }
+  try {
+    await openFilesWithApp([path], appPath);
+  } catch (error) {
+    console.error('Failed to open external app:', error);
+    toast.error(t('tooltip.open_external.failed'));
+  }
+}
+
 function handleKeyDown(event: KeyboardEvent) {
   if (!props.active) return;
   // A dialog (status bar fields) is open over the grid: it handles the keys itself.
   if (uiStore.inputStack.length > 0) return;
+  if (matchesShortcut('file.openExternalApp', event, shortcutPlatform)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();   // the viewer underneath would open its own photo
+    if (!event.repeat) void openSelectedInExternalApp();
+    return;
+  }
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === '+' || event.key === '=' || event.key === '-') {
     event.preventDefault();

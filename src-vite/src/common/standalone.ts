@@ -31,6 +31,8 @@ export function standaloneMark(stage: string) {
 export const STANDALONE_SAVED_KEYS = [
   'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'panBeyondEdges', 'mouseWheelMode', 'fitNoUpscale',
   'viewportLockCarry', 'viewportLockMode', 'hybridFilter', 'hybridSharpness', 'hybridTileSharpness', 'zoomPixelated', 'hideCursorIdle', 'toolbarIconsOnlyPinned', 'toolbarHideOnLoupe', 'toolbarIconsShadow', 'toolbarIconsAdaptive', 'toolbarSelectedNoBackground', 'toolbarToneThemeBelow', 'toolbarToneBlackFrom', 'toolbarToneDarkGreyFrom', 'toolbarToneDarkGreyColor', 'standaloneSettingsWindow',
+  'externalApps',
+  'upscaleStudioOutDir', 'upscaleSupirDir',
   'upscalerProgram', 'upscalerArgs', 'upscalerModel', 'upscalerModelManual', 'upscalerModelManual2', 'upscalerModelDir', 'upscalerGpu', 'upscalerScale', 'upscalerAuto', 'upscalerServer', 'upscalerIdleMinutes',
   'infoTipEnabled', 'infoTipLine1', 'infoTipLine2', 'infoTipLine3', 'infoTipSeparateBoxes', 'infoTipZoomDecimal',
   'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed',
@@ -42,6 +44,9 @@ export const STANDALONE_SAVED_KEYS = [
   'pngBackendPreview', 'pngBackendMinMp', 'rasterWarm', 'stageBeforeShow', 'showLoadTiming', 'loadTimingFields', 'autoPlayVideo', 'loopVideo',
 ] as const;
 
+// Saved next to them: the last used settings of the Upscale studio (they live in `config.upscaleStudio`, not in `config.settings`).
+export const STANDALONE_STUDIO_KEY = 'upscaleStudio';
+
 // Parse the saved JSON text: only known keys survive (a damaged or foreign file never breaks the start).
 export function parseStandaloneSettings(text: string | null | undefined): Record<string, unknown> {
   if (!text) return {};
@@ -52,6 +57,8 @@ export function parseStandaloneSettings(text: string | null | undefined): Record
     for (const key of STANDALONE_SAVED_KEYS) {
       if (data[key] !== undefined && data[key] !== null) out[key] = data[key];
     }
+    const studio = data[STANDALONE_STUDIO_KEY];
+    if (studio && typeof studio === 'object' && !Array.isArray(studio)) out[STANDALONE_STUDIO_KEY] = studio;
     return out;
   } catch {
     return {};
@@ -59,21 +66,22 @@ export function parseStandaloneSettings(text: string | null | undefined): Record
 }
 
 // Current values of the remembered settings, as JSON text (also used to detect a change).
-export function snapshotStandaloneSettings(settings: Record<string, any>): string {
+export function snapshotStandaloneSettings(settings: Record<string, any>, studio?: Record<string, any>): string {
   const out: Record<string, unknown> = {};
   for (const key of STANDALONE_SAVED_KEYS) {
     if (settings[key] !== undefined) out[key] = settings[key];
   }
+  if (studio) out[STANDALONE_STUDIO_KEY] = studio;
   return JSON.stringify(out);
 }
 
 // Save the settings a moment after the last change (one small atomic file write, off the startup path).
-export function watchStandaloneSettings(settings: Record<string, any>, initialJson: string) {
+export function watchStandaloneSettings(settings: Record<string, any>, initialJson: string, studio?: Record<string, any>) {
   let lastSaved = initialJson;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
     timer = null;
-    const json = snapshotStandaloneSettings(settings);
+    const json = snapshotStandaloneSettings(settings, studio);
     if (json === lastSaved) return;
     lastSaved = json;
     void invoke('standalone_save_settings', { json }).catch(console.error);
