@@ -118,6 +118,15 @@
             </div>
           </div>
 
+          <!-- the engine: SUPIR (describes and paints details in) or SeedVR2 (one quick step, no prompts) -->
+          <div class="flex items-center justify-between gap-2">
+            <span>{{ $t('upscale_studio.engine') }}</span>
+            <div class="join">
+              <button class="btn btn-sm join-item" :class="!isSv ? 'btn-primary' : ''" :disabled="!!job" :title="$t('upscale_studio.engine_supir_hint')" @click="cfg.engine = 'supir'">SUPIR</button>
+              <button class="btn btn-sm join-item" :class="isSv ? 'btn-primary' : ''" :disabled="!!job" :title="$t('upscale_studio.engine_seedvr2_hint')" @click="cfg.engine = 'seedvr2'">SeedVR2</button>
+            </div>
+          </div>
+
           <!-- presets -->
           <div class="flex flex-col gap-1.5 rounded-box bg-base-100/20 p-2">
             <div class="flex items-center gap-1">
@@ -151,7 +160,13 @@
             <button class="btn btn-ghost btn-xs self-start" :title="$t('upscale_studio.load_txt_hint')" @click="loadFromTxt">{{ $t('upscale_studio.load_txt') }}</button>
           </div>
 
-          <div class="flex items-center justify-between gap-2">
+          <div v-if="isSv" class="flex items-center justify-between gap-2">
+            <span>{{ $t('upscale_studio.variant') }}</span>
+            <select class="select select-bordered select-sm w-48" v-model="cfg.svModel">
+              <option v-for="model in SEEDVR2_MODELS" :key="model.id" :value="model.id">{{ model.label }}</option>
+            </select>
+          </div>
+          <div v-else class="flex items-center justify-between gap-2">
             <span>{{ $t('upscale_studio.variant') }}</span>
             <div class="join">
               <button class="btn btn-sm join-item" :class="cfg.variant === 'Q' ? 'btn-primary' : ''" :title="$t('upscale_studio.variant_q_hint')" @click="cfg.variant = 'Q'">SUPIR-v0Q</button>
@@ -167,6 +182,7 @@
             </div>
           </div>
 
+          <template v-if="!isSv">
           <div v-for="field in NUMBER_FIELDS" :key="field.key" class="flex flex-col gap-0.5">
             <div class="flex items-center justify-between gap-2">
               <span :title="$t(field.hint)">{{ $t(field.label) }}</span>
@@ -191,6 +207,7 @@
             <div class="text-[11px] text-base-content/35 leading-4">{{ $t(field.hint) }}</div>
           </div>
           <button class="btn btn-xs self-start" @click="resetGuidance">{{ $t('upscale_studio.reset_variant_defaults') }}</button>
+          </template>
 
           <div class="flex items-center justify-between gap-2">
             <span>{{ $t('upscale_studio.seed') }}</span>
@@ -200,6 +217,7 @@
             </div>
           </div>
 
+          <template v-if="!isSv">
           <div class="flex flex-col gap-1">
             <div class="flex items-center justify-between gap-2">
               <span>{{ $t('upscale_studio.caption') }}</span>
@@ -301,6 +319,45 @@
               </label>
             </div>
           </details>
+          </template>
+          <!-- SeedVR2: no caption and no prompts; the settings of its program -->
+          <template v-if="isSv">
+            <div class="flex items-center justify-between gap-2" :title="$t('upscale_studio.sv_max_mp_hint')">
+              <span>{{ $t('upscale_studio.sv_max_mp') }}</span>
+              <input type="number" min="0.5" :max="SEEDVR2_HARD_MAX_MP" step="0.5" class="input input-bordered input-sm w-24 text-right" v-model.number="cfg.svMaxMp" />
+            </div>
+            <div class="text-[11px] text-base-content/35 leading-4 -mt-1">{{ $t('upscale_studio.sv_max_mp_hint') }}</div>
+            <div v-for="group in SEEDVR2_GROUPS" :key="group">
+              <details v-if="group !== 'quality'" class="rounded-box bg-base-100/20 px-2 py-1">
+                <summary class="cursor-pointer text-xs text-base-content/60">{{ $t(`upscale_studio.sv_group_${group}`) }}</summary>
+                <div class="flex flex-col gap-2 py-2">
+                  <template v-for="field in svFieldsOf(group)" :key="field.key">
+                    <div v-if="!field.needs || cfg[field.needs]" class="flex items-center justify-between gap-2" :title="$t(`upscale_studio.${field.hint}`)">
+                      <span>{{ $t(`upscale_studio.${field.label}`) }}</span>
+                      <input v-if="field.kind === 'number'" type="number" :min="field.min" :max="field.max" :step="field.step" class="input input-bordered input-sm w-24 text-right" v-model.number="cfg[field.key]" />
+                      <select v-else-if="field.kind === 'select'" class="select select-bordered select-sm w-44" v-model="cfg[field.key]">
+                        <option v-for="option in field.options" :key="option" :value="option">{{ option }}</option>
+                      </select>
+                      <input v-else type="checkbox" class="checkbox checkbox-sm" v-model="cfg[field.key]" />
+                    </div>
+                  </template>
+                </div>
+              </details>
+              <div v-else class="flex flex-col gap-2">
+                <div v-for="field in svFieldsOf(group)" :key="field.key" class="flex flex-col gap-0.5" :title="$t(`upscale_studio.${field.hint}`)">
+                  <div class="flex items-center justify-between gap-2">
+                    <span>{{ $t(`upscale_studio.${field.label}`) }}</span>
+                    <input v-if="field.kind === 'number'" type="number" :min="field.min" :max="field.max" :step="field.step" class="input input-bordered input-sm w-24 text-right" v-model.number="cfg[field.key]" />
+                    <select v-else-if="field.kind === 'select'" class="select select-bordered select-sm w-44" v-model="cfg[field.key]">
+                      <option v-for="option in field.options" :key="option" :value="option">{{ option }}</option>
+                    </select>
+                  </div>
+                  <div class="text-[11px] text-base-content/35 leading-4">{{ $t(`upscale_studio.${field.hint}`) }}</div>
+                </div>
+              </div>
+            </div>
+            <button class="btn btn-xs self-start" @click="resetSeedvr2">{{ $t('upscale_studio.sv_reset') }}</button>
+          </template>
         </div>
 
         <!-- Run -->
@@ -352,14 +409,22 @@ import { useToast } from '@/common/toast';
 import { SUPIR_DEFAULT_A_PROMPT, SUPIR_DEFAULT_N_PROMPT, SUPIR_VARIANT_DEFAULTS } from '@/common/upscaleStudio';
 import { BUILTIN_PROMPT_STYLES, positiveOf, positiveForCaption } from '@/common/supirPrompts';
 import { loadClipMerges, countClipTokens } from '@/common/clipTokens';
+import {
+  SEEDVR2_MODELS, SEEDVR2_FIELDS, SEEDVR2_GROUPS, SEEDVR2_KEYS, SEEDVR2_DEFAULTS, SEEDVR2_HARD_MAX_MP,
+  seedvr2JobFields, seedvr2NameBase, type Engine, type SvField, type SvGroup,
+} from '@/common/seedvr2Studio';
 import TitleBar from '@/components/TitleBar.vue';
 
 type Rect = { x: number; y: number; w: number; h: number };
 // The settings of a run, in the names of config.upscaleStudio.
 type StudioParams = {
+  engine: Engine;
   variant: 'Q' | 'F'; scale: number; seed: number; steps: number; cfg: number; cfgStart: number; control: number;
   stage1: number; churn: number; noise: number; colorFix: string; tiled: string; maxMp: number; caption: string;
   aPrompt: string | null; nPrompt: string | null;
+  // SeedVR2 (common/seedvr2Studio.ts): the model, its megapixel limit and the other settings (sv...)
+  svModel: string; svMaxMp: number;
+  [sv: string]: any;
 };
 type Job = { id: number; kind: 'preview' | 'full'; rect: Rect | null; out: string; params: StudioParams; group: number };
 type QueuedPreview = { rect: Rect; params: StudioParams; group: number };
@@ -384,12 +449,23 @@ const ADVANCED_FIELDS = [
 ];
 const MAX_PREVIEWS = 9;
 // Saved in a preset; seed and scale only when chosen, the caption never (it belongs to the photo).
-const PRESET_KEYS = ['variant', 'steps', 'cfg', 'cfgStart', 'control', 'stage1', 'churn', 'noise', 'colorFix', 'tiled', 'maxMp', 'aPrompt', 'nPrompt'] as const;
-const PARAM_LABELS: Record<keyof StudioParams, string> = {
+const SUPIR_PRESET_KEYS = ['variant', 'steps', 'cfg', 'cfgStart', 'control', 'stage1', 'churn', 'noise', 'colorFix', 'tiled', 'maxMp', 'aPrompt', 'nPrompt'];
+const PRESET_KEYS: string[] = ['engine', ...SUPIR_PRESET_KEYS, ...SEEDVR2_KEYS];
+const SUPIR_LABELS: Record<string, string> = {
   variant: 'model', scale: 'scale', seed: 'seed', steps: 'steps', cfg: 's_cfg', cfgStart: 'cfg-start', control: 's_stage2',
   stage1: 's_stage1', churn: 's_churn', noise: 's_noise', colorFix: 'color fix', tiled: 'tiled', maxMp: 'Mpx', caption: 'caption',
   aPrompt: 'positive prompt', nPrompt: 'negative prompt',
 };
+const PARAM_LABELS: Record<string, string> = {
+  engine: 'engine', ...SUPIR_LABELS, svModel: 'model', svMaxMp: 'Mpx',
+  ...Object.fromEntries(SEEDVR2_FIELDS.map((field) => [field.key, field.job])),
+};
+// The settings that count for a result: the ones of its engine (the scale and the seed are shared).
+function keysFor(params: StudioParams): string[] {
+  return params.engine === 'seedvr2'
+    ? ['engine', 'scale', 'seed', ...SEEDVR2_KEYS]
+    : ['engine', ...Object.keys(SUPIR_LABELS)];
+}
 const TILED_FROM_MP = 4;
 const HARD_MAX_MP = 16.5;
 
@@ -564,10 +640,18 @@ const ctrlHeld = ref(false);               // Ctrl: the square follows the curso
 let regionCenter: { x: number; y: number } | null = null;
 let groupCounter = 0;                      // ids of the compare entries
 
+const isSv = computed(() => cfg.engine === 'seedvr2');
+
+// The limit of megapixels of a result: SUPIR cannot decode more than 16.5 (its VAE), SeedVR2 tiles the VAE.
+function limitMp(params: { engine?: string; maxMp?: any; svMaxMp?: any }) {
+  if (params.engine === 'seedvr2') return Math.min(Math.max(0.5, Number(params.svMaxMp) || 26), SEEDVR2_HARD_MAX_MP);
+  return Math.min(Math.max(1, Number(params.maxMp) || 16), HARD_MAX_MP);
+}
+
 // Scale of the result as the worker computes it: the limit of megapixels can lower it.
 const outSize = computed(() => {
   const scale = Math.max(1, Number(cfg.scale) || 2);
-  const maxMp = Math.min(Math.max(1, Number(cfg.maxMp) || 16), HARD_MAX_MP);
+  const maxMp = limitMp({ engine: cfg.engine, maxMp: cfg.maxMp, svMaxMp: cfg.svMaxMp });
   const pixels = photo.width * photo.height;
   let used = scale;
   if (pixels > 0 && pixels * scale * scale > maxMp * 1e6) used = Math.sqrt((maxMp * 1e6) / pixels);
@@ -575,9 +659,9 @@ const outSize = computed(() => {
 });
 
 // Scale of a result with these settings (the megapixel limit can lower it).
-function effectiveScale(scale: number, maxMp: number) {
+function effectiveScale(scale: number, params: StudioParams) {
   const s = Math.max(1, Number(scale) || 2);
-  const limit = Math.min(Math.max(1, Number(maxMp) || 16), HARD_MAX_MP);
+  const limit = limitMp(params);
   const pixels = photo.width * photo.height;
   return pixels > 0 && pixels * s * s > limit * 1e6 ? Math.sqrt((limit * 1e6) / pixels) : s;
 }
@@ -683,7 +767,7 @@ function addPatch(group: number, params: StudioParams, patch: Patch) {
 function addPlaceToShown(px: number, py: number) {
   const entry = shownPreview.value;
   if (!entry) return;
-  const rect = rectAt(px, py, effectiveScale(entry.params.scale, entry.params.maxMp));
+  const rect = rectAt(px, py, effectiveScale(entry.params.scale, entry.params));
   showFull.value = false;
   region.value = rect;
   regionCenter = { x: px, y: py };
@@ -696,7 +780,7 @@ function addPlaceToAll(px: number, py: number) {
   if (shownIndex.value >= 0) order.unshift(...order.splice(shownIndex.value, 1));   // the shown one first
   const items = order.map((i) => {
     const entry = previews.value[i];
-    return { rect: rectAt(px, py, effectiveScale(entry.params.scale, entry.params.maxMp)), params: entry.params, group: entry.id };
+    return { rect: rectAt(px, py, effectiveScale(entry.params.scale, entry.params)), params: entry.params, group: entry.id };
   });
   if (shownIndex.value < 0) showPreview(0);
   showFull.value = false;
@@ -706,7 +790,7 @@ function addPlaceToAll(px: number, py: number) {
 }
 
 function sameParams(a: StudioParams, b: StudioParams) {
-  return (Object.keys(PARAM_LABELS) as Array<keyof StudioParams>).every((key) => sameValue(a[key], b[key]));
+  return keysFor(a).every((key) => sameValue(a[key], b[key]));
 }
 
 // A whole-photo result joins the preview made with the same settings (the shown one first), else gets its own entry.
@@ -725,7 +809,9 @@ function addFullResult(id: number, params: StudioParams, full: FullResult) {
   }
 }
 
-const describe = (key: keyof StudioParams, value: any) => {
+const describe = (key: string, value: any) => {
+  if (key === 'engine') return value === 'seedvr2' ? 'SeedVR2' : 'SUPIR';
+  if (key === 'svModel') return String(value);
   if (key === 'aPrompt' || key === 'nPrompt') return `${PARAM_LABELS[key]} ${value === null ? 'default' : 'custom'}`;
   if (key === 'caption') return value ? `${PARAM_LABELS[key]} "${String(value).slice(0, 40)}"` : `${PARAM_LABELS[key]} none`;
   if (key === 'variant') return `SUPIR-v0${value}`;
@@ -743,11 +829,15 @@ function previewTitle(index: number) {
   if (!item) return '';
   const hint = t('upscale_studio.preview_use_hint') + (item.full && item.patches.length ? `\n${t('upscale_studio.preview_full_hint')}` : '');
   if (index === 0) {
-    const main: Array<keyof StudioParams> = ['variant', 'scale', 'control', 'cfgStart', 'cfg', 'stage1', 'steps', 'seed'];
+    const main = item.params.engine === 'seedvr2'
+      ? ['svModel', 'scale', 'seed', 'svColor', 'svSwap']
+      : ['variant', 'scale', 'control', 'cfgStart', 'cfg', 'stage1', 'steps', 'seed'];
     return `${main.map((key) => describe(key, item.params[key])).join(', ')}\n${hint}`;
   }
   const before = previews.value[index - 1].params;
-  const changed = (Object.keys(PARAM_LABELS) as Array<keyof StudioParams>).filter((key) => !sameValue(item.params[key], before[key]));
+  const changed = before.engine !== item.params.engine
+    ? ['engine', ...(item.params.engine === 'seedvr2' ? ['svModel', 'scale', 'seed'] : ['variant', 'scale', 'seed'])]
+    : keysFor(item.params).filter((key) => !sameValue(item.params[key], before[key]));
   const text = changed.length
     ? t('upscale_studio.preview_diff', { n: index, changes: changed.map((key) => describe(key, item.params[key])).join(', ') })
     : t('upscale_studio.preview_same', { n: index });
@@ -945,6 +1035,12 @@ async function loadClipTokenizer() {
   }
 }
 
+// SeedVR2: the settings of a group, and all of them back to the defaults (the scale and the seed stay).
+const svFieldsOf = (group: SvGroup): SvField[] => SEEDVR2_FIELDS.filter((field) => field.group === group);
+function resetSeedvr2() {
+  for (const key of SEEDVR2_KEYS) cfg[key] = SEEDVR2_DEFAULTS[key];
+}
+
 function resetGuidance() {
   const defaults = SUPIR_VARIANT_DEFAULTS[cfg.variant === 'F' ? 'F' : 'Q'];
   cfg.cfg = defaults.cfg;
@@ -1002,6 +1098,9 @@ function jobParams() {
 
 // The job of the worker for these settings.
 function jobFromParams(p: StudioParams) {
+  if (p.engine === 'seedvr2') {
+    return { engine: 'seedvr2', photo: photo.input, scale: p.scale, seed: p.seed, ...seedvr2JobFields(p) } as any;
+  }
   return {
     photo: photo.input, variant: p.variant, scale: p.scale, seed: p.seed, steps: p.steps, cfg: p.cfg, cfg_start: p.cfgStart,
     control: p.control, stage1: p.stage1, churn: p.churn, noise: p.noise, color_fix: p.colorFix, tiled: p.tiled,
@@ -1012,11 +1111,14 @@ function jobFromParams(p: StudioParams) {
 
 function snapshotParams(): StudioParams {
   const p = jobParams();
+  const sv = Object.fromEntries(SEEDVR2_KEYS.map((key) => [key, cfg[key] ?? SEEDVR2_DEFAULTS[key]]));
   return {
+    engine: cfg.engine === 'seedvr2' ? 'seedvr2' : 'supir',
     variant: p.variant as 'Q' | 'F', scale: num(cfg.scale, 2, 1, 8), seed: p.seed, steps: p.steps, cfg: p.cfg, cfgStart: p.cfg_start,
     control: p.control, stage1: p.stage1, churn: p.churn, noise: p.noise, colorFix: p.color_fix, tiled: p.tiled, maxMp: p.max_mp,
     caption: p.caption, aPrompt: cfg.aPrompt ?? null, nPrompt: cfg.nPrompt ?? null,
-  };
+    ...sv,
+  } as StudioParams;
 }
 
 async function applyParams(params: Partial<StudioParams>) {
@@ -1053,7 +1155,7 @@ const presetModified = computed(() => {
 async function loadPreset(name: string) {
   cfg.preset = name;
   const preset = presets.value.find((item) => item.name === name);
-  if (preset) await applyParams(preset.params);
+  if (preset) await applyParams({ engine: 'supir', ...preset.params });   // presets from before SeedVR2 are SUPIR ones
 }
 
 function savePreset() {
@@ -1118,7 +1220,8 @@ async function loadFromTxt() {
 
 function parseInfo(text: string): Partial<StudioParams> {
   const params: Partial<StudioParams> = {};
-  const numbers: Record<string, keyof StudioParams> = {
+  const svFields = new Map(SEEDVR2_FIELDS.map((field) => [`sv_${field.job}`, field]));
+  const numbers: Record<string, string> = {
     seed: 'seed', steps: 'steps', s_cfg: 'cfg', spt_linear_cfg: 'cfgStart', s_stage2: 'control', s_stage1: 'stage1',
     s_churn: 'churn', s_noise: 'noise', max_mp: 'maxMp',
   };
@@ -1127,7 +1230,18 @@ function parseInfo(text: string): Partial<StudioParams> {
     if (at <= 0) continue;
     const key = line.slice(0, at).trim().toLowerCase();
     const value = line.slice(at + 1).trim();
-    if (key in numbers) {
+    if (key === 'engine' && (value === 'seedvr2' || value === 'supir')) {
+      params.engine = value;
+    } else if (key === 'sv_model' && SEEDVR2_MODELS.some((m) => m.id === value)) {
+      params.svModel = value;
+    } else if (key === 'sv_max_mp' && Number.isFinite(Number(value))) {
+      params.svMaxMp = Number(value);
+    } else if (svFields.has(key)) {
+      const field = svFields.get(key) as SvField;
+      if (field.kind === 'bool') params[field.key] = value === 'true';
+      else if (field.kind === 'select') { if (field.options?.includes(value)) params[field.key] = value; }
+      else if (Number.isFinite(Number(value))) params[field.key] = Number(value);
+    } else if (key in numbers) {
       const n = Number(value);
       if (Number.isFinite(n)) (params as any)[numbers[key]] = n;
     } else if (key === 'variant') {
@@ -1161,6 +1275,25 @@ function resultName(params: ReturnType<typeof jobParams>) {
   if (params.steps !== 50) name += `_k${params.steps}`;
   if (params.caption) name += '_cap';
   return name;
+}
+
+// <photo>_seedvr2-7b-fp8#42~16g3@2: the grammar of the model names of Lap (the swap ~, the grain g)
+function seedvr2ResultName(snapshot: StudioParams) {
+  const stem = fileName.value.replace(/\.[^.]+$/, '') || 'photo';
+  return `${stem}_${seedvr2NameBase(snapshot, snapshot.seed)}@${fmt(effectiveScale(snapshot.scale, snapshot))}`;
+}
+
+function seedvr2Info(snapshot: StudioParams) {
+  const scale = effectiveScale(snapshot.scale, snapshot);
+  const lines = [
+    `photo: ${filePath.value}`,
+    `size: ${photo.width}x${photo.height} -> ${Math.round(photo.width * scale)}x${Math.round(photo.height * scale)} (scale ${fmt(scale)})`,
+    'engine: seedvr2',
+    `sv_model: ${snapshot.svModel}`, `seed: ${snapshot.seed}`, `sv_max_mp: ${snapshot.svMaxMp}`,
+    ...SEEDVR2_FIELDS.map((field) => `sv_${field.job}: ${snapshot[field.key]}`),
+    `made: ${new Date().toLocaleString()}`,
+  ];
+  return lines.join('\n') + '\n';
 }
 
 const oneLine = (text: string) => String(text || '').replace(/\s*\r?\n\s*/g, ' ').trim();
@@ -1229,8 +1362,11 @@ const elapsedText = computed(() => {
 const phaseText = computed(() => {
   if (stopping.value) return t('upscale_studio.phase_stopping');
   const waiting = queue.value.length ? ` · ${t('upscale_studio.queued', { n: queue.value.length })}` : '';
-  if (phase.value === 'sampling' && progress.total) return t('upscale_studio.phase_sampling', { step: progress.step + 1, total: progress.total }) + waiting;
-  return (phase.value ? t(`upscale_studio.phase_${phase.value}`) : t('upscale_studio.phase_starting')) + waiting;
+  if (progress.total && ['sampling', 'encoding', 'decoding'].includes(phase.value)) {
+    return t(`upscale_studio.phase_${phase.value}_n`, { step: progress.step + 1, total: progress.total }) + waiting;
+  }
+  const sv = job.value?.params.engine === 'seedvr2' && ['', 'loading'].includes(phase.value) ? '_sv' : '';
+  return (phase.value ? t(`upscale_studio.phase_${phase.value}${sv}`) : t(`upscale_studio.phase_starting${sv}`)) + waiting;
 });
 
 // Previews wait in a queue (several places, all previews); one job runs at a time.
@@ -1257,12 +1393,16 @@ async function startJob(kind: 'preview' | 'full', rect: Rect | null, snapshot: S
   progress.total = 0;
   stopping.value = false;
   try {
+    const sv = snapshot.engine === 'seedvr2';
     const started: any = await invoke('supir_run', {
       supirDir: String(config.settings.upscaleSupirDir || ''),
       upscalerArgs: String(config.settings.upscalerArgs || ''),
       outDir: outDir.value,
-      outName: resultName(params),
-      job: { ...params, crop: rect ? [rect.x, rect.y, rect.w, rect.h] : null, info: kind === 'full' ? resultInfo(params) : undefined },
+      outName: sv ? seedvr2ResultName(snapshot) : resultName(params),
+      job: { ...params, crop: rect ? [rect.x, rect.y, rect.w, rect.h] : null, info: kind === 'full' ? (sv ? seedvr2Info(snapshot) : resultInfo(params)) : undefined },
+      engine: sv ? 'seedvr2' : 'supir',
+      upscalerProgram: String(config.settings.upscalerProgram || ''),
+      gpu: String(config.settings.upscalerGpu || ''),
     });
     job.value = { id: Number(started.id), kind, rect, out: String(started.out), params: snapshot, group };
     startedAt.value = Date.now();
@@ -1340,9 +1480,13 @@ async function onWorkerEvent(payload: any) {
   switch (payload.event) {
     case 'phase':
       phase.value = String(payload.phase || '');
+      if (current.params.engine === 'seedvr2') {       // the next phase of SeedVR2 starts without a count
+        progress.step = 0;
+        progress.total = 0;
+      }
       break;
     case 'progress':
-      phase.value = 'sampling';
+      phase.value = payload.phase ? String(payload.phase) : 'sampling';   // SeedVR2: tiles of the VAE
       progress.step = Number(payload.step) || 0;
       progress.total = Number(payload.total) || 0;
       break;
@@ -1422,6 +1566,8 @@ onMounted(async () => {
   unlistenOpen = await listen('upscale-studio-open', (event: any) => { void loadPhoto(String(event.payload?.filePath || '')); });
   // Closing the studio frees the graphics card (SUPIR holds most of its memory).
   unlistenClose = await appWindow.onCloseRequested(() => { void invoke('supir_shutdown').catch(() => {}); });
+  for (const key of SEEDVR2_KEYS) if (cfg[key] === undefined || cfg[key] === null) cfg[key] = SEEDVR2_DEFAULTS[key];   // settings saved before SeedVR2
+  if (cfg.engine !== 'seedvr2') cfg.engine = 'supir';
   void appWindow.show();
   void loadClipTokenizer();
   await loadPhoto(String(router.currentRoute.value.query.filePath || ''));

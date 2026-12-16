@@ -7,6 +7,7 @@ let languageRequest = 0;
 let pendingUserLanguageRequest = 0;
 import { SIDEBAR, MAP_MARKER_SIZES } from '@/common/constants';
 import { defaultFileInfoFields } from '@/common/fileInfoFields';
+import { SEEDVR2_DEFAULTS } from '@/common/seedvr2Studio';
 
 export const useConfigStore = defineStore('configStore', {
   state: () => ({
@@ -106,6 +107,7 @@ export const useConfigStore = defineStore('configStore', {
 
     // Upscale studio (SUPIR with a preview of a part of the photo); the last used settings.
     upscaleStudio: {
+      engine: 'supir',         // 'supir' | 'seedvr2' (the sv* settings below, see common/seedvr2Studio.ts)
       variant: 'Q',            // 'Q' (quality) | 'F' (fidelity)
       scale: 2,
       seed: 1234,
@@ -128,6 +130,7 @@ export const useConfigStore = defineStore('configStore', {
       promptStyles: [],        // own prompt pairs: [{ name, aPrompt, nPrompt }]
       captionModel: 'Qwen/Qwen2.5-VL-3B-Instruct', // describes the photo for the caption (Hugging Face id)
       captionSetsStyle: true,  // the description also chooses the prompts for the kind of picture
+      ...SEEDVR2_DEFAULTS,     // SeedVR2: model, most megapixels (26) and all its settings (sv...)
     },
 
     imageEditor: {

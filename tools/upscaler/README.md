@@ -124,7 +124,7 @@ Zrno (film grain) sa pridá k hotovému výsledku SeedVR2 písmenom `g` v názve
 úrovniach, 2–5 je jemné; veľkosť zrna určuje `--grain-size`). Zápis môže spájať `#seed`, `~swap` a `gzrno` v ľubovoľnom poradí
 (`seedvr2-7b#7~16g3@4`). Globálne `--grain` sa na SeedVR2 neuplatní, len zrno v názve.
 
-## Upscale studio (SUPIR s náhľadom výrezu)
+## Upscale studio (SUPIR a SeedVR2 s náhľadom výrezu)
 
 Okno Lapu „Upscale studio“ (menu tlačidla Upscale v Image Vieweri, položka „Upscale studio (SUPIR)…“) zväčšuje
 fotku SUPIR-om a pred zväčšením celej fotky dovolí urobiť náhľad vybraného miesta. Potrebuje:
@@ -138,3 +138,16 @@ fotku SUPIR-om a pred zväčšením celej fotky dovolí urobiť náhľad vybran�
 Pri jeho štarte Lap ukončí svoj upscaler na pozadí; pri zatvorení okna studia sa SUPIR ukončí a pamäť grafiky sa
 uvoľní. Výsledky celej fotky sú PNG s parametrami v názve (`foto_SUPIR-v0Q#1234@3_s0.85_c1.5.png`) a vedľa nich `.txt`
 so všetkými nastaveniami; do zväčšení fotky v Lape sa nepridávajú (dajú sa pridať ručne cez „Add custom result…“).
+
+### SeedVR2 v Upscale studiu
+
+Vo vrchu okna je prepínač motora SUPIR / SeedVR2. SeedVR2 používa rovnaké náhľady výrezu a rovnaké ukladanie výsledkov, ale
+ide o iný model: bez textových popisov a bez Describe. Potrebuje:
+
+- **`seedvr2_studio.py`** (z tohto priečinka) nahraný ručne vedľa `lap_upscale.py`; používa jeho `venv` (alebo program zo
+  Settings > Upscaling) a priečinok `seedvr2` (`repo`, `models`), prípadne `--seedvr2-dir` z argumentov upscalera.
+- Modely: 7B fp8 (predvolený), 7B, 7B sharp a 3B. Všetky parametre SeedVR2 sú v paneli (kvalita, pamäť, VAE, rýchlosť).
+- Limit veľkosti výstupu je samostatný (predvolene 26 Mpx, najviac 40 Mpx); VAE beží po dlaždiciach, takže 2^31 limit SUPIR-u
+  sa neuplatňuje. Obmedzením je pamäť grafiky: pri 3840x1600 na 2x (24,6 Mpx) na RTX 3090 s fp8 bez BlockSwap pamäť nestačí,
+  worker preto pri nedostatku pamäte sám zopakuje beh s BlockSwap 16 (s ním to trvá asi 90 s).
+- Spustený môže byť len jeden motor naraz; pri prepnutí motora sa druhý ukončí a pamäť grafiky sa uvoľní.

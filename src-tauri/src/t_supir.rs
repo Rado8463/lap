@@ -1,27 +1,44 @@
-//! Upscale studio: SUPIR with a preview of a part of the photo.
+//! Upscale studio: SUPIR or SeedVR2 with a preview of a part of the photo.
 //!
-//! The studio window sends jobs to a worker (tools/upscaler/supir_studio.py, started with the Python of the SUPIR
-//! environment) that keeps SUPIR in the graphics card between jobs. The worker reports its progress as events, which
-//! are passed to the windows as "supir-event". Results are PNG files: previews in a temporary folder, whole photos in
-//! the output folder chosen in Settings (not in the upscale cache of Lap).
+//! The studio window sends jobs to a worker that keeps the model in the graphics card between jobs: SUPIR by
+//! tools/upscaler/supir_studio.py (started with the Python of the SUPIR environment), SeedVR2 by
+//! tools/upscaler/seedvr2_studio.py (the Python and the folder of the upscaler, lap_upscale.py). Both speak the same
+//! protocol. Only one worker lives at a time (they would not fit the graphics card together): another engine ends
+//! the running one. The worker reports its progress as events, which are passed to the windows as "supir-event".
+//! Results are PNG files: previews in a temporary folder, whole photos in the output folder chosen in Settings (not
+//! in the upscale cache of Lap).
 
 use once_cell::sync::Lazy;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const WORKER_SCRIPT: &str = "supir_studio.py";
+const SEEDVR2_SCRIPT: &str = "seedvr2_studio.py";
 const EVENT_MARKER: &str = "@@LAP ";
 
 struct Worker {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
-    dir: PathBuf,
+    /// Identifies what the worker was started with (engine, script, folders): another one needs another worker.
+    key: String,
+    /// Set when Lap ends the worker on purpose: its "exit" event is then not reported (it would look like a crash).
+    quiet: Arc<AtomicBool>,
+}
+
+/// What it takes to start a worker.
+struct Launch {
+    engine: &'static str,
+    python: PathBuf,
+    script: PathBuf,
+    cwd: PathBuf,
+    args: Vec<String>,
+    key: String,
 }
 
 static WORKER: Lazy<tokio::sync::Mutex<Option<Worker>>> = Lazy::new(|| tokio::sync::Mutex::new(None));
@@ -59,6 +76,51 @@ fn python_of(dir: &Path) -> PathBuf {
     }
 }
 
+/// The worker of SUPIR (the folder of Settings > Upscaling, or "supir" next to lap_upscale.py).
+fn supir_launch(supir_dir: &str, upscaler_args: &str) -> Result<Launch, String> {
+    let dir = resolve_dir(supir_dir, upscaler_args)?;
+    Ok(Launch {
+        engine: "supir",
+        python: python_of(&dir),
+        script: dir.join(WORKER_SCRIPT),
+        cwd: dir.clone(),
+        args: Vec::new(),
+        key: format!("supir|{}", dir.display()),
+    })
+}
+
+/// The worker of SeedVR2: it runs with the Python of the upscaler (the program of Settings > Upscaling) and lives next
+/// to lap_upscale.py; SeedVR2 itself is in "seedvr2" there (or in --seedvr2-dir of the arguments).
+fn seedvr2_launch(upscaler_program: &str, upscaler_args: &str, gpu: &str) -> Result<Launch, String> {
+    let script = crate::t_upscale::script_of(upscaler_args)
+        .ok_or_else(|| "set the upscaler program and arguments in Settings > Upscaling (lap_upscale.py)".to_string())?;
+    let dir = script.parent().map(Path::to_path_buf).ok_or_else(|| "bad path of lap_upscale.py".to_string())?;
+    let worker = dir.join(SEEDVR2_SCRIPT);
+    if !worker.is_file() {
+        return Err(format!("{} was not found in {}", SEEDVR2_SCRIPT, dir.display()));
+    }
+    let given = upscaler_program.trim().trim_matches('"');
+    let python = if !given.is_empty() && Path::new(given).is_file() { PathBuf::from(given) } else { python_of(&dir) };
+    if !python.is_file() {
+        return Err(format!("the Python of the upscaler was not found ({})", python.display()));
+    }
+    let base = crate::t_upscale::option_value(upscaler_args, "--seedvr2-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dir.join("seedvr2"));
+    if !base.join("repo").join("inference_cli.py").is_file() {
+        return Err(format!("SeedVR2 was not found in {}", base.display()));
+    }
+    let gpu = gpu.trim().to_string();
+    Ok(Launch {
+        engine: "seedvr2",
+        python,
+        key: format!("seedvr2|{}|{}|{}", worker.display(), base.display(), gpu),
+        script: worker,
+        cwd: dir,
+        args: vec![gpu, base.to_string_lossy().to_string()],
+    })
+}
+
 fn push_tail(line: String) {
     if let Ok(mut kept) = STDERR_TAIL.lock() {
         kept.push(line);
@@ -72,16 +134,17 @@ fn tail_text(count: usize) -> String {
     STDERR_TAIL.lock().map(|lines| lines[lines.len().saturating_sub(count)..].join("\n")).unwrap_or_default()
 }
 
-async fn start_worker(app: &AppHandle, dir: &Path) -> Result<Worker, String> {
-    // SUPIR needs most of the video memory and tens of GB of RAM while it loads.
+async fn start_worker(app: &AppHandle, launch: &Launch) -> Result<Worker, String> {
+    // SUPIR and SeedVR2 need most of the video memory (and tens of GB of RAM while they load).
     crate::t_upscale::stop_resident().await;
     if let Ok(mut kept) = STDERR_TAIL.lock() {
         kept.clear();
     }
-    let mut cmd = tokio::process::Command::new(python_of(dir));
+    let mut cmd = tokio::process::Command::new(&launch.python);
     cmd.arg("-u")
-        .arg(dir.join(WORKER_SCRIPT))
-        .current_dir(dir)
+        .arg(&launch.script)
+        .args(&launch.args)
+        .current_dir(&launch.cwd)
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::piped())
@@ -92,9 +155,10 @@ async fn start_worker(app: &AppHandle, dir: &Path) -> Result<Worker, String> {
     {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = cmd.spawn().map_err(|e| format!("cannot start SUPIR: {e}"))?;
-    let stdin = child.stdin.take().ok_or_else(|| "SUPIR has no input pipe".to_string())?;
-    let stdout = child.stdout.take().ok_or_else(|| "SUPIR has no output pipe".to_string())?;
+    let name = if launch.engine == "seedvr2" { "SeedVR2" } else { "SUPIR" };
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start {name}: {e}"))?;
+    let stdin = child.stdin.take().ok_or_else(|| format!("{name} has no input pipe"))?;
+    let stdout = child.stdout.take().ok_or_else(|| format!("{name} has no output pipe"))?;
     if let Some(stderr) = child.stderr.take() {
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
@@ -106,6 +170,8 @@ async fn start_worker(app: &AppHandle, dir: &Path) -> Result<Worker, String> {
         });
     }
     let events = app.clone();
+    let quiet = Arc::new(AtomicBool::new(false));
+    let quiet_reader = quiet.clone();
     tauri::async_runtime::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
@@ -119,16 +185,18 @@ async fn start_worker(app: &AppHandle, dir: &Path) -> Result<Worker, String> {
         }
         // The worker ended (closed by Lap, or crashed: the last lines of its output tell why).
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let _ = events.emit("supir-event", serde_json::json!({ "event": "exit", "tail": tail_text(12) }));
+        if !quiet_reader.load(Ordering::SeqCst) {
+            let _ = events.emit("supir-event", serde_json::json!({ "event": "exit", "tail": tail_text(12) }));
+        }
     });
-    Ok(Worker { child, stdin, dir: dir.to_path_buf() })
+    Ok(Worker { child, stdin, key: launch.key.clone(), quiet })
 }
 
 async fn send(worker: &mut Worker, value: &serde_json::Value) -> Result<(), String> {
     let mut line = value.to_string();
     line.push('\n');
-    worker.stdin.write_all(line.as_bytes()).await.map_err(|e| format!("SUPIR does not listen: {e}"))?;
-    worker.stdin.flush().await.map_err(|e| format!("SUPIR does not listen: {e}"))
+    worker.stdin.write_all(line.as_bytes()).await.map_err(|e| format!("the worker does not listen: {e}"))?;
+    worker.stdin.flush().await.map_err(|e| format!("the worker does not listen: {e}"))
 }
 
 #[derive(Serialize)]
@@ -203,8 +271,15 @@ pub async fn supir_run(
     out_dir: String,
     out_name: String,
     mut job: serde_json::Value,
+    engine: Option<String>,
+    upscaler_program: Option<String>,
+    gpu: Option<String>,
 ) -> Result<StartedJob, String> {
-    let dir = resolve_dir(&supir_dir, &upscaler_args)?;
+    let launch = if engine.as_deref() == Some("seedvr2") {
+        seedvr2_launch(upscaler_program.as_deref().unwrap_or(""), &upscaler_args, gpu.as_deref().unwrap_or(""))?
+    } else {
+        supir_launch(&supir_dir, &upscaler_args)?
+    };
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let preview = job.get("crop").map(|c| !c.is_null()).unwrap_or(false);
     let out = if preview {
@@ -226,22 +301,33 @@ pub async fn supir_run(
     fields.insert("id".into(), id.into());
     fields.insert("out".into(), out.to_string_lossy().to_string().into());
 
-    send_to_worker(&app, &dir, &job).await?;
+    send_to_worker(&app, &launch, &job).await?;
     Ok(StartedJob { id, out: out.to_string_lossy().to_string() })
 }
 
-/// Sends a command, starting the worker first when it does not run.
-async fn send_to_worker(app: &AppHandle, dir: &Path, job: &serde_json::Value) -> Result<(), String> {
+/// Ends a worker on purpose (no "exit" event) and waits for it, so that its graphics card memory is free.
+async fn end_worker(mut worker: Worker) {
+    worker.quiet.store(true, Ordering::SeqCst);
+    drop(worker.stdin);                           // the worker ends at the end of its input
+    if tokio::time::timeout(Duration::from_secs(8), worker.child.wait()).await.is_err() {
+        let _ = worker.child.kill().await;
+    }
+}
+
+/// Sends a command, starting the worker first when it does not run (or runs another engine: that one is ended).
+async fn send_to_worker(app: &AppHandle, launch: &Launch, job: &serde_json::Value) -> Result<(), String> {
     let mut guard = WORKER.lock().await;
     let alive = match guard.as_mut() {
-        Some(worker) => worker.dir == dir && matches!(worker.child.try_wait(), Ok(None)),
+        Some(worker) => worker.key == launch.key && matches!(worker.child.try_wait(), Ok(None)),
         None => false,
     };
     if !alive {
-        *guard = None;
-        *guard = Some(start_worker(app, dir).await?);
+        if let Some(old) = guard.take() {
+            end_worker(old).await;
+        }
+        *guard = Some(start_worker(app, launch).await?);
     }
-    let worker = guard.as_mut().ok_or_else(|| "SUPIR is not running".to_string())?;
+    let worker = guard.as_mut().ok_or_else(|| "the worker is not running".to_string())?;
     if let Err(error) = send(worker, job).await {
         *guard = None;
         return Err(error);
@@ -259,10 +345,10 @@ pub async fn supir_caption(
     input: String,
     model: String,
 ) -> Result<u64, String> {
-    let dir = resolve_dir(&supir_dir, &upscaler_args)?;
+    let launch = supir_launch(&supir_dir, &upscaler_args)?;
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let job = serde_json::json!({ "cmd": "caption", "id": id, "photo": input, "model": model.trim() });
-    send_to_worker(&app, &dir, &job).await?;
+    send_to_worker(&app, &launch, &job).await?;
     Ok(id)
 }
 
@@ -279,11 +365,8 @@ pub async fn supir_stop() -> Result<(), String> {
 /// Ends the worker (frees the graphics card): the studio window was closed, or another upscaler needs the card.
 pub async fn shutdown() {
     let taken = WORKER.lock().await.take();
-    if let Some(mut worker) = taken {
-        drop(worker.stdin);                       // the worker ends at the end of its input
-        if tokio::time::timeout(Duration::from_secs(8), worker.child.wait()).await.is_err() {
-            let _ = worker.child.kill().await;
-        }
+    if let Some(worker) = taken {
+        end_worker(worker).await;
     }
 }
 

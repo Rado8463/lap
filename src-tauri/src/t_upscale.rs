@@ -446,6 +446,19 @@ pub fn script_of(template: &str) -> Option<PathBuf> {
     server_prefix(template).into_iter().find(|token| token.to_ascii_lowercase().ends_with(".py")).map(PathBuf::from)
 }
 
+/// The value of an option in the command template (`--seedvr2-dir "E:\x"` -> `E:\x`); None when it is missing or
+/// still a placeholder.
+pub fn option_value(template: &str, option: &str) -> Option<String> {
+    let tokens = split_args(template);
+    let at = tokens.iter().position(|token| token == option)?;
+    let value = tokens.get(at + 1)?;
+    if value.is_empty() || value.starts_with('-') || value.contains('{') {
+        None
+    } else {
+        Some(value.clone())
+    }
+}
+
 /// Ends the kept-running upscaler (and its models in the graphics card), e.g. before the Upscale studio loads SUPIR.
 pub async fn stop_resident() {
     let mut guard = SERVER.lock().await;
