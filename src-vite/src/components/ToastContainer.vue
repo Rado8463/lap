@@ -11,6 +11,7 @@
         :class="toastClass(item.type)"
       >
         <span class="line-clamp-2">{{ item.message }}</span>
+        <button v-if="item.actionLabel" class="btn btn-xs btn-ghost ml-3 shrink-0" @click="runAction(item)">{{ item.actionLabel }}</button>
       </div>
     </TransitionGroup>
 
@@ -25,6 +26,7 @@
         :class="toastClass(item.type)"
       >
         <span class="line-clamp-2">{{ item.message }}</span>
+        <button v-if="item.actionLabel" class="btn btn-xs btn-ghost ml-3 shrink-0" @click="runAction(item)">{{ item.actionLabel }}</button>
       </div>
     </TransitionGroup>
   </Teleport>
@@ -33,7 +35,7 @@
 <script setup lang="ts">
 import { computed, Teleport } from 'vue';
 import { config } from '@/common/config';
-import { useToast, type ToastType } from '@/common/toast';
+import { useToast, type ToastItem, type ToastType } from '@/common/toast';
 
 const toast = useToast();
 
@@ -50,9 +52,14 @@ const bottomRightContainerClass = computed(() => [
   (config.settings.showStatusBar && !config.settings.autoHideBars) ? 'bottom-10' : 'bottom-2',
 ]);
 
+function runAction(item: ToastItem) {
+  toast.removeToast(item.id);
+  item.onAction?.();
+}
+
 function toastClass(type: ToastType) {
   const base =
-    'pointer-events-auto min-w-[12rem] max-w-full rounded-box px-4 py-2 text-sm shadow-lg backdrop-blur-md bg-base-100/70';
+    'pointer-events-auto flex items-center min-w-[12rem] max-w-full rounded-box px-4 py-2 text-sm shadow-lg backdrop-blur-md bg-base-100/70';
 
   switch (type) {
     case 'success':

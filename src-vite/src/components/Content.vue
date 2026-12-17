@@ -1231,7 +1231,7 @@ function currentAlbumStateKey(): string | null {
       : item === LIB_ITEM.CULLING ? libConfig.culling.item : '';
     return [libConfig._libraryId, 'library', item, sub ?? ''].join('|');
   }
-  if (config.main.sidebarIndex !== SIDEBAR.ALBUM || libConfig.activePane === 'collection') return null;
+  if (config.main.sidebarIndex !== SIDEBAR.ALBUM) return null;
   if (!libConfig.album.id || libConfig.album.id <= 0) return null;
   // folderId is not known yet right after a restart, so the key uses only stable values.
   return [libConfig._libraryId, libConfig.album.id, libConfig.album.selected ? '' : (libConfig.album.folderPath || '')].join('|');
@@ -6588,6 +6588,14 @@ function handleLocalKeyDown(event: KeyboardEvent) {
     return;
   }
 
+  // Ctrl+Z right after a photo left the list because of its new rating: back it comes.
+  if (ratingUndo && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.code === 'KeyZ'
+      && target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA' && target.tagName !== 'SELECT') {
+    event.preventDefault();
+    if (!event.repeat) void undoRatingRemoval();
+    return;
+  }
+
   if (matchesShortcut('file.openExternalApp', event, shortcutPlatform)) {
     event.preventDefault();
     if (selectMode.value && selectedCount.value === 0) return;
@@ -7826,6 +7834,9 @@ onMounted( async() => {
   });
   unlistenInfoReady = await listen('info-window-ready', () => { void pushInfoWindowFile(); });
   unlistenViewerClosed = await listen('image-viewer-closed', async () => {
+    // photos rated in the viewer that no longer fit the rating filter leave the list now
+    isImageViewerWindowOpen.value = false;
+    void dropRatingMismatches();
     if (!config.settings.activateMainOnViewerClose) return;
     const mainWin = getCurrentWebviewWindow();
     try {
@@ -7915,8 +7926,10 @@ onMounted( async() => {
           const file = fileList.value.find(file => Number(file?.id) === targetFileId);
           if (file) {
             const previousAspectRatio = getAspectRatio(file);
+            const previousRating = Number(file.rating || 0);
             Object.assign(file, changes);
             if (!Object.is(previousAspectRatio, getAspectRatio(file))) refreshFileGeometryLayout();
+            if (changes.rating !== undefined) void noteRatingChanges([{ id: targetFileId, previous: previousRating }]);
           }
           if (changes.culling_flag !== undefined || changes.cullingFlag !== undefined) {
             void tauriEmit('culling-status-updated', { fileIds: [targetFileId], cullingFlag: changes.culling_flag ?? changes.cullingFlag });
@@ -12259,6 +12272,151 @@ const toggleSelectModeFavorite = async () => {
   await selectModeSetFavorites(shouldFavorite);
 };
 
+// ---- A photo whose rating no longer fits the rating filter of the list leaves the list (with Undo) ----
+// Rating the list asks for: RATE.ALL (any stars), RATE.UNRATED, 1-5; null when the list is not filtered by rating.
+function viewRatingFilter(): number | null {
+  if (currentQuerySource.value !== 'query' || tempViewMode.value !== 'none' || libConfig.activePane === 'collection') return null;
+  if (config.main.sidebarIndex === SIDEBAR.LIBRARY) {
+    if (libConfig.library.item !== LIB_ITEM.RATINGS) return null;
+    const item = Number(libConfig.rating.item);
+    return item === RATE.ALL || item === RATE.UNRATED || (item >= 1 && item <= 5) ? item : null;
+  }
+  const filter = activeRatingFilter.value;
+  return filter === RATE.NONE ? null : filter;
+}
+
+function ratingFitsFilter(rating: number, filter: number): boolean {
+  const value = Number(rating || 0);
+  if (filter === RATE.ALL) return value > 0;
+  if (filter === RATE.UNRATED) return value === 0;
+  return value === filter;
+}
+
+function ratingViewKey(): string {
+  return [libConfig._libraryId, config.main.sidebarIndex, libConfig.library.item, libConfig.rating.item,
+    libConfig.album.id, libConfig.album.folderPath, libConfig.album.selected, activeRatingFilter.value].join('|');
+}
+
+// Files rated in this list since the last check: id -> rating before the change (for Undo).
+const ratingTouched = new Map<number, number>();
+let ratingTouchedKey = '';
+// The last removal that can still be undone (Undo button of the toast or Ctrl+Z).
+let ratingUndo: { entries: { id: number; previous: number }[]; viewKey: string; timer: any } | null = null;
+
+// Remember rating changes; the files that no longer fit the filter leave the list now (or when the image viewer closes).
+// Returns true when the list changed.
+async function noteRatingChanges(changes: { id: number; previous: number }[]): Promise<boolean> {
+  if (viewRatingFilter() === null) return false;
+  const key = ratingViewKey();
+  if (key !== ratingTouchedKey) { ratingTouched.clear(); ratingTouchedKey = key; }
+  for (const change of changes) {
+    if (change.id > 0 && !ratingTouched.has(change.id)) ratingTouched.set(change.id, change.previous);
+  }
+  if (isImageViewerWindowOpen.value) return false;   // the viewer shows the list it was opened from: applied when it closes
+  return dropRatingMismatches();
+}
+
+async function dropRatingMismatches(): Promise<boolean> {
+  const filter = viewRatingFilter();
+  if (filter === null || ratingTouched.size === 0 || ratingTouchedKey !== ratingViewKey()) {
+    ratingTouched.clear();
+    return false;
+  }
+  const byId = new Map<number, any>();
+  for (const file of fileList.value) if (file?.id) byId.set(Number(file.id), file);
+  const gone: { id: number; previous: number }[] = [];
+  for (const [id, previous] of ratingTouched) {
+    const file = byId.get(id);
+    if (file && !ratingFitsFilter(file.rating, filter)) gone.push({ id, previous });
+  }
+  ratingTouched.clear();
+  if (gone.length === 0) return false;
+  const viewKey = ratingViewKey();
+  if (!removeDeletedRows(new Set(gone.map(item => item.id)))) {
+    // grouped / not fully loaded list: reload it and keep the selected photo
+    const keepFileId = Number(fileList.value[selectedItemIndex.value]?.id || 0);
+    const oldIndex = selectedItemIndex.value;
+    if (gridViewRef.value) pendingRestoreScrollTop.value = gridViewRef.value.getScrollTop();
+    await updateContent(true);
+    if (keepFileId > 0) {
+      const idx = fileList.value.findIndex((f: any) => Number(f?.id || 0) === keepFileId);
+      selectedItemIndex.value = idx >= 0 ? idx : Math.max(0, Math.min(oldIndex, fileList.value.length - 1));
+    }
+  }
+  void refreshLibraryTotalCount();
+  offerRatingUndo(gone, viewKey);
+  return true;
+}
+
+const RATING_UNDO_MS = 8000;
+function offerRatingUndo(entries: { id: number; previous: number }[], viewKey: string) {
+  if (ratingUndo) clearTimeout(ratingUndo.timer);
+  const undo = { entries, viewKey, timer: setTimeout(() => { if (ratingUndo === undo) ratingUndo = null; }, RATING_UNDO_MS) };
+  ratingUndo = undo;
+  toast.info(t('rating.removed_from_list', { count: entries.length }), {
+    duration: RATING_UNDO_MS,
+    actionLabel: t('rating.undo'),
+    onAction: () => { void undoRatingRemoval(); },
+  });
+}
+
+// Put the ratings back and bring the photos back to their places in the list.
+async function undoRatingRemoval() {
+  const undo = ratingUndo;
+  if (!undo) return;
+  clearTimeout(undo.timer);
+  ratingUndo = null;
+  const groups = new Map<number, number[]>();
+  for (const { id, previous } of undo.entries) groups.set(previous, [...(groups.get(previous) || []), id]);
+  for (const [rating, ids] of groups) {
+    const ok = ids.length === 1 ? await setFileRating(ids[0], rating) !== null : await batchUpdateFileMetadata({ fileIds: ids, rating }) !== null;
+    if (!ok) return;
+  }
+  for (const { id, previous } of undo.entries) {
+    syncFileMetaToImageViewer(id, { rating: previous });
+  }
+  if (ratingViewKey() !== undo.viewKey) return;   // another list is shown now: it is read from the database anyway
+  let inserted = !groupedModeActive.value && !isMapView.value && !isLoading.value;
+  if (inserted) {
+    const positions: { id: number; info: any; position: number }[] = [];
+    for (const { id } of undo.entries) {
+      if (fileList.value.some((f: any) => Number(f?.id) === id)) continue;
+      const info: any = await getFileInfo(id);
+      const position = info ? await getCurrentQueryFilePosition(id) : null;
+      if (!info || position === null || position < 0) { inserted = false; break; }
+      positions.push({ id, info, position });
+    }
+    if (inserted) {
+      positions.sort((a, b) => a.position - b.position);
+      for (const { info, position } of positions) {
+        const nextFile = { ...info, isSelected: false, rotate: info.rotate || 0 };
+        const at = Math.min(position, fileList.value.length);
+        fileList.value.splice(at, 0, nextFile);
+        totalFileCount.value += 1;
+        totalFileSize.value += getMediaItemSize(nextFile);
+        if (selectedItemIndex.value >= at) selectedItemIndex.value += 1;
+      }
+      await nextTick();
+      refreshFileGeometryLayout();
+      for (const { position } of positions) {
+        const file = fileList.value[Math.min(position, fileList.value.length - 1)];
+        if (file) void updateThumbForFile(file);
+      }
+    }
+  }
+  if (!inserted) {
+    const keepFileId = Number(fileList.value[selectedItemIndex.value]?.id || 0);
+    const oldIndex = selectedItemIndex.value;
+    if (gridViewRef.value) pendingRestoreScrollTop.value = gridViewRef.value.getScrollTop();
+    await updateContent(true);
+    if (keepFileId > 0) {
+      const idx = fileList.value.findIndex((f: any) => Number(f?.id || 0) === keepFileId);
+      selectedItemIndex.value = idx >= 0 ? idx : Math.max(0, Math.min(oldIndex, fileList.value.length - 1));
+    }
+  }
+  void refreshLibraryTotalCount();
+}
+
 const setSelectedFileRating = async (rating: number, advance = false) => {
   const requestId = currentContentRequestId;
   if (selectedItemIndex.value >= 0) {
@@ -12271,7 +12429,9 @@ const setSelectedFileRating = async (rating: number, advance = false) => {
       return;
     }
     syncFileMetaToImageViewer(item.id, { rating: normalized });
-    if (advance) advanceAfterMetadataShortcut(item.id, requestId);
+    // a photo that leaves the list (rating filter) already moved the cursor to the next photo
+    const removed = await noteRatingChanges([{ id: Number(item.id), previous: Number(previous || 0) }]);
+    if (advance && !removed) advanceAfterMetadataShortcut(item.id, requestId);
   }
 };
 
@@ -12281,6 +12441,7 @@ const selectModeSetRatings = async (rating: number) => {
     const items = await getActionableSelectedItemsForAction();
     if (!items) return;
     if (!await confirmLargeBatch(items.length)) return;
+    const before = items.map(item => ({ id: Number(item.id), previous: Number(item.rating || 0) }));
     const result = await batchUpdateFileMetadata({
       fileIds: items.map(item => item.id),
       rating: normalized,
@@ -12293,6 +12454,7 @@ const selectModeSetRatings = async (rating: number) => {
     if (activeItem?.isSelected) {
       syncFileMetaToImageViewer(activeItem.id, { rating: normalized });
     }
+    await noteRatingChanges(before);
   }
 }
 

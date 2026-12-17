@@ -403,7 +403,9 @@
     "four_stars": "4 stars",
     "three_stars": "3 stars",
     "two_stars": "2 stars",
-    "one_star": "1 star"
+    "one_star": "1 star",
+    "removed_from_list": "Removed from this list: {count} (the rating no longer fits the filter)",
+    "undo": "Undo"
   },
   "culling": {
     "title": "Culling",

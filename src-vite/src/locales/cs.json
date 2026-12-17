@@ -403,7 +403,9 @@
     "four_stars": "4 hvězdičky",
     "three_stars": "3 hvězdičky",
     "two_stars": "2 hvězdičky",
-    "one_star": "1 hvězdička"
+    "one_star": "1 hvězdička",
+    "removed_from_list": "Odebráno ze seznamu: {count} (hodnocení už nevyhovuje filtru)",
+    "undo": "Zpět"
   },
   "culling": {
     "title": "Výběr fotografií",

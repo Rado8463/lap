@@ -9,6 +9,9 @@ export interface ToastOptions {
   type?: ToastType;
   placement?: ToastPlacement;
   duration?: number;
+  /** A button in the toast (e.g. Undo): shown with `actionLabel`, calls `onAction` and closes the toast. */
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export interface ToastItem {
@@ -17,6 +20,8 @@ export interface ToastItem {
   type: ToastType;
   placement: ToastPlacement;
   duration: number;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 const DEFAULT_DURATION: Record<ToastType, number> = {
@@ -56,6 +61,8 @@ function showToast(options: ToastOptions) {
     type,
     placement,
     duration,
+    actionLabel: options.actionLabel,
+    onAction: options.onAction,
   });
 
   window.setTimeout(() => {
