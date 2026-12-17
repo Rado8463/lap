@@ -127,17 +127,23 @@ export async function migrateUpscaledToPhotos(settings: any): Promise<{ moved: n
 // Refreshes the "upscaled" flag of the photos of a view (the query the file list uses) from the cache folder, so the
 // upscaled filter and grouping can be done by the database. Resolves to false when it could not be done.
 export async function syncUpscaledFlags(params: any): Promise<boolean> {
+  return (await syncUpscaledFlagsCount(params)) !== null;
+}
+
+// The same, resolving to how many photos of the view have an upscaled result (null when it could not be done), so that
+// a caller can tell that a result has appeared since the last time.
+export async function syncUpscaledFlagsCount(params: any): Promise<number | null> {
   const settings = useConfigStore().settings as any;
-  if (!upscalerConfigured(settings)) return false;
+  if (!upscalerConfigured(settings)) return null;
   try {
     const qualityModels = upscalerQualityModels(settings);
-    await invoke('upscale_sync_flags', {
+    const count = await invoke<number>('upscale_sync_flags', {
       params,
       fast: getUpscalerSettings(settings, false),
       quality: qualityModels.length > 0 ? qualityModels.map((model) => getUpscalerSettings(settings, true, model)) : null,
     });
-    return true;
+    return Number.isFinite(Number(count)) ? Number(count) : 0;
   } catch {
-    return false;
+    return null;
   }
 }

@@ -928,7 +928,7 @@ import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { WebviewWindow, getCurrentWebviewWindow, getAllWebviewWindows } from '@tauri-apps/api/webviewWindow';
 import { PREVIEW_WINDOW_FOCUS_RESTORED } from '@/common/previewWindow';
 import { useI18n } from 'vue-i18n';
-import { syncUpscaledFlags, upscaleResultPath } from '@/common/upscaleBadges';
+import { syncUpscaledFlagsCount, upscaleResultPath } from '@/common/upscaleBadges';
 import { upscalerConfigured } from '@/common/upscaler';
 import { openUpscaleStudio } from '@/common/upscaleStudio';
 import { useToast } from '@/common/toast';
@@ -5480,6 +5480,7 @@ let unlistenImageViewer: () => void;
 let unlistenViewerClosed: (() => void) | undefined;
 let unlistenInfoReady: (() => void) | null = null;
 let unlistenWatchChanged: (() => void) | null = null;
+let unlistenUpscaleLevel: (() => void) | null = null;
 let unlistenImageEditor: (() => void) | null = null;
 let unlistenMontage: (() => void) | null = null;
 let unlistenFaceIndexProgress: (() => void) | null = null;
@@ -5562,6 +5563,8 @@ onBeforeUnmount(() => {
   if (unlistenImageViewer) unlistenImageViewer();
   if (unlistenInfoReady) unlistenInfoReady();
   if (unlistenWatchChanged) unlistenWatchChanged();
+  if (unlistenUpscaleLevel) unlistenUpscaleLevel();
+  if (upscaleRefreshTimer) clearTimeout(upscaleRefreshTimer);
   if (unlistenImageEditor) unlistenImageEditor();
   if (unlistenLibraryTotalRefreshed) unlistenLibraryTotalRefreshed();
   if (unlistenImportFilesAdded) unlistenImportFilesAdded();
@@ -7832,11 +7835,18 @@ onMounted( async() => {
     }
     refreshLibraryTotalCount();
   });
+  // A photo got an upscaled result (Upscale studio, Image Viewer): the upscaled filter and grouping come from a flag that
+  // is refreshed only when the list is read, so a view that depends on it is read again when the number changed.
+  unlistenUpscaleLevel = await listen('upscale-level-changed', () => {
+    if (upscaleRefreshTimer) clearTimeout(upscaleRefreshTimer);
+    upscaleRefreshTimer = setTimeout(() => { void refreshForUpscaledChange(); }, 800);
+  });
   unlistenInfoReady = await listen('info-window-ready', () => { void pushInfoWindowFile(); });
   unlistenViewerClosed = await listen('image-viewer-closed', async () => {
     // photos rated in the viewer that no longer fit the rating filter leave the list now
     isImageViewerWindowOpen.value = false;
     void dropRatingMismatches();
+    if (upscaleRefreshPending) void refreshForUpscaledChange();
     if (!config.settings.activateMainOnViewerClose) return;
     const mainWin = getCurrentWebviewWindow();
     try {
@@ -9734,7 +9744,8 @@ async function getFileList(
   try {
     // The upscaled filter and grouping are done by the database from a flag that is refreshed from the cache here.
     if (!sourceContext && (currentQueryParams.value.upscaled !== -1 || effectiveGroupBy.value === GROUP.UPSCALED)) {
-      await syncUpscaledFlags(currentQueryParams.value);
+      const flagged = await syncUpscaledFlagsCount(currentQueryParams.value);
+      if (flagged !== null) upscaledFlagCount = flagged;
       if (requestId !== currentContentRequestId) return;
     }
 
@@ -12271,6 +12282,36 @@ const toggleSelectModeFavorite = async () => {
   const shouldFavorite = !Boolean(selectedItems[0].is_favorite);
   await selectModeSetFavorites(shouldFavorite);
 };
+
+// ---- A photo got an upscaled result while the list is filtered or grouped by "upscaled" ----
+let upscaledFlagCount = -1;               // photos of the view with a result, as of the last read of the list
+let upscaleRefreshTimer: any = null;
+let upscaleRefreshPending = false;
+
+async function refreshForUpscaledChange() {
+  upscaleRefreshTimer = null;
+  const params = currentQueryParams.value as any;
+  if (!params || (params.upscaled === -1 && effectiveGroupBy.value !== GROUP.UPSCALED)) return;
+  if (isLoading.value || isMapView.value) return;
+  if (isImageViewerWindowOpen.value) { upscaleRefreshPending = true; return; }   // the viewer keeps the list it was opened from
+  upscaleRefreshPending = false;
+  const viewKey = [libConfig._libraryId, libConfig.album.id, libConfig.album.folderPath, libConfig.album.selected].join('|');
+  const flagged = await syncUpscaledFlagsCount(params);
+  if (flagged === null) return;
+  const before = upscaledFlagCount;
+  upscaledFlagCount = flagged;
+  if (before < 0 || before === flagged) return;
+  if (viewKey !== [libConfig._libraryId, libConfig.album.id, libConfig.album.folderPath, libConfig.album.selected].join('|')) return;
+  // read the list again and keep the selected photo and the scroll position, like after a change of a watched folder
+  const keepFileId = Number(fileList.value[selectedItemIndex.value]?.id || 0);
+  const oldIndex = selectedItemIndex.value;
+  if (gridViewRef.value) pendingRestoreScrollTop.value = gridViewRef.value.getScrollTop();
+  await updateContent(true);
+  if (keepFileId > 0) {
+    const idx = fileList.value.findIndex((f: any) => Number(f?.id || 0) === keepFileId);
+    selectedItemIndex.value = idx >= 0 ? idx : Math.max(0, Math.min(oldIndex, fileList.value.length - 1));
+  }
+}
 
 // ---- A photo whose rating no longer fits the rating filter of the list leaves the list (with Undo) ----
 // Rating the list asks for: RATE.ALL (any stars), RATE.UNRATED, 1-5; null when the list is not filtered by rating.
