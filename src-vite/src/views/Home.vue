@@ -944,13 +944,13 @@ async function showFileInAlbum(file: any, select: boolean) {
   const folderPath = cut > 0 ? filePath.slice(0, cut) : '';
   const isRoot = !folderPath || normPath(folderPath) === normPath(String(album.path));
   // The folder record first, so the view changes only once (album, folder and its id together).
-  let folderId: number | null = null;
+  // A photo of the root folder opens that folder (only its own photos), not the album node, which also lists the
+  // photos of all subfolders; the album node is the fallback when the root folder has no record.
   let shownPath = isRoot ? String(album.path) : folderPath;
-  if (!isRoot) {
-    const result = await apiSelectFolder(albumId, folderPath);
-    folderId = result?.id ?? (Number(file.folder_id || 0) || null);
-    if (result?.path) shownPath = result.path;
-  }
+  const result = await apiSelectFolder(albumId, shownPath);
+  const folderId: number | null = result?.id ?? (Number(file.folder_id || 0) || null);
+  if (result?.path) shownPath = result.path;
+  const albumNode = isRoot && folderId === null;
   if (select) {
     contentRef.value?.requestFocusFile?.(Number(file.id || 0), { missingMessage: t('tooltip.show_in_album_hidden') });
   }
@@ -960,10 +960,10 @@ async function showFileInAlbum(file: any, select: boolean) {
   config.main.sidebarIndex = SIDEBAR.ALBUM;
   libConfig.album.id = albumId;
   libConfig.album.folderPath = shownPath;
-  libConfig.album.selected = isRoot;
+  libConfig.album.selected = albumNode;
   libConfig.album.folderId = folderId;
   libConfig.album.activateTick = Number(libConfig.album.activateTick || 0) + 1;
-  uiStore.requestCountUpdate(isRoot
+  uiStore.requestCountUpdate(albumNode
     ? { source: 'album', id: albumId }
     : { source: 'album-folder', path: shownPath });
   return true;
