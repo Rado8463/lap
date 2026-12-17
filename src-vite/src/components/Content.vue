@@ -12350,6 +12350,7 @@ async function dropRatingMismatches(): Promise<boolean> {
 
 const RATING_UNDO_MS = 8000;
 function offerRatingUndo(entries: { id: number; previous: number }[], viewKey: string) {
+  if (config.settings.ratingRemovalNotice === false) return;   // switched off in Settings: no notice, no Undo
   if (ratingUndo) clearTimeout(ratingUndo.timer);
   const undo = { entries, viewKey, timer: setTimeout(() => { if (ratingUndo === undo) ratingUndo = null; }, RATING_UNDO_MS) };
   ratingUndo = undo;

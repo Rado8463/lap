@@ -452,6 +452,9 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-shiftAdvanceMetadata-changed', (event) => {
     config.settings.shiftAdvanceMetadata = event.payload
   })
+  listen('settings-ratingRemovalNotice-changed', (event) => {
+    config.settings.ratingRemovalNotice = event.payload
+  })
   listen('settings-thumbGenerationLimit-changed', (event) => {
     config.settings.thumbGenerationLimit = event.payload
   })

@@ -2004,6 +2004,8 @@
       "zoom_step_cursor_hint": "Klávesy = a - (a tlačítka zoomu, když je kurzor nad fotkou) přibližují po krocích kolem pozice kurzoru, ne kolem středu okna.",
       "shift_advance_metadata": "Shift + hodnocení/příznak/oblíbené posune na další fotku",
       "shift_advance_metadata_hint": "Když je zapnuto, podržení Shiftu při nastavení hodnocení, příznaku nebo oblíbené položky zároveň přejde na další fotku",
+      "rating_removal_notice": "Upozornění, když fotka opustí seznam filtrovaný hodnocením",
+      "rating_removal_notice_hint": "Když změna hodnocení vyřadí fotku ze seznamu filtrovaného podle hodnocení, zobrazí se upozornění s tlačítkem Zpět (Ctrl+Z). Fotka ze seznamu zmizí v každém případě",
       "fit_no_upscale": "Nezvětšovat malé fotky",
       "fit_no_upscale_hint": "Fotky menší než obrazovka zůstanou na 100 % (skutečná velikost), místo aby se zvětšily na velikost obrazovky",
       "viewer_title_info": "Zobrazit info o fotce v názvu okna",

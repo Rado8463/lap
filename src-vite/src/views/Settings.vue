@@ -667,6 +667,15 @@
               </div>
               <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.shiftAdvanceMetadata" />
             </div>
+            <div v-if="!standaloneProcess" class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.rating_removal_notice') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.rating_removal_notice_hint') }}
+                </div>
+              </div>
+              <input type="checkbox" class="toggle toggle-sm" v-model="config.settings.ratingRemovalNotice" />
+            </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.viewer_title_info') }}</div>
@@ -3243,6 +3252,9 @@ watch(() => [config.settings.hybridDiskCache, config.settings.hybridDiskCacheAlb
 });
 watch(() => config.settings.shiftAdvanceMetadata, (value) => {
   emit('settings-shiftAdvanceMetadata-changed', value === true);
+});
+watch(() => config.settings.ratingRemovalNotice, (value) => {
+  emit('settings-ratingRemovalNotice-changed', value !== false);
 });
 watch(() => config.settings.thumbGenerationLimit, (value) => {
   if (value === '' || value === null || !Number.isFinite(Number(value))) return; // field cleared while typing

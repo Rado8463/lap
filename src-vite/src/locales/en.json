@@ -2006,6 +2006,8 @@
       "zoom_step_cursor_hint": "The = and - keys (and the zoom buttons while the cursor is over the photo) zoom in steps around the cursor position instead of the window centre.",
       "shift_advance_metadata": "Shift + rating/flag/favorite moves to next photo",
       "shift_advance_metadata_hint": "When on, holding Shift while setting a rating, flag or favorite also advances to the next photo",
+      "rating_removal_notice": "Notice when a photo leaves a rating-filtered list",
+      "rating_removal_notice_hint": "When a rating change makes a photo drop out of the list filtered by rating, show a notice with Undo (Ctrl+Z). The photo leaves the list either way",
       "fit_no_upscale": "Don't enlarge small photos",
       "fit_no_upscale_hint": "Photos smaller than the screen stay at 100 % (actual size) instead of being enlarged to fit the screen",
       "viewer_title_info": "Show photo info in window title",
