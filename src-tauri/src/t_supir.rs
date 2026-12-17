@@ -29,6 +29,9 @@ struct Worker {
     key: String,
     /// Set when Lap ends the worker on purpose: its "exit" event is then not reported (it would look like a crash).
     quiet: Arc<AtomicBool>,
+    /// The SeedVR2 model of its last job (empty: none yet / SUPIR). A worker that switches the model of the DiT can
+    /// crash (torch_cpu.dll, seen after 3B -> 7B), so another model gets a fresh worker.
+    model: String,
 }
 
 /// What it takes to start a worker.
@@ -189,7 +192,7 @@ async fn start_worker(app: &AppHandle, launch: &Launch) -> Result<Worker, String
             let _ = events.emit("supir-event", serde_json::json!({ "event": "exit", "tail": tail_text(12) }));
         }
     });
-    Ok(Worker { child, stdin, key: launch.key.clone(), quiet })
+    Ok(Worker { child, stdin, key: launch.key.clone(), quiet, model: String::new() })
 }
 
 async fn send(worker: &mut Worker, value: &serde_json::Value) -> Result<(), String> {
@@ -317,8 +320,18 @@ async fn end_worker(mut worker: Worker) {
 /// Sends a command, starting the worker first when it does not run (or runs another engine: that one is ended).
 async fn send_to_worker(app: &AppHandle, launch: &Launch, job: &serde_json::Value) -> Result<(), String> {
     let mut guard = WORKER.lock().await;
+    // the model of a SeedVR2 job (the "caption" command has a model of its own: that one does not count)
+    let model = if launch.engine == "seedvr2" && job.get("cmd").and_then(|v| v.as_str()) == Some("run") {
+        job.get("model").and_then(|v| v.as_str()).unwrap_or("").to_string()
+    } else {
+        String::new()
+    };
     let alive = match guard.as_mut() {
-        Some(worker) => worker.key == launch.key && matches!(worker.child.try_wait(), Ok(None)),
+        Some(worker) => {
+            worker.key == launch.key
+                && matches!(worker.child.try_wait(), Ok(None))
+                && (model.is_empty() || worker.model.is_empty() || worker.model == model)
+        }
         None => false,
     };
     if !alive {
@@ -328,6 +341,9 @@ async fn send_to_worker(app: &AppHandle, launch: &Launch, job: &serde_json::Valu
         *guard = Some(start_worker(app, launch).await?);
     }
     let worker = guard.as_mut().ok_or_else(|| "the worker is not running".to_string())?;
+    if !model.is_empty() {
+        worker.model = model;
+    }
     if let Err(error) = send(worker, job).await {
         *guard = None;
         return Err(error);
