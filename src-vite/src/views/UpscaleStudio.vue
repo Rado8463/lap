@@ -332,7 +332,7 @@
                 <summary class="cursor-pointer text-xs text-base-content/60">{{ $t(`upscale_studio.sv_group_${group}`) }}</summary>
                 <div class="flex flex-col gap-2 py-2">
                   <template v-for="field in svFieldsOf(group)" :key="field.key">
-                    <div v-if="!field.needs || cfg[field.needs]" class="flex items-center justify-between gap-2" :title="$t(`upscale_studio.${field.hint}`)">
+                    <div v-if="(!field.needs || cfg[field.needs]) && (!field.unless || !cfg[field.unless])" class="flex items-center justify-between gap-2" :title="$t(`upscale_studio.${field.hint}`)">
                       <span>{{ $t(`upscale_studio.${field.label}`) }}</span>
                       <input v-if="field.kind === 'number'" type="number" :min="field.min" :max="field.max" :step="field.step" class="input input-bordered input-sm w-24 text-right" v-model.number="cfg[field.key]" />
                       <select v-else-if="field.kind === 'select'" class="select select-bordered select-sm w-44" v-model="cfg[field.key]">
@@ -1359,9 +1359,11 @@ const elapsedText = computed(() => {
   const seconds = Math.max(0, Math.round((now.value - startedAt.value) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 });
+const swapBlocks = ref(0);   // BlockSwap blocks the worker chose (Auto) for the running SeedVR2 job
 const phaseText = computed(() => {
   if (stopping.value) return t('upscale_studio.phase_stopping');
-  const waiting = queue.value.length ? ` · ${t('upscale_studio.queued', { n: queue.value.length })}` : '';
+  const waiting = (swapBlocks.value > 0 ? ` · ${t('upscale_studio.swap_note', { blocks: swapBlocks.value })}` : '')
+    + (queue.value.length ? ` · ${t('upscale_studio.queued', { n: queue.value.length })}` : '');
   if (progress.total && ['sampling', 'encoding', 'decoding'].includes(phase.value)) {
     return t(`upscale_studio.phase_${phase.value}_n`, { step: progress.step + 1, total: progress.total }) + waiting;
   }
@@ -1445,6 +1447,7 @@ async function stopJob() {
 
 function finishJob() {
   job.value = null;
+  swapBlocks.value = 0;
   stopping.value = false;
   startedAt.value = 0;
   if (clock) {
@@ -1478,6 +1481,9 @@ async function onWorkerEvent(payload: any) {
   const current = job.value;
   if (!current || Number(payload.id) !== current.id) return;
   switch (payload.event) {
+    case 'swap':
+      swapBlocks.value = Number(payload.blocks) || 0;
+      break;
     case 'phase':
       phase.value = String(payload.phase || '');
       if (current.params.engine === 'seedvr2') {       // the next phase of SeedVR2 starts without a count

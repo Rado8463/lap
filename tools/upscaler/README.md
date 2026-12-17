@@ -150,4 +150,9 @@ ide o iný model: bez textových popisov a bez Describe. Potrebuje:
 - Limit veľkosti výstupu je samostatný (predvolene 26 Mpx, najviac 40 Mpx); VAE beží po dlaždiciach, takže 2^31 limit SUPIR-u
   sa neuplatňuje. Obmedzením je pamäť grafiky: pri 3840x1600 na 2x (24,6 Mpx) na RTX 3090 s fp8 bez BlockSwap pamäť nestačí,
   worker preto pri nedostatku pamäte sám zopakuje beh s BlockSwap 16 (s ním to trvá asi 90 s).
+- BlockSwap Auto (predvolené, voľba „Zvolit BlockSwap automaticky“): worker si počet odsúvaných blokov zvolí sám z veľkosti
+  výsledku (Mpx), modelu a voľnej video pamäte (`torch.cuda.mem_get_info`, počíta sa aj Photoshop). Odmerané na RTX 3090 pri
+  7B fp16: 25 Mpx potrebuje 28 blokov (24 padne), 14 Mpx asi 8, 4 Mpx žiadne; vyšší swap nie je pomalší (DiT robí jeden krok,
+  každý blok sa prenesie raz), preto sa volí s rezervou (25 Mpx = 31 blokov). Ak pamäť napriek tomu nestačí, beh sa
+  opakuje s 16, 24, 32 a 36 blokmi. Ručná hodnota ostáva po vypnutí Auto.
 - Spustený môže byť len jeden motor naraz; pri prepnutí motora sa druhý ukončí a pamäť grafiky sa uvoľní.

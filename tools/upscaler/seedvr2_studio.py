@@ -9,7 +9,7 @@ the pipes, with the same events as supir_studio.py, so the studio window handles
             {"cmd": "run", "id": 1, "photo": "in.png", "out": "out.png", "crop": [x, y, w, h] or null,
              "model": "seedvr2-7b-fp8", "scale": 2, "seed": 42, "max_mp": 26, "color_correction": "lab",
              "input_noise": 0, "latent_noise": 0, "grain": 0, "grain_size": 0.8,
-             "blocks_to_swap": 0, "swap_io": false, "dit_offload": "cpu", "vae_offload": "cpu", "tensor_offload": "cpu",
+             "swap_auto": true, "blocks_to_swap": 0, "swap_io": false, "dit_offload": "cpu", "vae_offload": "cpu", "tensor_offload": "cpu",
              "memory": 0.9, "vae_encode_tiled": true, "vae_encode_tile_size": 1024, "vae_encode_tile_overlap": 128,
              "vae_decode_tiled": true, "vae_decode_tile_size": 1024, "vae_decode_tile_overlap": 128, "tile_debug": "false",
              "attention_mode": "sdpa", "compile_dit": false, "compile_vae": false, "compile_backend": "inductor",
@@ -29,6 +29,9 @@ the pipes, with the same events as supir_studio.py, so the studio window handles
 is cut off again, at exactly the scale of the whole photo. SeedVR2 takes one step, so a preview is quick; the colour
 correction and the noise are computed for the part only, so a preview can differ a little from the same place of the
 whole result.
+
+"swap_auto" (true by default) chooses the BlockSwap blocks itself from the megapixels of the result, the model and the
+video memory that is free on the card (other programs, like Photoshop, count); "blocks_to_swap" is used when it is false.
 
 The models (DiT and VAE) stay loaded between jobs while their settings stay the same; another model, another
 BlockSwap / offload / attention / compile setting loads them again.
@@ -95,6 +98,8 @@ import inference_cli  # noqa: E402  (heavy imports happen once, here)
 
 RUNNER_CACHE: dict = {}
 LOADED_KEY: list = [None]
+LOADED_SWAP: list = [None]       # (model, blocks swapped) of the loaded models
+USED_SWAP: list = [0]            # blocks swapped by the last run (for the next try after out of memory)
 KEEP = {"dit_device", "vae_device", "dit_offload_device", "vae_offload_device", "tensor_offload_device", "compute_dtype"}
 
 
@@ -145,6 +150,7 @@ def clean() -> None:
 def forget_models() -> None:
     RUNNER_CACHE.clear()
     LOADED_KEY[0] = None
+    LOADED_SWAP[0] = None
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -170,6 +176,40 @@ def number(job: dict, key: str, default, cast=float, low=None, high=None):
 def choice(job: dict, key: str, options, default: str) -> str:
     value = str(job.get(key, default))
     return value if value in options else default
+
+
+# BlockSwap by the size of the result. Measured on an RTX 3090 (24 GB, 90 % of it for the worker), SeedVR2 7B fp16, one
+# step: the video memory of the work is about the blocks that stay on the card plus 0.72 GB per megapixel of the result
+# less 0.8 GB; 25 Mpx needed 28 blocks swapped (24 ran out of memory), 14 Mpx about 8, 4 Mpx none. More blocks swapped
+# are not slower (the DiT takes one step, every block travels once), a run out of memory is the expensive thing.
+GIB = 1024 ** 3
+SWAP_GB_PER_MP = 0.72
+SWAP_GB_FIXED = -0.8
+SWAP_MARGIN_GB = 1.5             # more blocks than the minimum measured
+SWAP_RESERVE_GB = 0.3
+MODEL_BLOCKS = {                 # model -> (blocks of the DiT, size of the weights in GiB)
+    "seedvr2-3b": (32, 6.32),
+    "seedvr2-7b": (36, 15.35),
+    "seedvr2-7b-sharp": (36, 15.35),
+    "seedvr2-7b-fp8": (36, 7.88),
+    "seedvr2-7b-sharp-fp8": (36, 7.88),
+}
+
+
+def video_memory_budget_gb(fraction: float) -> float:
+    """What the worker may use now: its share of the card, but no more than what is really free (counting the memory
+    that this process holds in its cache, it is given back)."""
+    free, total = torch.cuda.mem_get_info(0)
+    own = torch.cuda.memory_reserved(0)
+    return min(fraction * total, free + own) / GIB - SWAP_RESERVE_GB
+
+
+def auto_swap_blocks(model: str, megapixels: float, fraction: float) -> int:
+    blocks, weights_gb = MODEL_BLOCKS.get(model, (36, 15.35))
+    block_gb = weights_gb / blocks
+    work_gb = max(0.0, SWAP_GB_PER_MP * megapixels + SWAP_GB_FIXED)
+    missing_gb = weights_gb + work_gb + SWAP_MARGIN_GB - video_memory_budget_gb(fraction)
+    return max(0, min(blocks, int(math.ceil(missing_gb / block_gb))))
 
 
 def build_arguments(job: dict, source: Path, result: Path, short_side: int, long_side: int) -> list:
@@ -262,6 +302,18 @@ def run(job: dict) -> None:
     out_w, out_h = round(part.width * scale), round(part.height * scale)
     short_side, long_side = min(out_w, out_h), max(out_w, out_h)
 
+    model_name = str(job.get("model", "seedvr2-7b-fp8"))
+    if flag(job, "swap_auto", True):
+        # Auto: from the size of the result and the video memory that is free now
+        fraction_auto = number(job, "memory", 0.9, float, 0.0, 1.0) or 1.0
+        wanted = auto_swap_blocks(model_name, out_w * out_h / 1e6, fraction_auto)
+        # models loaded with enough blocks swapped already: keep that (another number would load them again)
+        if LOADED_SWAP[0] is not None and LOADED_SWAP[0][0] == model_name and wanted <= LOADED_SWAP[0][1] <= wanted + 12:
+            wanted = LOADED_SWAP[0][1]
+        job = dict(job, blocks_to_swap=wanted)
+        emit({"id": job_id, "event": "swap", "blocks": wanted})
+    USED_SWAP[0] = int(job.get("blocks_to_swap") or 0)
+
     target = Path(job["out"])
     target.parent.mkdir(parents=True, exist_ok=True)
     work = target.with_name(target.stem + ".work")
@@ -277,6 +329,7 @@ def run(job: dict) -> None:
         if LOADED_KEY[0] is None:
             emit({"id": job_id, "event": "phase", "phase": "loading"})
         LOADED_KEY[0] = key
+        LOADED_SWAP[0] = (model_name, USED_SWAP[0])
 
         fraction = number(job, "memory", 0.9, float, 0.0, 1.0)
         if torch.cuda.is_available() and 0 < fraction < 1:
@@ -344,27 +397,31 @@ def read_commands(jobs: "queue.Queue") -> None:
     jobs.put(None)
 
 
-AUTO_SWAP_BLOCKS = 16
+SWAP_STEPS = (16, 24, 32, 36)    # the tries after a run out of memory: more blocks swapped each time
 
 
 def run_with_fallback(job: dict) -> None:
-    """Runs a job; when the card runs out of memory with BlockSwap off, tries once more with BlockSwap on."""
-    retry = False
-    try:
-        run(job)
-    except Cancelled:
-        raise
-    except (Exception, SystemExit) as error:  # noqa: BLE001
-        text = (str(error) + traceback.format_exc()).lower()
-        if CANCEL.is_set() or "out of memory" not in text or int(job.get("blocks_to_swap") or 0) > 0:
+    """Runs a job; when the card runs out of memory, tries again with more BlockSwap blocks (up to all of them)."""
+    model = str(job.get("model", "seedvr2-7b-fp8"))
+    most = MODEL_BLOCKS.get(model, (36, 0))[0]
+    while True:
+        retry = None
+        try:
+            run(job)
+            return
+        except Cancelled:
             raise
-        retry = True
-    if retry:
+        except (Exception, SystemExit) as error:  # noqa: BLE001
+            text = (str(error) + traceback.format_exc()).lower()
+            if CANCEL.is_set() or "out of memory" not in text or USED_SWAP[0] >= most:
+                raise
+            retry = next((n for n in SWAP_STEPS if n > USED_SWAP[0]), most)
         # outside of the except block: the failed run's tensors are no longer held by the traceback
         forget_models()
         clean()
         emit({"id": int(job.get("id", 0)), "event": "phase", "phase": "loading"})
-        run(dict(job, blocks_to_swap=AUTO_SWAP_BLOCKS))
+        job = dict(job, swap_auto=False, blocks_to_swap=min(retry, most))
+        emit({"id": int(job.get("id", 0)), "event": "swap", "blocks": job["blocks_to_swap"], "retry": True})
 
 
 def main() -> int:

@@ -30,6 +30,7 @@ export type SvField = {
   options?: string[];
   factor?: number;             // the job gets value * factor (a percentage of memory -> a fraction)
   needs?: string;              // shown only while this boolean field (key) is on
+  unless?: string;             // shown only while this boolean field (key) is off
 };
 
 const f = (field: SvField): SvField => field;
@@ -43,7 +44,8 @@ export const SEEDVR2_FIELDS: SvField[] = [
   f({ key: 'svGrain', job: 'grain', kind: 'number', def: 0, group: 'quality', label: 'sv_grain', hint: 'sv_grain_hint', min: 0, max: 30, step: 0.5 }),
   f({ key: 'svGrainSize', job: 'grain_size', kind: 'number', def: 0.8, group: 'quality', label: 'sv_grain_size', hint: 'sv_grain_size_hint', min: 0, max: 10, step: 0.1 }),
   // memory
-  f({ key: 'svSwap', job: 'blocks_to_swap', kind: 'number', def: 0, group: 'memory', label: 'sv_swap', hint: 'sv_swap_hint', min: 0, max: 36, step: 1 }),
+  f({ key: 'svSwapAuto', job: 'swap_auto', kind: 'bool', def: true, group: 'memory', label: 'sv_swap_auto', hint: 'sv_swap_auto_hint' }),
+  f({ key: 'svSwap', job: 'blocks_to_swap', kind: 'number', def: 0, group: 'memory', label: 'sv_swap', hint: 'sv_swap_hint', min: 0, max: 36, step: 1, unless: 'svSwapAuto' }),
   f({ key: 'svSwapIo', job: 'swap_io', kind: 'bool', def: false, group: 'memory', label: 'sv_swap_io', hint: 'sv_swap_io_hint' }),
   f({ key: 'svDitOffload', job: 'dit_offload', kind: 'select', def: 'cpu', group: 'memory', label: 'sv_dit_offload', hint: 'sv_dit_offload_hint', options: ['cpu', 'none'] }),
   f({ key: 'svVaeOffload', job: 'vae_offload', kind: 'select', def: 'cpu', group: 'memory', label: 'sv_vae_offload', hint: 'sv_vae_offload_hint', options: ['cpu', 'none'] }),
@@ -110,7 +112,7 @@ export function seedvr2JobFields(params: Record<string, any>): Record<string, an
 export function seedvr2NameBase(params: Record<string, any>, seed: number): string {
   const job = seedvr2JobFields(params);
   let name = `${job.model}#${seed}`;
-  if (Number(job.blocks_to_swap) > 0) name += `~${job.blocks_to_swap}`;
+  if (!job.swap_auto && Number(job.blocks_to_swap) > 0) name += `~${job.blocks_to_swap}`;   // Auto: the blocks do not change the result
   if (Number(job.grain) > 0) name += `g${job.grain}`;
   return name;
 }
