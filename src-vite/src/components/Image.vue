@@ -3568,8 +3568,57 @@ function cancelClickZoom() {
   clickZoomTimer = null;
 }
 
-function onImageDblClick() {
+// A locked viewport is the "home" view of the photo (it takes the place of fit to screen): the zoom and position that
+// were locked, from the saved viewport of the file (library window) or from the snapshot made when it was locked.
+function getLockedHomeViewport(): { scale: number; normX: number; normY: number } | null {
+  if (!viewportLocked.value) return null;
+  const slot = activeImage.value;
+  const width = imageSize.value[slot].width;
+  const saved = standaloneViewer.value ? null : getSavedViewport(imageFilePath.value[slot]);
+  if (saved && width > 0) {
+    const widthRatio = saved.sourceWidth > 0 ? saved.sourceWidth / width : 1;
+    return {
+      scale: (saved.displayScale * widthRatio) / (window.devicePixelRatio || 1),
+      normX: saved.normX,
+      normY: saved.normY,
+    };
+  }
+  return lockedSnapshot ? { ...lockedSnapshot } : null;
+}
+
+function isAtLockedHome(home: { scale: number; normX: number; normY: number }): boolean {
+  const slot = activeImage.value;
+  const state = getViewportState();
+  if (!(home.scale > 0) || Math.abs(state.scale / home.scale - 1) > 0.01) return false;
+  const size = imageSize.value[slot];
+  return Math.abs(state.normX - home.normX) * size.width * state.scale < 4
+    && Math.abs(state.normY - home.normY) * size.height * state.scale < 4;
+}
+
+// Double click with a locked viewport (input left free): from the locked view to 100 % under the cursor, from any
+// other zoom or position back to the locked view. Returns false when it does not apply.
+function lockedViewportDblClick(event: MouseEvent): boolean {
+  if (!viewportLocked.value || config.settings.viewportLockMode !== 1 || props.isSlideShow) return false;
+  if (!(imageSize.value[activeImage.value].width > 0)) return false;
+  const home = getLockedHomeViewport();
+  if (!home) return false;
+  const actual = getActualSizeScale();
+  startLoupeAnimation();
+  if (!isAtLockedHome(home)) {
+    applyViewportState(home);
+  } else if (Math.abs(home.scale / actual - 1) < 0.01) {
+    // The locked view is 100 % itself: the other view is fit to screen.
+    zoomFit();
+    if (!props.isZoomFit) emit('update:isZoomFit', true);
+  } else {
+    zoomImage(event.clientX - containerPos.value.x, event.clientY - containerPos.value.y, actual, true);
+  }
+  return true;
+}
+
+function onImageDblClick(event?: MouseEvent) {
   cancelClickZoom();
+  if (event && lockedViewportDblClick(event)) return;
   toggleZoomFit();
 }
 
@@ -3624,9 +3673,13 @@ function startLoupeTimer(event: MouseEvent) {
 }
 
 function beginLoupe() {
-  if (!isDraggingImage.value || loupeSaved || viewportInputBlocked.value) return;
-  // The loupe is only for a picture shown whole; an already zoomed picture is just panned.
-  if (!isWholePictureVisible()) return;
+  if (!isDraggingImage.value || loupeSaved) return;
+  // With a locked viewport that blocks zoom and pan input, the locked view takes the place of fit to screen: the
+  // loupe works there (dragging has no other job). Otherwise it is only for a picture shown whole; an already
+  // zoomed picture is just panned.
+  const lockedLoupe = viewportInputBlocked.value && !!getLockedHomeViewport();
+  if (viewportInputBlocked.value && !lockedLoupe) return;
+  if (!lockedLoupe && !isWholePictureVisible()) return;
   const index = activeImage.value;
   const target = getActualSizeScale();
   const current = scale.value[index];
@@ -3892,7 +3945,17 @@ function exceedsContainer(scaled: number, available: number): boolean {
 const updateDragPosition = () => {
   const event = latestMouseEvent.value;
   if (!event || !isDraggingImage.value) return;
-  if (viewportInputBlocked.value) { animationFrameId = null; return; }
+  if (viewportInputBlocked.value && !loupeSaved) {
+    // The locked view stands for fit to screen: dragging from it jumps to 100 % (same as the drag loupe at fit).
+    if (config.settings.fitDragLoupe !== false && !props.isSlideShow
+      && Math.hypot(event.clientX - loupeStart.x, event.clientY - loupeStart.y) >= LOUPE_MOVE_TOLERANCE) {
+      cancelLoupeTimer();
+      beginLoupe();
+      if (loupeSaved) lastMousePosition.value = { x: event.clientX, y: event.clientY };
+    }
+    animationFrameId = null;
+    return;
+  }
 
   const imgIndex = activeImage.value;
   const scaleVal = scale.value[imgIndex];
