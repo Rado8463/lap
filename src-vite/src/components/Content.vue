@@ -12302,15 +12302,10 @@ async function refreshForUpscaledChange() {
   upscaledFlagCount = flagged;
   if (before < 0 || before === flagged) return;
   if (viewKey !== [libConfig._libraryId, libConfig.album.id, libConfig.album.folderPath, libConfig.album.selected].join('|')) return;
-  // read the list again and keep the selected photo and the scroll position, like after a change of a watched folder
-  const keepFileId = Number(fileList.value[selectedItemIndex.value]?.id || 0);
-  const oldIndex = selectedItemIndex.value;
-  if (gridViewRef.value) pendingRestoreScrollTop.value = gridViewRef.value.getScrollTop();
+  // read the list again; the focused photo is found again by its id (also in a grouped list, where it may have moved to
+  // another group) and scrolled into view, like after a conversion
+  rememberFocusedFileForPresentationRefresh();
   await updateContent(true);
-  if (keepFileId > 0) {
-    const idx = fileList.value.findIndex((f: any) => Number(f?.id || 0) === keepFileId);
-    selectedItemIndex.value = idx >= 0 ? idx : Math.max(0, Math.min(oldIndex, fileList.value.length - 1));
-  }
 }
 
 // ---- A photo whose rating no longer fits the rating filter of the list leaves the list (with Undo) ----
@@ -12374,15 +12369,9 @@ async function dropRatingMismatches(): Promise<boolean> {
   if (gone.length === 0) return false;
   const viewKey = ratingViewKey();
   if (!removeDeletedRows(new Set(gone.map(item => item.id)))) {
-    // grouped / not fully loaded list: reload it and keep the selected photo
-    const keepFileId = Number(fileList.value[selectedItemIndex.value]?.id || 0);
-    const oldIndex = selectedItemIndex.value;
-    if (gridViewRef.value) pendingRestoreScrollTop.value = gridViewRef.value.getScrollTop();
+    // grouped / not fully loaded list: reload it and find the focused photo again
+    rememberFocusedFileForPresentationRefresh();
     await updateContent(true);
-    if (keepFileId > 0) {
-      const idx = fileList.value.findIndex((f: any) => Number(f?.id || 0) === keepFileId);
-      selectedItemIndex.value = idx >= 0 ? idx : Math.max(0, Math.min(oldIndex, fileList.value.length - 1));
-    }
   }
   void refreshLibraryTotalCount();
   offerRatingUndo(gone, viewKey);
@@ -12447,14 +12436,8 @@ async function undoRatingRemoval() {
     }
   }
   if (!inserted) {
-    const keepFileId = Number(fileList.value[selectedItemIndex.value]?.id || 0);
-    const oldIndex = selectedItemIndex.value;
-    if (gridViewRef.value) pendingRestoreScrollTop.value = gridViewRef.value.getScrollTop();
+    rememberFocusedFileForPresentationRefresh();
     await updateContent(true);
-    if (keepFileId > 0) {
-      const idx = fileList.value.findIndex((f: any) => Number(f?.id || 0) === keepFileId);
-      selectedItemIndex.value = idx >= 0 ? idx : Math.max(0, Math.min(oldIndex, fileList.value.length - 1));
-    }
   }
   void refreshLibraryTotalCount();
 }
