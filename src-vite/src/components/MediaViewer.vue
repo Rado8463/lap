@@ -1757,6 +1757,9 @@ const rotateView = (delta = 90) => mediaRef.value?.rotateView(delta);
 const togglePlay = () => mediaRef.value?.togglePlay?.();
 const getViewportState = () => mediaRef.value?.getViewportState?.();
 const applyViewportState = (viewport: any, silent = false) => mediaRef.value?.applyViewportState?.(viewport, silent);
+const getPanAxes = (): { x: boolean; y: boolean } => mediaRef.value?.getPanAxes?.() ?? { x: false, y: false };
+const panBy = (dx: number, dy: number, instant = true): boolean => !!mediaRef.value?.panBy?.(dx, dy, instant);
+const endKeyboardPan = () => mediaRef.value?.endKeyboardPan?.();
 const saveViewport = () => mediaRef.value?.saveViewport?.();
 const clearSavedViewport = () => mediaRef.value?.clearSavedViewport?.();
 const toggleSavedViewport = () => mediaRef.value?.toggleSavedViewport?.();
@@ -2000,6 +2003,9 @@ defineExpose({
   cycleRawPreview: () => !isLivePhotoPlaying.value && mediaRef.value?.cycleRawPreview?.(),
   getViewportState,
   applyViewportState,
+  getPanAxes,
+  panBy,
+  endKeyboardPan,
   saveViewport,
   clearSavedViewport,
   toggleSavedViewport,

@@ -106,7 +106,11 @@ export type ShortcutActionId =
   | 'view.backgroundMediumGray'
   | 'view.backgroundLightGray'
   | 'view.backgroundWhite'
-  | 'view.togglePane';
+  | 'view.togglePane'
+  | 'view.panLeft'
+  | 'view.panRight'
+  | 'view.panUp'
+  | 'view.panDown';
 
 export type ShortcutModifier = 'ctrl' | 'meta' | 'alt' | 'shift' | 'cmdOrCtrl';
 
@@ -564,12 +568,34 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   {
     id: 'view.zoomInDirectional',
     contexts: ['image-viewer'],
-    defaultBindings: [{ key: 'ArrowUp', label: '↑' }],
+    defaultBindings: [],
   },
   {
     id: 'view.zoomOutDirectional',
     contexts: ['image-viewer'],
-    defaultBindings: [{ key: 'ArrowDown', label: '↓' }],
+    defaultBindings: [],
+  },
+  // Arrow keys move a zoomed photo (only along an axis where it is bigger than the window); Shift moves faster.
+  // Left/right keep paging through photos while the whole photo is visible.
+  {
+    id: 'view.panLeft',
+    contexts: ['image-viewer'],
+    defaultBindings: [{ key: 'ArrowLeft', allowShift: true, label: '←' }],
+  },
+  {
+    id: 'view.panRight',
+    contexts: ['image-viewer'],
+    defaultBindings: [{ key: 'ArrowRight', allowShift: true, label: '→' }],
+  },
+  {
+    id: 'view.panUp',
+    contexts: ['image-viewer'],
+    defaultBindings: [{ key: 'ArrowUp', allowShift: true, label: '↑' }],
+  },
+  {
+    id: 'view.panDown',
+    contexts: ['image-viewer'],
+    defaultBindings: [{ key: 'ArrowDown', allowShift: true, label: '↓' }],
   },
   {
     id: 'view.zoomFit',

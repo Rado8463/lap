@@ -790,6 +790,8 @@ onMounted(async() => {
   appWindow.setFocus();
   applyViewerScale(Number(config.settings.scale || 1));
   window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('keyup', handlePanKeyUp);
+  window.addEventListener('blur', stopPanLoop);
   window.addEventListener('keydown', handleVideoSpaceKeyDown, true);
   window.addEventListener('resize', handleResize);
 
@@ -1042,6 +1044,9 @@ onMounted(async() => {
 onUnmounted(() => {
   followViewport.value = null;
   window.removeEventListener('keydown', handleKeyDown);
+  window.removeEventListener('keyup', handlePanKeyUp);
+  window.removeEventListener('blur', stopPanLoop);
+  if (panFrame) cancelAnimationFrame(panFrame);
   window.removeEventListener('keydown', handleVideoSpaceKeyDown, true);
   window.removeEventListener('resize', handleResize);
   document.documentElement.style.fontSize = '';
@@ -1441,6 +1446,8 @@ function handleKeyDown(event: KeyboardEvent) {
     return;
   }
 
+  if (!isEditingText && handlePanKeyDown(event)) return;
+
   const matchedAction = getMatchedViewAction(event);
   if (matchedAction === 'view.closeEnter' && (isEditingText || event.repeat)) return;
   if (matchedAction) {
@@ -1574,6 +1581,85 @@ const viewActionOrder: ShortcutActionId[] = [
   'view.close',
   'view.closeEnter',
 ];
+
+// ---- Arrow keys move a zoomed photo ----
+// A short press moves it by a small step; when the key is held, after a short delay the speed grows smoothly
+// (own requestAnimationFrame loop, not the key repeat of the system). Shift = faster. Only along an axis where the
+// photo is bigger than the window, otherwise the key keeps its other job (left/right: previous/next photo).
+const PAN_ACTIONS: Array<{ actionId: ShortcutActionId; dx: number; dy: number }> = [
+  { actionId: 'view.panLeft', dx: -1, dy: 0 },
+  { actionId: 'view.panRight', dx: 1, dy: 0 },
+  { actionId: 'view.panUp', dx: 0, dy: -1 },
+  { actionId: 'view.panDown', dx: 0, dy: 1 },
+];
+const PAN_STEP_RATIO = 0.05;       // one tap: 5 % of the window size
+const PAN_HOLD_DELAY_MS = 250;     // held key: smooth movement starts after this
+const PAN_SPEED_MIN = 300;         // px/s at the start of the smooth movement
+const PAN_SPEED_MAX = 2000;        // px/s after PAN_RAMP_MS
+const PAN_RAMP_MS = 1000;
+const PAN_FAST = 3;                // Shift multiplier
+const panHeld = new Map<string, { dx: number; dy: number; since: number }>();   // by event.code
+let panPane: Pane = 'left';
+let panFast = false;
+let panFrame = 0;
+let panLastTime = 0;
+
+function handlePanKeyDown(event: KeyboardEvent): boolean {
+  const action = PAN_ACTIONS.find(({ actionId }) => matchesShortcut(actionId, event, shortcutPlatform));
+  if (!action) return false;
+  const pane = panHeld.size > 0 ? panPane : getActivePane();
+  const viewer = getViewerRef(pane);
+  const axes = viewer?.getPanAxes?.();
+  if (!axes || (action.dx && !axes.x) || (action.dy && !axes.y)) return false;   // the whole photo is visible
+  event.preventDefault();
+  panFast = event.shiftKey;
+  if (event.repeat || panHeld.has(event.code)) return true;                       // our own loop does the repeating
+  panPane = pane;
+  panHeld.set(event.code, { dx: action.dx, dy: action.dy, since: performance.now() });
+  viewer.panBy?.(action.dx * window.innerWidth * PAN_STEP_RATIO * (panFast ? PAN_FAST : 1),
+    action.dy * window.innerHeight * PAN_STEP_RATIO * (panFast ? PAN_FAST : 1));
+  startPanLoop();
+  return true;
+}
+
+function handlePanKeyUp(event: KeyboardEvent) {
+  panFast = event.shiftKey;
+  if (panHeld.delete(event.code) && panHeld.size === 0) stopPanLoop();
+}
+
+function startPanLoop() {
+  if (panFrame) return;
+  panLastTime = performance.now();
+  panFrame = requestAnimationFrame(panTick);
+}
+
+function stopPanLoop() {
+  panHeld.clear();
+  if (panFrame) cancelAnimationFrame(panFrame);
+  panFrame = 0;
+  getViewerRef(panPane)?.endKeyboardPan?.();
+}
+
+function panTick(now: number) {
+  panFrame = 0;
+  if (panHeld.size === 0) return;
+  const dt = Math.min(now - panLastTime, 100) / 1000;
+  panLastTime = now;
+  let dx = 0;
+  let dy = 0;
+  for (const key of panHeld.values()) {
+    const held = now - key.since - PAN_HOLD_DELAY_MS;
+    if (held <= 0) continue;
+    const speed = PAN_SPEED_MIN + (PAN_SPEED_MAX - PAN_SPEED_MIN) * Math.min(1, held / PAN_RAMP_MS);
+    dx += key.dx * speed * dt;
+    dy += key.dy * speed * dt;
+  }
+  if (dx || dy) {
+    const mul = panFast ? PAN_FAST : 1;
+    getViewerRef(panPane)?.panBy?.(dx * mul, dy * mul);
+  }
+  panFrame = requestAnimationFrame(panTick);
+}
 
 function getMatchedViewAction(event: KeyboardEvent) {
   if (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {

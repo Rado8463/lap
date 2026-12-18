@@ -4511,6 +4511,41 @@ function applyViewportState(viewport: { scale?: number; normX?: number; normY?: 
   }
 }
 
+// Keyboard panning (arrow keys): which axes of the photo overflow the window (only those can be moved).
+function getPanAxes(): { x: boolean; y: boolean } {
+  const imgIndex = activeImage.value;
+  const rotated = imageSizeRotated.value[imgIndex];
+  const scaleVal = scale.value[imgIndex];
+  const container = containerSize.value;
+  if (!rotated || !container) return { x: false, y: false };
+  return {
+    x: Math.floor(rotated.width * scaleVal) > container.width,
+    y: Math.floor(rotated.height * scaleVal) > container.height,
+  };
+}
+
+// Moves the view over the photo by dx/dy screen pixels (positive: right/down, like scrolling). Returns true when
+// the photo really moved (false at the edge or when the axis does not overflow).
+function panBy(dx: number, dy: number, instant = true): boolean {
+  const axes = getPanAxes();
+  const moveX = axes.x ? dx : 0;
+  const moveY = axes.y ? dy : 0;
+  if (!moveX && !moveY) return false;
+  const pos = position.value[activeImage.value];
+  const beforeX = pos.x;
+  const beforeY = pos.y;
+  if (instant) noTransition.value = true;
+  pos.x -= moveX;
+  pos.y -= moveY;
+  clampPosition(true);
+  return Math.abs(pos.x - beforeX) > 0.01 || Math.abs(pos.y - beforeY) > 0.01;
+}
+
+function endKeyboardPan() {
+  if (!noTransition.value) return;
+  requestAnimationFrame(() => { noTransition.value = false; });
+}
+
 // Ensure image stays within container
 function clampPosition(force: boolean = false) {
   // Skip clamping during horizontal swipe to avoid jitter
@@ -5167,6 +5202,9 @@ defineExpose({
   rotateView,
   getViewportState,
   applyViewportState,
+  getPanAxes,
+  panBy,
+  endKeyboardPan,
   saveViewport,
   clearSavedViewport,
   toggleSavedViewport,
