@@ -545,7 +545,7 @@ if (isMainWindow || standaloneViewer.value) {
   listen('settings-autoRescanOnOpen-changed', (event) => {
     config.settings.autoRescanOnOpen = event.payload
   })
-  for (const key of ['accentColor', 'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'viewportLockCarry', 'viewportLockMode', 'infoTipSeparateBoxes', 'infoTipZoomDecimal', 'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed', 'thumbInnerZoom', 'thumbEnlargePct', 'thumbHoverEnlargePct', 'aiSearchEnabled', 'detectMotionPhotos', 'focusGridAfterAlbumClick', 'showLibrarySidebar', 'showSmartAlbumSidebar', 'showLocationSidebar', 'showCameraSidebar']) {
+  for (const key of ['accentColor', 'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'panKeyStepPct', 'viewportLockCarry', 'viewportLockMode', 'infoTipSeparateBoxes', 'infoTipZoomDecimal', 'flickPan', 'flickStrengthPct', 'flickSpeedPct', 'flickPower', 'flickWindowMs', 'flickHalfLifeMs', 'flickStaleMs', 'flickMinSpeed', 'thumbInnerZoom', 'thumbEnlargePct', 'thumbHoverEnlargePct', 'aiSearchEnabled', 'detectMotionPhotos', 'focusGridAfterAlbumClick', 'showLibrarySidebar', 'showSmartAlbumSidebar', 'showLocationSidebar', 'showCameraSidebar']) {
     listen(`settings-${key}-changed`, (event) => {
       config.settings[key] = event.payload
     })

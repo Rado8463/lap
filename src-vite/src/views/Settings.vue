@@ -639,6 +639,15 @@
             </div>
             <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.image_view.pan_key_step') }}</div>
+                <div class="text-xs text-base-content/30">
+                  {{ $t('settings.image_view.pan_key_step_hint') }}
+                </div>
+              </div>
+              <input type="number" min="0.5" max="25" step="0.5" class="input input-bordered input-sm w-24 text-right" v-model.number="config.settings.panKeyStepPct" />
+            </div>
+            <div class="flex items-center justify-between px-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.image_view.viewport_lock_mode') }}</div>
                 <div class="text-xs text-base-content/30">
                   {{ $t('settings.image_view.viewport_lock_mode_hint') }}
@@ -3164,6 +3173,9 @@ watch(() => config.settings.clickToZoom, (newValue) => {
 });
 watch(() => config.settings.clickToZoomDelayMs, (newValue) => {
   emit('settings-clickToZoomDelayMs-changed', Number(newValue) || 0);
+});
+watch(() => config.settings.panKeyStepPct, (newValue) => {
+  emit('settings-panKeyStepPct-changed', Number(newValue) || 2);
 });
 watch(() => config.settings.viewportLockMode, (newValue) => {
   emit('settings-viewportLockMode-changed', Number(newValue) === 1 ? 1 : 0);

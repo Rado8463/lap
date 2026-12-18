@@ -2003,6 +2003,8 @@
       "click_to_zoom_hint": "Klik na fotku přiblíží o jeden krok kolem místa kliknutí; Ctrl+klik oddálí o jeden krok. Dvojklik dál přepíná mezi přizpůsobením a 100 %.",
       "click_to_zoom_delay": "Zpoždění kliknutí (ms)",
       "click_to_zoom_delay_hint": "Jak dlouho se po kliknutí čeká na případný druhý klik (dvojklik). 0 přiblíží okamžitě, ale dvojklik pak přiblíží dvakrát.",
+      "pan_key_step": "Krok šipky (%)",
+      "pan_key_step_hint": "O kolik se přiblížená fotka posune jedním stisknutím šipky, v % velikosti okna. Při držení klávesy se posouvá plynule a rychleji.",
       "zoom_step_cursor": "Zoom po krocích kolem kurzoru",
       "zoom_step_cursor_hint": "Klávesy = a - (a tlačítka zoomu, když je kurzor nad fotkou) přibližují po krocích kolem pozice kurzoru, ne kolem středu okna.",
       "shift_advance_metadata": "Shift + hodnocení/příznak/oblíbené posune na další fotku",

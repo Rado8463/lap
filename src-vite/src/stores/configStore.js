@@ -268,6 +268,7 @@ export const useConfigStore = defineStore('configStore', {
       viewportLockCarry: false,  // a locked viewport stays locked (and is carried) when moving to an image without its own saved viewport
       clickToZoomStandaloneInit: false,   // the standalone viewer has switched click to zoom on once (30 ms delay)
       infoTipStandaloneInit: false,       // the standalone viewer has set its info tooltip defaults once (separate boxes, flags on line 3)
+      panKeyStepPct: 2,          // one tap of an arrow key moves a zoomed photo by this % of the window size
       clickToZoomDelayMs: 250,   // wait this long (ms) after a click so a double click can be recognised (0 = zoom immediately)
       mouseWheelMode: 1,         // 0: previous/next, 1: zoom in/out (default)
       slideShowInterval: 1,      // slide show interval in seconds [1, 3, 5, 10, 30, 60]

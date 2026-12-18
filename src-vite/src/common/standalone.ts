@@ -29,7 +29,7 @@ export function standaloneMark(stage: string) {
 // Settings the standalone viewer remembers between launches (`standalone-settings.json` in the Lap data folder).
 // Everything else starts from the defaults coded in main.js on every launch.
 export const STANDALONE_SAVED_KEYS = [
-  'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'panBeyondEdges', 'mouseWheelMode', 'fitNoUpscale',
+  'zoomStepAtCursor', 'clickToZoom', 'clickToZoomDelayMs', 'panKeyStepPct', 'panBeyondEdges', 'mouseWheelMode', 'fitNoUpscale',
   'viewportLockCarry', 'viewportLockMode', 'hybridFilter', 'hybridSharpness', 'hybridTileSharpness', 'zoomPixelated', 'hideCursorIdle', 'toolbarIconsOnlyPinned', 'toolbarHideOnLoupe', 'toolbarIconsShadow', 'toolbarIconsAdaptive', 'toolbarSelectedNoBackground', 'toolbarToneThemeBelow', 'toolbarToneBlackFrom', 'toolbarToneDarkGreyFrom', 'toolbarToneDarkGreyColor', 'standaloneSettingsWindow',
   'externalApps',
   'upscaleStudioOutDir', 'upscaleSupirDir',

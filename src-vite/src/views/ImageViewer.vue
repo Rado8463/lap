@@ -1592,7 +1592,10 @@ const PAN_ACTIONS: Array<{ actionId: ShortcutActionId; dx: number; dy: number }>
   { actionId: 'view.panUp', dx: 0, dy: -1 },
   { actionId: 'view.panDown', dx: 0, dy: 1 },
 ];
-const PAN_STEP_RATIO = 0.05;       // one tap: 5 % of the window size
+function panStepRatio(): number {      // one tap: this part of the window size (setting, default 2 %)
+  const pct = Number(config.settings.panKeyStepPct);
+  return Math.min(Math.max(Number.isFinite(pct) && pct > 0 ? pct : 2, 0.1), 50) / 100;
+}
 const PAN_HOLD_DELAY_MS = 250;     // held key: smooth movement starts after this
 const PAN_SPEED_MIN = 300;         // px/s at the start of the smooth movement
 const PAN_SPEED_MAX = 2000;        // px/s after PAN_RAMP_MS
@@ -1616,8 +1619,8 @@ function handlePanKeyDown(event: KeyboardEvent): boolean {
   if (event.repeat || panHeld.has(event.code)) return true;                       // our own loop does the repeating
   panPane = pane;
   panHeld.set(event.code, { dx: action.dx, dy: action.dy, since: performance.now() });
-  viewer.panBy?.(action.dx * window.innerWidth * PAN_STEP_RATIO * (panFast ? PAN_FAST : 1),
-    action.dy * window.innerHeight * PAN_STEP_RATIO * (panFast ? PAN_FAST : 1));
+  viewer.panBy?.(action.dx * window.innerWidth * panStepRatio() * (panFast ? PAN_FAST : 1),
+    action.dy * window.innerHeight * panStepRatio() * (panFast ? PAN_FAST : 1));
   startPanLoop();
   return true;
 }
