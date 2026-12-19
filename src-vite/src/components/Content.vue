@@ -11628,6 +11628,26 @@ function indexAfterRemoval(oldList: any[], oldIndex: number, isRemoved: (file: a
   return Math.max(0, Math.min(idx, remainingLength - 1));
 }
 
+// Grouped list: the deleted photos leave the list in place (the selection stays on the photo that takes their
+// place) and the groups are rebuilt without clearing the list, so an open viewer never sees an empty or reset list.
+async function removeDeletedGroupedRows(deleted: Set<number>, deletedFiles: any[]) {
+  if (!groupedModeActive.value || isMapView.value || isLoading.value || tempViewMode.value !== 'none') return false;
+  if (config.main.sidebarIndex === SIDEBAR.SEARCH) return false;
+  const previousRows = fileList.value;
+  const oldIndex = selectedItemIndex.value;
+  const remaining = previousRows.filter(file => !deleted.has(Number(file?.id)));
+  // Unloaded positions have no file IDs and cannot be shifted safely.
+  if (previousRows.length - remaining.length !== deleted.size) return false;
+  for (const file of deletedFiles) clearCachedThumbnailDataUrl(file.id, config.settings.thumbnailSize);
+  fileInfoRevision.value++;
+  for (const id of deleted) selectedFileIds.delete(id);
+  fileList.value = remaining;
+  totalFileCount.value = remaining.length;
+  selectedItemIndex.value = indexAfterRemoval(previousRows, oldIndex, file => deleted.has(Number(file?.id)), remaining.length);
+  await refreshGroupedRowsAfterDelete([...deleted]);
+  return true;
+}
+
 function removeDeletedRows(deleted: Set<number>) {
   if (groupedModeActive.value || isMapView.value || isLoading.value) return false;
   const oldIndex = selectedItemIndex.value;
@@ -11739,6 +11759,9 @@ async function executeFileDeletion(plan: NonNullable<typeof fileDeletePlan.value
       try {
         const updatedFiles = files.filter(file => deleted.has(file.id) || (file.companion && deleted.has(file.companion.id)));
         if (applyToCurrentView && updatedFiles.every(file => !file.companion) && removeDeletedRows(deleted)) {
+          retryRequest = currentContentRequestId;
+        } else if (applyToCurrentView && updatedFiles.every(file => !file.companion) && !selectMode.value
+          && await removeDeletedGroupedRows(deleted, updatedFiles)) {
           retryRequest = currentContentRequestId;
         } else if (applyToCurrentView) {
           const focusedPair = updatedFiles.find(file => file.id === focused?.id);
