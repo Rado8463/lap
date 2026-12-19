@@ -11674,6 +11674,13 @@ function removeDeletedRows(deleted: Set<number>) {
   return true;
 }
 
+async function waitForContentLoaded(timeoutMs = 15000) {
+  const startedAt = Date.now();
+  while ((!contentReady.value || isLoading.value) && Date.now() - startedAt < timeoutMs) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+
 async function executeFileDeletion(plan: NonNullable<typeof fileDeletePlan.value>) {
   const { files, libraryId, requestId } = plan;
   const permanently = deletePermanently.value;
@@ -11727,6 +11734,9 @@ async function executeFileDeletion(plan: NonNullable<typeof fileDeletePlan.value
           const refresh = updateContent(true);
           retryRequest = currentContentRequestId;
           await refresh;
+          // updateContent returns before the list is loaded (the list is empty until then): the viewer is told the
+          // count of the photos only when the reloaded list is there, else it would show "No files found".
+          await waitForContentLoaded();
         }
         await refreshFolderSidebarCounts(updatedFiles.map(file => getFolderPath(file.file_path)));
         await refreshAffectedAlbums([...new Set(updatedFiles.map(file => Number(file.album_id || 0)))]);
