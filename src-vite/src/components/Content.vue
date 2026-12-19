@@ -7940,6 +7940,14 @@ onMounted( async() => {
           }
           break;
         }
+        // The photo shown in the viewer is the focused one of the main window too: whatever the grid had selected,
+        // the reloaded list continues from the place of the deleted photo.
+        viewerDeleteFileId = deleteId;
+        if (selectedItemIndex.value !== deleteIndex) {
+          suppressImageViewerSync = true;
+          selectedItemIndex.value = deleteIndex;
+          void nextTick(() => { suppressImageViewerSync = false; });
+        }
         void openFileDeletion((event.payload as any).permanently ? 'permanent' : 'trash',
           { file: fileList.value[deleteIndex], confirmed: true });
         break;
@@ -11674,6 +11682,17 @@ function removeDeletedRows(deleted: Set<number>) {
   return true;
 }
 
+let viewerDeleteFileId = 0;   // the photo whose deletion was requested in the Image Viewer
+
+// The reloaded list moves the selection to the photo next to the deleted one (async); the viewer is told afterwards,
+// so the selection does not jump under the photo it was just asked to show.
+async function waitForFocusRestored(timeoutMs = 4000) {
+  const startedAt = Date.now();
+  while ((pendingFocusedFileId || isRestoringFocusedFile) && Date.now() - startedAt < timeoutMs) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+
 async function waitForContentLoaded(timeoutMs = 15000) {
   const startedAt = Date.now();
   while ((!contentReady.value || isLoading.value) && Date.now() - startedAt < timeoutMs) {
@@ -11692,13 +11711,15 @@ async function executeFileDeletion(plan: NonNullable<typeof fileDeletePlan.value
       toast.warning(t('info_panel.selection_load_failed'));
       return;
     }
-    const index = selectedItemIndex.value;
-    const focused = fileList.value[index];
-    const nearby = [fileList.value[index + 1], fileList.value[index - 1]].filter(isRealFileItem);
     // where the deleted photo was in the list: an open viewer goes on with the photo that takes its place
     const deletedPosition = files.length === 1
       ? fileList.value.findIndex(item => isRealFileItem(item) && Number(item.id) === Number(files[0].id))
       : -1;
+    const fromViewer = files.length === 1 && viewerDeleteFileId > 0 && Number(files[0].id) === viewerDeleteFileId;
+    viewerDeleteFileId = 0;
+    const index = fromViewer && deletedPosition >= 0 ? deletedPosition : selectedItemIndex.value;
+    const focused = fileList.value[index];
+    const nearby = [fileList.value[index + 1], fileList.value[index - 1]].filter(isRealFileItem);
     const result = await batchDeleteFiles(
       files.map(file => ({ fileId: file.id, filePath: file.file_path })),
       permanently,
@@ -11741,6 +11762,7 @@ async function executeFileDeletion(plan: NonNullable<typeof fileDeletePlan.value
           // updateContent returns before the list is loaded (the list is empty until then): the viewer is told the
           // count of the photos only when the reloaded list is there, else it would show "No files found".
           await waitForContentLoaded();
+          await waitForFocusRestored();
         }
         await refreshFolderSidebarCounts(updatedFiles.map(file => getFolderPath(file.file_path)));
         await refreshAffectedAlbums([...new Set(updatedFiles.map(file => Number(file.album_id || 0)))]);
