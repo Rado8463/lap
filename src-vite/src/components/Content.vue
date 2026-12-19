@@ -7877,7 +7877,22 @@ onMounted( async() => {
             ensureGroupedFileAtIndex(requestIndex);
           }
           if (!isRealFileItem(fileList.value[requestIndex])) {
-            await fetchDataRange(requestIndex, requestIndex + 2);
+            if (groupedModeActive.value) {
+              // The viewer asks for a photo number, the grouped list is loaded by rows (group headers count too):
+              // after a deletion the list is reloaded and the photo to show may not be loaded yet.
+              const rowIndex = getGroupedRowIndexForFileIndex(requestIndex);
+              const from = rowIndex >= 0 ? rowIndex : requestIndex;
+              await fetchGroupedRowsRange(from, from + 3);
+              ensureGroupedFileAtIndex(requestIndex);
+              // the chunk may already be on its way (the reload after the deletion): wait for it for a moment
+              for (let attempt = 0; attempt < 12 && !isRealFileItem(fileList.value[requestIndex]); attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 150));
+                if (!ensureGroupedFileAtIndex(requestIndex)) await fetchGroupedRowsRange(from, from + 3);
+                ensureGroupedFileAtIndex(requestIndex);
+              }
+            } else {
+              await fetchDataRange(requestIndex, requestIndex + 2);
+            }
           }
           // Reflect the viewer's navigation in the main-window selection so the
           // grid highlight/scroll follows the image being viewed.
