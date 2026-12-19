@@ -11695,6 +11695,10 @@ async function executeFileDeletion(plan: NonNullable<typeof fileDeletePlan.value
     const index = selectedItemIndex.value;
     const focused = fileList.value[index];
     const nearby = [fileList.value[index + 1], fileList.value[index - 1]].filter(isRealFileItem);
+    // where the deleted photo was in the list: an open viewer goes on with the photo that takes its place
+    const deletedPosition = files.length === 1
+      ? fileList.value.findIndex(item => isRealFileItem(item) && Number(item.id) === Number(files[0].id))
+      : -1;
     const result = await batchDeleteFiles(
       files.map(file => ({ fileId: file.id, filePath: file.file_path })),
       permanently,
@@ -11755,6 +11759,8 @@ async function executeFileDeletion(plan: NonNullable<typeof fileDeletePlan.value
       void tauriEmit('files-deleted', {
         source: 'content', fileIds: [...deleted], compareFileCount,
         fileCount: fileList.value.length, selectedIndex: selectedItemIndex.value,
+        showIndex: deletedPosition >= 0 && fileList.value.length > 0
+          ? Math.min(deletedPosition, fileList.value.length - 1) : -1,
       });
     }
     const failed = new Set<number>(result.trashFailedFileIds ?? []);

@@ -1008,7 +1008,16 @@ onMounted(async() => {
     const leftDeleted = deletedIds.includes(fileId.value);
     const rightDeleted = deletedIds.includes(rightFileId.value);
 
-    if (leftDeleted || fileIndex.value >= fileCount.value) {
+    // The photo deleted here is replaced by the one that now has its place in the list (the main window says where),
+    // whatever the viewer was showing meanwhile while the list was being reloaded.
+    const showIndex = Number(event?.payload?.showIndex);
+    const deletedShownHere = pendingDeleteShownId > 0 && deletedIds.includes(pendingDeleteShownId);
+    if (deletedShownHere) pendingDeleteShownId = 0;
+    const showReplacement = deletedShownHere && Number.isInteger(showIndex) && showIndex >= 0 && showIndex < fileCount.value;
+
+    if (showReplacement) {
+      requestFileAtIndex(showIndex, 'left');
+    } else if (leftDeleted || fileIndex.value >= fileCount.value) {
       const targetIndex = Math.max(0, Math.min(fileIndex.value, fileCount.value - 1));
       requestFileAtIndex(targetIndex, 'left');
     }
@@ -1156,6 +1165,8 @@ async function standaloneDeleteFile(target: { id: number; name: string }, perman
   }
 }
 
+let pendingDeleteShownId = 0;   // the photo deleted from this viewer: the main window tells which photo takes its place
+
 function onDeleteConfirmed() {
   const target = deleteTargetFile.value;
   showDeleteMsgbox.value = false;
@@ -1164,6 +1175,7 @@ function onDeleteConfirmed() {
     void standaloneDeleteFile(target, deletePermanentlyRequested.value);
     return;
   }
+  pendingDeleteShownId = target.id;
   void emit('message-from-image-viewer', {
     message: 'delete-file',
     fileId: target.id,
