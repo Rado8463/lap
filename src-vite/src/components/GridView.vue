@@ -82,7 +82,7 @@
           :key="getThumbnailKey(item, index)"
           :id="'item-' + getFileIndex(item, index)"
           :file="getFileItem(item)"
-          :is-selected="selectMode ? Boolean(getFileItem(item).isSelected) : getFileIndex(item, index) === selectedItemIndex"
+          :is-selected="selectMode ? Boolean(getFileItem(item).isSelected) : (getFileIndex(item, index) === selectedItemIndex || extraSelectedIds.has(Number(getFileItem(item).id)))"
           :is-active="getFileIndex(item, index) === selectedItemIndex"
           :select-mode="selectMode"
           :query-source="querySource"
@@ -168,6 +168,8 @@ const props = withDefaults(defineProps<{
   querySource?: string;
   dedupStatuses?: Record<number, 'keep' | 'dup'>;
   draggedFileIds?: Set<number>;
+  /** Files shown as selected besides the one under the cursor (multi-selection of the standalone grid, no select mode). */
+  extraSelectedIds?: Set<number>;
   gridSize: number;
   selectionScrollSuppressed?: boolean;
 }>(), {
@@ -186,6 +188,7 @@ const props = withDefaults(defineProps<{
   querySource: '',
   dedupStatuses: () => ({}),
   draggedFileIds: () => new Set<number>(),
+  extraSelectedIds: () => new Set<number>(),
   gridSize: 120,
   selectionScrollSuppressed: false,
 });

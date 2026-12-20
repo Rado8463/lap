@@ -10,6 +10,7 @@
     <div v-if="!config.settings.autoHideBars" class="absolute top-0 left-0 right-0 h-[2.375rem] z-10 px-3 flex items-center gap-3 text-sm pointer-events-none">
       <span class="truncate text-base-content/80">{{ folderName }}</span>
       <span class="ml-auto shrink-0 text-base-content/40" :title="sizeHint">{{ gridSize }} px</span>
+      <span v-if="selectedIdSet.size > 1" class="shrink-0 text-primary/80">{{ selectedIdSet.size }} &#10003;</span>
       <span class="shrink-0 text-base-content/40">{{ position }}</span>
     </div>
     <div class="flex-1 min-h-0">
@@ -22,8 +23,12 @@
         :empty-message="emptyMessage"
         :empty-hint="''"
         :grid-size="gridSize"
+        :extra-selected-ids="selectedIdSet"
         @item-clicked="onClicked"
         @item-dblclicked="onOpen"
+        @item-drag-start="onItemDragStart"
+        @item-drag="onItemDrag"
+        @item-drag-end="onItemDragEnd"
         @grid-size-change="onGridSize"
         @scroll="onGridScroll"
       />
@@ -58,7 +63,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { config } from '@/common/config';
 import { getThumbUrl, extractFileName, combineFileName, isMac, isLinux } from '@/common/utils';
@@ -73,6 +78,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { useToast } from '@/common/toast';
 import { GROUP } from '@/common/constants';
 import { standaloneArchive } from '@/common/standalone';
+import { MAX_NATIVE_DRAG_FILES, createDragPreview, startNativeFileDrag } from '@/common/nativeDrag';
 
 const props = defineProps<{
   files: string[];
@@ -269,8 +275,104 @@ function onCtrlWheel(event: WheelEvent) {
   setSize(gridSize.value + (event.deltaY < 0 ? 10 : -10));
 }
 
-function onClicked(index: number) {
-  if (index >= 0 && index < fileList.value.length) { selectedIndex.value = index; infoIndex.value = index; }
+// Multi-selection (Ctrl / Shift + click, Shift + arrows, Ctrl+A): it lives only in this grid, which is loaded when the
+// thumbnails are opened for the first time, so the opening of a photo does not pay for it. Without a selection the photo
+// under the cursor is the one that counts (dragging it out, ...).
+const selectedIdSet = shallowRef<Set<number>>(new Set());
+let anchorIndex = -1;
+
+function clearSelection() {
+  if (selectedIdSet.value.size > 0) selectedIdSet.value = new Set();
+}
+
+function selectRange(from: number, to: number) {
+  const low = Math.max(0, Math.min(from, to));
+  const high = Math.min(fileList.value.length - 1, Math.max(from, to));
+  const next = new Set<number>();
+  for (let i = low; i <= high; i++) {
+    const id = Number(fileList.value[i]?.id);
+    if (id > 0) next.add(id);
+  }
+  selectedIdSet.value = next;
+}
+
+function selectedItems(): any[] {
+  if (selectedIdSet.value.size === 0) {
+    const item = fileList.value[selectedIndex.value];
+    return item ? [item] : [];
+  }
+  return fileList.value.filter(item => selectedIdSet.value.has(Number(item.id)));
+}
+
+function onClicked(index: number, modifiers?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } | boolean) {
+  if (!(index >= 0 && index < fileList.value.length)) return;
+  const mods = typeof modifiers === 'object' && modifiers ? modifiers : {};
+  if (mods.shiftKey) {
+    selectRange(anchorIndex >= 0 ? anchorIndex : selectedIndex.value, index);
+  } else if (mods.ctrlKey || mods.metaKey) {
+    const next = new Set(selectedIdSet.value);
+    if (next.size === 0) {
+      const current = Number(fileList.value[selectedIndex.value]?.id);
+      if (current > 0) next.add(current);
+    }
+    const id = Number(fileList.value[index]?.id);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    selectedIdSet.value = next;
+    anchorIndex = index;
+  } else {
+    clearSelection();
+    anchorIndex = index;
+  }
+  selectedIndex.value = index;
+  infoIndex.value = index;
+}
+
+// Dragging out to another program (Photoshop, Explorer, Claude ...): the selected photos, or the dragged one when it is
+// not part of the selection. The grid reports the start after 6 px; the native drag begins after a longer pull, so a
+// click that slips a little (pen) never starts it. No thumbnail is read or decoded here: the preview is the tile's own picture.
+const DRAG_OUT_DISTANCE = 12;
+let dragCandidate: { x: number; y: number; index: number } | null = null;
+
+function onItemDragStart(payload: { event: PointerEvent; index: number }) {
+  if (!fileList.value[payload.index]?.file_path) return;
+  dragCandidate = { x: payload.event.clientX, y: payload.event.clientY, index: payload.index };
+}
+
+function onItemDrag(event: PointerEvent) {
+  const start = dragCandidate;
+  if (!start || !(event.buttons & 1)) return;
+  if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_OUT_DISTANCE) return;
+  dragCandidate = null;
+  void startDragOut(start.index);
+}
+
+function onItemDragEnd() {
+  dragCandidate = null;
+}
+
+async function startDragOut(index: number) {
+  const dragged = fileList.value[index];
+  if (!dragged) return;
+  if (!selectedIdSet.value.has(Number(dragged.id))) {
+    clearSelection();
+    anchorIndex = index;
+    selectedIndex.value = index;
+    infoIndex.value = index;
+  }
+  const paths = selectedItems().map(item => String(item?.file_path || '')).filter(Boolean);
+  gridRef.value?.cancelPointerDrag?.();
+  if (paths.length === 0) return;
+  if (paths.length > MAX_NATIVE_DRAG_FILES) {
+    toast.warning(t('tooltip.drag_out.too_many', { count: MAX_NATIVE_DRAG_FILES }));
+    return;
+  }
+  const preview = createDragPreview(document.getElementById(`item-${index}`)?.querySelector('img') as HTMLImageElement | null);
+  try {
+    await startNativeFileDrag(paths, preview);
+  } catch (error) {
+    console.error('Native file drag failed:', error);
+    toast.error(t('tooltip.drag_out.failed'));
+  }
 }
 
 // Opens the photo in the viewer: `select` carries the index of the file in the viewer's list.
@@ -385,6 +487,13 @@ function handleKeyDown(event: KeyboardEvent) {
     if (!event.repeat) void openSelectedInExternalApp();
     return;
   }
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    selectRange(0, fileList.value.length - 1);
+    anchorIndex = selectedIndex.value;
+    return;
+  }
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.key === '+' || event.key === '=' || event.key === '-') {
     event.preventDefault();
@@ -394,6 +503,8 @@ function handleKeyDown(event: KeyboardEvent) {
   }
   const columns = Math.max(1, Number(gridRef.value?.getColumnCount?.() || 1));
   let handled = true;
+  const navigates = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key);
+  if (navigates && event.shiftKey && anchorIndex < 0) anchorIndex = selectedIndex.value;
   switch (event.key) {
     case 'ArrowLeft': move(selectedIndex.value - 1); break;
     case 'ArrowRight': move(selectedIndex.value + 1); break;
@@ -409,6 +520,10 @@ function handleKeyDown(event: KeyboardEvent) {
     case 't': case 'T': if (!event.repeat) emit('close'); break;
     default: handled = false;
   }
+  if (navigates) {
+    if (event.shiftKey) selectRange(anchorIndex, selectedIndex.value);
+    else { clearSelection(); anchorIndex = selectedIndex.value; }
+  }
   if (handled) event.preventDefault();
   // Every plain key stays here: the viewer underneath (hidden) must not act on it (Delete, zoom keys ...).
   event.stopImmediatePropagation();
@@ -417,8 +532,10 @@ function handleKeyDown(event: KeyboardEvent) {
 // Shown again after a photo: the cursor goes to the photo that is open now and the loading ahead resumes.
 watch(() => props.active, async (active) => {
   if (!active || !ready.value) return;
+  clearSelection();
   const position = fileList.value.findIndex(item => item.viewerIndex === props.currentIndex);
   if (position >= 0) { selectedIndex.value = position; infoIndex.value = position; }
+  anchorIndex = selectedIndex.value;
   prefetchStopped = false;
   await nextTick();
   await nextTick();
