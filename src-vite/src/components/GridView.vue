@@ -74,7 +74,7 @@
       <div
         v-else
         class="w-full h-full flex items-center justify-center"
-        :class="{ 'opacity-50': draggedFileIds.has(Number(getFileItem(item)?.id)), 'overflow-hidden': !(enlargeHover || (enlargeSelected && getFileIndex(item, index) === selectedItemIndex)) }"
+        :class="{ 'opacity-50': draggedFileIds.has(Number(getFileItem(item)?.id)), 'bg-primary/20 ring-2 ring-inset ring-primary rounded-box': extraSelectedIds.size > 0 && extraSelectedIds.has(Number(getFileItem(item)?.id)), 'overflow-hidden': !(enlargeHover || (enlargeSelected && getFileIndex(item, index) === selectedItemIndex)) }"
         @pointerdown="onItemPointerDown($event, getFileIndex(item, index), getFileItem(item))"
       >
         <Thumbnail
