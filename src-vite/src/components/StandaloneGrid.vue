@@ -59,6 +59,18 @@
       @cancel="showRenameMsgbox = false"
       @reset="renameErrorMessage = ''"
     />
+    <!-- Del / Shift+Del: the selected photos (or the one under the cursor) to the trash / deleted permanently. -->
+    <MessageBox
+      v-if="deleteTargets.length"
+      :title="deletePermanently ? $t('msgbox.file_delete.title', deleteTargets.length) : $t('msgbox.move_to_trash.title')"
+      :message="deleteMessage"
+      :OkText="deletePermanently ? $t('msgbox.file_delete.confirm', deleteTargets.length) : $t('msgbox.move_to_trash.ok')"
+      :cancelText="$t('msgbox.cancel')"
+      :fixedRedOk="true"
+      :isLoading="deleting"
+      @ok="onDeleteConfirmed"
+      @cancel="deleteTargets = []"
+    />
   </div>
 </template>
 
@@ -70,7 +82,7 @@ import { getThumbUrl, extractFileName, combineFileName, isMac, isLinux } from '@
 import { thumbnailProfile } from '@/common/thumbnailProfiles';
 import GridView from '@/components/GridView.vue';
 import StatusBar from '@/components/StatusBar.vue';
-import { getFileInfo, renameFile, openFilesWithApp } from '@/common/api';
+import { getFileInfo, renameFile, openFilesWithApp, deleteFile, deleteFilePermanently } from '@/common/api';
 import { matchesShortcut, ShortcutPlatform } from '@/common/shortcuts';
 import MessageBox from '@/components/MessageBox.vue';
 import { useI18n } from 'vue-i18n';
@@ -94,6 +106,8 @@ const emit = defineEmits<{
   (e: 'exit'): void;
   /** A file was renamed: the viewer updates its own list (viewerIndex = position in the viewer's list). */
   (e: 'renamed', payload: { index: number; name: string; path: string }): void;
+  /** Files were deleted: `indexes` are their former positions in the viewer's list, `cursor` the new position of the photo under the cursor. */
+  (e: 'deleted', payload: { indexes: number[]; cursor: number }): void;
 }>();
 
 const uiStore = useUIStore();
@@ -169,7 +183,7 @@ const infoFile = computed(() => {
 });
 const totalSize = computed(() => fileList.value.reduce((sum, item) => sum + (Number(item.size) || 0), 0));
 let infoTimer: ReturnType<typeof setTimeout> | null = null;
-watch(infoIndex, () => {
+watch(() => fileList.value[infoIndex.value]?.id, () => {
   if (infoTimer) clearTimeout(infoTimer);
   const item = fileList.value[infoIndex.value];
   if (!item || deepInfo[item.id]) return;
@@ -200,7 +214,7 @@ function nextPrefetchIndex(): number {
   const count = fileList.value.length;
   for (let distance = 0; distance <= PREFETCH_LIMIT; distance++) {
     for (const index of distance === 0 ? [prefetchCenter] : [prefetchCenter + distance, prefetchCenter - distance]) {
-      if (index >= 0 && index < count && !prefetched.has(index)) return index;
+      if (index >= 0 && index < count && !prefetched.has(Number(fileList.value[index].id))) return index;
     }
   }
   return -1;
@@ -210,7 +224,7 @@ function pumpPrefetch() {
   while (!prefetchStopped && prefetchActive < PREFETCH_CONCURRENCY) {
     const index = nextPrefetchIndex();
     if (index < 0) return;
-    prefetched.add(index);
+    prefetched.add(Number(fileList.value[index].id));
     const url = String(fileList.value[index]?.thumbnail || '');
     if (!url || url.startsWith('data:')) continue;
     prefetchActive++;
@@ -450,6 +464,102 @@ async function onRenameFile(newName: string) {
   renamingItem = null;
 }
 
+// Del / Shift+Del. The files leave the grid in place (no reload, the scroll position stays) and the cursor goes to
+// the photo that follows the deleted ones.
+const deleteTargets = shallowRef<any[]>([]);
+const deletePermanently = ref(false);
+const deleting = ref(false);
+const deleteMessage = computed(() => {
+  const targets = deleteTargets.value;
+  if (targets.length === 0) return '';
+  const name = targets[0]?.name || '';
+  if (!deletePermanently.value) {
+    return targets.length === 1
+      ? t('msgbox.move_to_trash.file_content', { file: name })
+      : t('msgbox.move_to_trash.files_content', { count: targets.length });
+  }
+  const what = targets.length === 1
+    ? t('msgbox.permanent_delete.file_content', { file: name })
+    : t('msgbox.permanent_delete.files_content', { count: targets.length });
+  return `${what}\n${t('msgbox.file_delete.irreversible')}`;
+});
+
+function openDeleteDialog(permanently: boolean) {
+  if (deleting.value || !ready.value) return;
+  if (standaloneArchive.value) {
+    toast.warning(t('standalone_archive.read_only'));
+    return;
+  }
+  const targets = selectedItems();
+  if (targets.length === 0) return;
+  deletePermanently.value = permanently;
+  deleteTargets.value = targets;
+}
+
+async function onDeleteConfirmed() {
+  if (deleting.value) return;
+  const targets = deleteTargets.value;
+  const permanently = deletePermanently.value;
+  const kind = permanently ? 'msgbox.permanent_delete' : 'msgbox.move_to_trash';
+  deleting.value = true;
+  const deleted = new Set<number>();
+  let failed = 0;
+  for (const item of targets) {
+    if (deleted.has(Number(item.id))) continue;   // already gone with its RAW / JPEG pair
+    try {
+      const result: any = permanently
+        ? await deleteFilePermanently(item.id, item.file_path)
+        : await deleteFile(item.id, item.file_path);
+      (result?.deletedFileIds ?? []).forEach((id: number) => deleted.add(Number(id)));
+      if (!deleted.has(Number(item.id))) failed++;
+    } catch (error) {
+      console.error('Failed to delete file:', error);
+      failed++;
+    }
+  }
+  deleting.value = false;
+  deleteTargets.value = [];
+  if (failed > 0) toast.error(t(`${kind}.files_error`));
+  if (deleted.size === 0) return;
+  const done = targets.filter(item => deleted.has(Number(item.id)));
+  if (done.length === 1) toast.success(t(`${kind}.file_success`, { file: done[0].name }));
+  else if (done.length > 1) toast.success(t(`${kind}.files_success`, { count: done.length }));
+  removeFromList(deleted);
+}
+
+function removeFromList(deleted: Set<number>) {
+  const list = fileList.value;
+  const indexes: number[] = [];
+  const kept: any[] = [];
+  let before = 0;   // kept files in front of the cursor = the new position of the cursor
+  list.forEach((item, position) => {
+    if (deleted.has(Number(item.id))) {
+      indexes.push(Number(item.viewerIndex));
+    } else {
+      if (position < selectedIndex.value) before++;
+      kept.push(item);
+    }
+  });
+  if (indexes.length === 0) return;
+  for (const item of kept) {
+    item.viewerIndex -= indexes.filter(index => index < item.viewerIndex).length;
+  }
+  const cursor = Math.max(0, Math.min(before, kept.length - 1));
+  clearSelection();
+  fileList.value = kept;
+  selectedIndex.value = cursor;
+  infoIndex.value = cursor;
+  anchorIndex = cursor;
+  emit('deleted', { indexes, cursor: kept[cursor] ? Number(kept[cursor].viewerIndex) : -1 });
+  void nextTick(() => {
+    gridRef.value?.refreshLayout?.();
+    void nextTick(() => {
+      gridRef.value?.scrollToItem?.(cursor, false);
+      setPrefetchCenter(cursor);
+    });
+  });
+}
+
 // No context menu in the grid, except on the status bar (Customize Status Bar...).
 function onContextMenu(event: MouseEvent) {
   if ((event.target as HTMLElement | null)?.closest?.('[data-grid-statusbar]')) return;
@@ -485,6 +595,13 @@ function handleKeyDown(event: KeyboardEvent) {
     event.preventDefault();
     event.stopImmediatePropagation();   // the viewer underneath would open its own photo
     if (!event.repeat) void openSelectedInExternalApp();
+    return;
+  }
+  const permanent = matchesShortcut('file.deletePermanently', event, shortcutPlatform);
+  if (permanent || matchesShortcut('file.trash', event, shortcutPlatform)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) openDeleteDialog(permanent);
     return;
   }
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {

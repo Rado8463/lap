@@ -258,6 +258,7 @@
       @close="closeStandaloneGrid"
       @exit="closeWindow"
       @renamed="onStandaloneGridRenamed"
+      @deleted="onStandaloneGridDeleted"
     />
 
     <!-- standalone viewer, archive: unpacking progress (or the reason it failed) until the thumbnails are ready -->
@@ -590,8 +591,9 @@ watch(fileInfo, (info) => {
 async function standaloneEnsure(index: number): Promise<number> {
   const cached = standaloneIds.get(index);
   if (cached) return cached;
-  const id = Number(await invoke('standalone_register', { filePath: standaloneFiles[index] }));
-  standaloneIds.set(index, id);
+  const path = standaloneFiles[index];
+  const id = Number(await invoke('standalone_register', { filePath: path }));
+  if (standaloneFiles[index] === path) standaloneIds.set(index, id);
   return id;
 }
 
@@ -678,9 +680,10 @@ function standalonePreload(index: number, request: number) {
     for (const i of [index + 1, index - 1, index + 2, index - 2].map(standaloneWrap)) {
       if (i === index || standaloneInfo.has(i)) continue;
       try {
+        const path = standaloneFiles[i];
         const nid = await standaloneEnsure(i);
         const info = await getFileInfo(nid);
-        if (info) standaloneInfo.set(i, info);
+        if (info && standaloneFiles[i] === path) standaloneInfo.set(i, info);
       } catch { /* preloading is optional */ }
       if (request !== standaloneRequest) return;
     }
@@ -1118,6 +1121,48 @@ function openDeleteDialog(permanently: boolean) {
   showDeleteMsgbox.value = true;
 }
 
+// Removes files from the folder listing and shifts the caches that are keyed by the position in it.
+function standaloneDropIndexes(removed: Set<number>) {
+  const keep: number[] = [];
+  standaloneFiles.forEach((_, i) => { if (!removed.has(i)) keep.push(i); });
+  const ids = new Map<number, number>();
+  const info = new Map<number, any>();
+  keep.forEach((oldIndex, newIndex) => {
+    const id = standaloneIds.get(oldIndex);
+    if (id) ids.set(newIndex, id);
+    const cached = standaloneInfo.get(oldIndex);
+    if (cached) info.set(newIndex, cached);
+  });
+  standaloneFiles = keep.map(i => standaloneFiles[i]);
+  standaloneIds.clear(); ids.forEach((v, k) => standaloneIds.set(k, v));
+  standaloneInfo.clear(); info.forEach((v, k) => standaloneInfo.set(k, v));
+}
+
+// Files deleted in the thumbnails: the viewer underneath follows. It keeps its photo; only when that one was
+// deleted it shows the photo under the cursor of the grid (T then leads to it).
+async function onStandaloneGridDeleted(payload: { indexes: number[]; cursor: number }) {
+  const shown = fileIndex.value;
+  const removed = new Set<number>(payload.indexes);
+  standaloneRequest++;   // background loading that still runs uses the old positions
+  standaloneDropIndexes(removed);
+  standaloneGridFiles.value = [...standaloneFiles];   // the grid already matches: no reload
+  standaloneGridStartIndex.value = Math.max(0, payload.cursor);
+  fileCount.value = standaloneFiles.length;
+  if (standaloneFiles.length === 0) {
+    await invoke('standalone_set_close_to_grid', { enabled: false }).catch(() => {});
+    await appWindow.close();
+    return;
+  }
+  if (shown < 0) return;   // started with the thumbnails: no photo has been opened yet
+  if (removed.has(shown)) {
+    await standaloneShow(payload.cursor);
+    return;
+  }
+  fileIndex.value = shown - payload.indexes.filter(index => index < shown).length;
+  neighborFilePaths.value = standaloneNeighbors(fileIndex.value);
+  standalonePreload(fileIndex.value, standaloneRequest);
+}
+
 // Standalone mode has no main window to carry out the deletion, so the file is deleted here
 // (trash or permanently), dropped from the folder listing and the next file is shown.
 async function standaloneDeleteFile(target: { id: number; name: string }, permanently: boolean) {
@@ -1135,23 +1180,10 @@ async function standaloneDeleteFile(target: { id: number; name: string }, perman
       toast.error(t(permanently ? 'msgbox.permanent_delete.files_error' : 'msgbox.move_to_trash.files_error'));
       return;
     }
-    // Drop every deleted file (a paired file may go with it) and shift the index-keyed caches.
-    const keep: number[] = [];
-    standaloneFiles.forEach((_, i) => {
-      const id = standaloneIds.get(i);
-      if (i !== index && !(id && deleted.has(id))) keep.push(i);
-    });
-    const ids = new Map<number, number>();
-    const info = new Map<number, any>();
-    keep.forEach((oldIndex, newIndex) => {
-      const id = standaloneIds.get(oldIndex);
-      if (id) ids.set(newIndex, id);
-      const cached = standaloneInfo.get(oldIndex);
-      if (cached) info.set(newIndex, cached);
-    });
-    standaloneFiles = keep.map(i => standaloneFiles[i]);
-    standaloneIds.clear(); ids.forEach((v, k) => standaloneIds.set(k, v));
-    standaloneInfo.clear(); info.forEach((v, k) => standaloneInfo.set(k, v));
+    // Drop every deleted file (a paired file may go with it).
+    const removed = new Set<number>([index]);
+    standaloneIds.forEach((id, i) => { if (deleted.has(id)) removed.add(i); });
+    standaloneDropIndexes(removed);
     toast.success(t(permanently ? 'msgbox.permanent_delete.file_success' : 'msgbox.move_to_trash.file_success', { file: target.name }));
     if (standaloneFiles.length === 0) {
       await invoke('standalone_set_close_to_grid', { enabled: false }).catch(() => {});
