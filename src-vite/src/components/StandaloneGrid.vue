@@ -528,21 +528,26 @@ async function onDeleteConfirmed() {
 }
 
 function removeFromList(deleted: Set<number>) {
-  const list = fileList.value;
-  const indexes: number[] = [];
+  const indexes = fileList.value.filter(item => deleted.has(Number(item.id))).map(item => Number(item.viewerIndex));
+  if (!removeViewerIndexes(indexes)) return;
+  const current = fileList.value[selectedIndex.value];
+  emit('deleted', { indexes, cursor: current ? Number(current.viewerIndex) : -1 });
+}
+
+// Takes files out of the loaded grid in place. `removed` holds their positions in the viewer's list; the viewer also
+// calls this when a photo is deleted on the full screen, so the thumbnails are not loaded again.
+function removeViewerIndexes(removed: number[]): boolean {
+  if (!ready.value || removed.length === 0) return false;
+  const gone = new Set(removed);
   const kept: any[] = [];
   let before = 0;   // kept files in front of the cursor = the new position of the cursor
-  list.forEach((item, position) => {
-    if (deleted.has(Number(item.id))) {
-      indexes.push(Number(item.viewerIndex));
-    } else {
-      if (position < selectedIndex.value) before++;
-      kept.push(item);
-    }
+  fileList.value.forEach((item, position) => {
+    if (gone.has(Number(item.viewerIndex))) return;
+    if (position < selectedIndex.value) before++;
+    kept.push(item);
   });
-  if (indexes.length === 0) return;
   for (const item of kept) {
-    item.viewerIndex -= indexes.filter(index => index < item.viewerIndex).length;
+    item.viewerIndex -= removed.filter(index => index < item.viewerIndex).length;
   }
   const cursor = Math.max(0, Math.min(before, kept.length - 1));
   clearSelection();
@@ -550,7 +555,7 @@ function removeFromList(deleted: Set<number>) {
   selectedIndex.value = cursor;
   infoIndex.value = cursor;
   anchorIndex = cursor;
-  emit('deleted', { indexes, cursor: kept[cursor] ? Number(kept[cursor].viewerIndex) : -1 });
+  if (!props.active) return true;   // hidden: the grid scrolls to the cursor when it is shown again
   void nextTick(() => {
     gridRef.value?.refreshLayout?.();
     void nextTick(() => {
@@ -558,7 +563,9 @@ function removeFromList(deleted: Set<number>) {
       setPrefetchCenter(cursor);
     });
   });
+  return true;
 }
+defineExpose({ removeViewerIndexes });
 
 // No context menu in the grid, except on the status bar (Customize Status Bar...).
 function onContextMenu(event: MouseEvent) {

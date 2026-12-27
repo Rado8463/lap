@@ -247,6 +247,7 @@
 
     <!-- standalone viewer: thumbnails of the folder (loaded only when asked for, the viewer stays mounted underneath) -->
     <StandaloneGrid
+      ref="standaloneGridRef"
       v-if="standaloneGridMounted"
       v-show="standaloneGridOpen"
       :key="standaloneGridKey"
@@ -475,9 +476,10 @@ let standaloneRequest = 0;
 
 // Thumbnails of the opened folder (Enter / T): an overlay, loaded on first use.
 // Once loaded the grid stays in memory (hidden) so that coming back to it is instant; it is loaded again
-// only when the list of files has changed (a photo was deleted).
+// only when the list of files has changed (a deleted photo is just taken out of it, see standaloneDeleteFile).
 const standaloneGridOpen = ref(false);
 const standaloneGridMounted = ref(false);
+const standaloneGridRef = ref<{ removeViewerIndexes: (removed: number[]) => boolean } | null>(null);
 const standaloneGridVisited = ref(false);
 const standaloneGridKey = ref(0);
 const standaloneGridFiles = ref<string[]>([]);
@@ -524,11 +526,14 @@ async function startStandaloneArchive(): Promise<boolean> {
     unlistenExtract = null;
   }
 }
+// Does the loaded grid show the current list of files?
+function standaloneGridMatches() {
+  return standaloneGridFiles.value.length === standaloneFiles.length
+    && standaloneGridFiles.value.every((path, i) => path === standaloneFiles[i]);
+}
 function openStandaloneGrid() {
   if (!standaloneViewer.value || standaloneGridOpen.value || standaloneFiles.length === 0) return;
-  const same = standaloneGridFiles.value.length === standaloneFiles.length
-    && standaloneGridFiles.value.every((path, i) => path === standaloneFiles[i]);
-  if (!same) {
+  if (!standaloneGridMatches()) {
     standaloneGridFiles.value = [...standaloneFiles];
     standaloneGridKey.value++;
   }
@@ -1183,7 +1188,12 @@ async function standaloneDeleteFile(target: { id: number; name: string }, perman
     // Drop every deleted file (a paired file may go with it).
     const removed = new Set<number>([index]);
     standaloneIds.forEach((id, i) => { if (deleted.has(id)) removed.add(i); });
+    const gridLoaded = standaloneGridMounted.value && standaloneGridMatches();
     standaloneDropIndexes(removed);
+    // The loaded thumbnails only lose the deleted files; loading the whole folder again took very long.
+    if (gridLoaded && standaloneGridRef.value?.removeViewerIndexes([...removed])) {
+      standaloneGridFiles.value = [...standaloneFiles];
+    }
     toast.success(t(permanently ? 'msgbox.permanent_delete.file_success' : 'msgbox.move_to_trash.file_success', { file: target.name }));
     if (standaloneFiles.length === 0) {
       await invoke('standalone_set_close_to_grid', { enabled: false }).catch(() => {});

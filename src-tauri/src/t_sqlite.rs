@@ -4281,6 +4281,7 @@ impl AFile {
                 && file.motion_photo_offset.is_none();
 
             if needs_motion_photo_detection
+                && !is_lite_register()
                 && !modified
                 && !needs_tiff_dimension_refresh
             {
@@ -4309,6 +4310,11 @@ impl AFile {
                 crate::t_synclog::count(&crate::t_synclog::UNCHANGED_RESCANS);
                 if let Some(file_id) = file.id {
                     let _ = Self::update_column(file_id, "last_scan_time", &last_scan_time);
+                    if is_lite_register() {
+                        // Standalone viewer: no deep reads of the file here (they made listing an already
+                        // known folder very slow); `standalone_complete` does them for the file in view.
+                        return Ok((file, 0));
+                    }
                     if file.comments.is_none()
                     {
                         if let Some(comment) = t_ai_png::extract_comment(file_path) {
