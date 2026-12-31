@@ -160,7 +160,7 @@ pub fn get_image_dimensions(file_path: &str) -> Result<(u32, u32), String> {
             let width = dimensions.width as u32;
             let height = dimensions.height as u32;
 
-            if crate::t_libraw::is_tiff_path(file_path) {
+            if crate::t_libraw::is_tiff_path(file_path) && !crate::t_tiff_fast::is_plain_tiff(file_path) {
                 if let Ok((raw_width, raw_height)) = crate::t_libraw::get_raw_dimensions(file_path)
                 {
                     if raw_width > width || raw_height > height {
@@ -698,8 +698,22 @@ pub(crate) fn get_image_thumbnail_with_encoding(
     }
 
     if crate::t_libraw::is_tiff_path(file_path) {
-        if let Ok(Some(data)) = crate::t_libraw::get_raw_thumbnail(file_path, thumbnail_size, RawDisplayOptions::rendered_bright()) {
-            return Ok(Some(data));
+        // An ordinary LZW / uncompressed TIFF is unpacked and reduced in one go (about twice as fast).
+        let reduced = panic::catch_unwind(|| {
+            crate::t_tiff_fast::decode_reduced(
+                file_path,
+                |w, h| compute_thumbnail_dimensions(w, h, thumbnail_size),
+                THUMBNAIL_TRANSPARENCY_BG as u8,
+            )
+        });
+        if let Ok(Some(rgb)) = reduced {
+            return resize_dynamic_image_to_jpeg(DynamicImage::ImageRgb8(rgb), orientation, thumbnail_size).map(Some);
+        }
+        // LibRaw is only for the RAW files of cameras that use this extension.
+        if !crate::t_tiff_fast::is_plain_tiff(file_path) {
+            if let Ok(Some(data)) = crate::t_libraw::get_raw_thumbnail(file_path, thumbnail_size, RawDisplayOptions::rendered_bright()) {
+                return Ok(Some(data));
+            }
         }
     }
 
@@ -1899,6 +1913,20 @@ fn tiff_parallel_rgb(file_path: &str) -> Option<RgbImage> {
 
 fn tiff_decode_rgb_with_background(file_path: &str, bg: u32) -> Result<RgbImage, String> {
     use image::ImageDecoder;
+    if let Ok(Some((rgb, orientation))) =
+        std::panic::catch_unwind(|| crate::t_tiff_fast::decode_rgb(file_path, bg, yield_to_startup))
+    {
+        crate::t_standalone::mark("rust: preview: TIFF decoded by the fast decoder");
+        let transform = u8::try_from(orientation).ok().and_then(image::metadata::Orientation::from_exif);
+        return Ok(match transform {
+            None | Some(image::metadata::Orientation::NoTransforms) => rgb,
+            Some(transform) => {
+                let mut turned = DynamicImage::ImageRgb8(rgb);
+                turned.apply_orientation(transform);
+                turned.into_rgb8()
+            }
+        });
+    }
     if let Some(rgb) = tiff_parallel_rgb(file_path) {
         return Ok(rgb);
     }

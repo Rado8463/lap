@@ -204,7 +204,7 @@ watch(() => fileList.value[infoIndex.value]?.id, () => {
 // screens loaded): a few requests at a time, the nearest to the visible area first, so scrolling and moving the
 // cursor meet thumbnails that are already cached. It stops as soon as a photo is chosen, so it never competes
 // with the decoding of that photo. The responses are cacheable, so the tiles take them from the browser cache.
-const PREFETCH_CONCURRENCY = 3;
+const PREFETCH_CONCURRENCY = 6;   // the backend makes at least 8 at a time: some are always free for the visible tiles
 const PREFETCH_LIMIT = 600;
 const prefetched = new Set<number>();
 let prefetchActive = 0;

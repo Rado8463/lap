@@ -123,6 +123,10 @@ pub fn init_from_args() {
         mark(&format!("rust: (process was created {age:.0} ms before main() started - not counted in the times below)"));
     }
     mark("rust: args parsed, temp profile created");
+    // The list of thumbnails is what this process is for: three quarters of the processor may work on it
+    // (the default of 8 leaves half of a 16-thread one idle).
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
+    crate::t_sqlite::set_thumb_generation_limit((threads * 3 / 4).clamp(8, 16));
     // A big PNG/TIFF takes 0.7 - 3 s to decode: start now, while the window and WebView2 are created.
     if let Some(launch) = LAUNCH.get().filter(|l| !l.grid) {
         let file = launch.file.clone();

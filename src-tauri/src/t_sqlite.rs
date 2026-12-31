@@ -172,8 +172,9 @@ pub(crate) fn thumb_background_generation_permits() -> Arc<Semaphore> {
 /// fewer are taken back as running generations finish.
 pub(crate) fn set_thumb_generation_limit(limit: usize) -> usize {
     let limit = limit.clamp(1, MAX_BACKGROUND_THUMB_GENERATIONS);
-    let previous = THUMB_GENERATION_LIMIT.swap(limit, std::sync::atomic::Ordering::SeqCst);
+    // First the permits: if this call creates them, they must still have the old number.
     let permits = thumb_background_generation_permits();
+    let previous = THUMB_GENERATION_LIMIT.swap(limit, std::sync::atomic::Ordering::SeqCst);
     if limit > previous {
         permits.add_permits(limit - previous);
     } else if limit < previous {

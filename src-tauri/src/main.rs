@@ -53,6 +53,7 @@ mod t_cache_storage;
 mod t_standalone;
 mod t_startup;
 mod t_synclog;
+mod t_tiff_fast;
 mod t_upscale;
 mod t_supir;
 mod t_utils;
