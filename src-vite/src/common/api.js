@@ -1109,6 +1109,8 @@ export async function syncAlbumFolderMtimes(albumId, folderId, folderPath) {
       folderId,
       folderPath,
       groupRawJpegPairs: Boolean(config.settings.groupRawJpegPairs),
+      // an album that exists only to browse a folder of the Disk tab
+      browseOnly: (config.main.diskAlbumIds || []).map(Number).includes(Number(albumId)),
     });
     if (result) {
       return {
@@ -1121,6 +1123,30 @@ export async function syncAlbumFolderMtimes(albumId, folderId, folderPath) {
   }
   return null;
 };
+
+// Disk tab: register the files directly in the folder (basic data only), so that its list can be shown at once
+export async function browseDiskFolder(albumId, folderPath) {
+  try {
+    return await invoke('browse_disk_folder', { albumId, folderPath });
+  } catch (error) {
+    console.error('browseDiskFolder error:', error);
+  }
+  return 0;
+}
+
+// the complete metadata of this file are read next (a no-op when they are known already)
+export function browsePrioritize(fileId) {
+  invoke('browse_prioritize', { fileId }).catch(error => console.error('browsePrioritize error:', error));
+}
+
+// a browse-only album was added to Albums: the scan that follows completes its metadata
+export async function browseAlbumPromoted(albumId) {
+  try {
+    await invoke('browse_album_promoted', { albumId });
+  } catch (error) {
+    console.error('browseAlbumPromoted error:', error);
+  }
+}
 
 export async function refreshAlbumFolders(albumId, folderPath, libraryId) {
   return await invoke('refresh_album_folders', {

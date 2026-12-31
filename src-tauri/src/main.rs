@@ -17,6 +17,7 @@ mod metadata;
 mod t_ai;
 mod t_ai_png;
 mod t_batch_rename;
+mod t_browse;
 mod t_cluster;
 mod t_cmds;
 mod t_common;
@@ -398,6 +399,9 @@ async fn main() {
             t_cmds::get_files_by_ids,
             t_cmds::get_folder_files,
             t_cmds::sync_album_folder_mtimes,
+            t_browse::browse_disk_folder,
+            t_browse::browse_prioritize,
+            t_browse::browse_album_promoted,
             t_cmds::reconcile_raw_jpeg_pairs,
             t_cmds::refresh_album_folders,
             t_cmds::is_directory_accessible,

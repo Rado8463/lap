@@ -1754,16 +1754,35 @@ pub async fn sync_album_folder_mtimes(
     folder_id: i64,
     folder_path: String,
     group_raw_jpeg_pairs: bool,
+    browse_only: Option<bool>,
 ) -> Result<crate::t_utils::FolderMtimeSyncResult, String> {
     let sync_app_handle = app_handle.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        crate::t_utils::sync_single_folder(
+        // Disk tab: new files are registered the quick way (nothing is left when the folder was opened from the tree).
+        // Subfolders are noted first: noticing them in the sync would reload the list for nothing.
+        let (registered, moved_folders) = if browse_only.unwrap_or(false) {
+            let registered = crate::t_browse::register_folder(&sync_app_handle, album_id, &folder_path);
+            let moved = crate::t_utils::note_child_folders(album_id, &folder_path);
+            for error in [registered.as_ref().err(), moved.as_ref().err()].into_iter().flatten() {
+                eprintln!("browse: {folder_path}: {error}");
+            }
+            (registered.unwrap_or(0), moved.unwrap_or_default())
+        } else {
+            (0, Vec::new())
+        };
+        let mut result = crate::t_utils::sync_single_folder(
             &sync_app_handle,
             album_id,
             Some(folder_id),
             &folder_path,
             group_raw_jpeg_pairs,
-        )
+        )?;
+        if registered > 0 || !moved_folders.is_empty() {
+            result.new_file_count += registered;
+            result.folder_path_migrations.extend(moved_folders);
+            result.dirty_folder_count = 1;
+        }
+        Ok::<_, String>(result)
     })
     .await
     .map_err(|e| format!("folder sync task failed: {}", e))??;

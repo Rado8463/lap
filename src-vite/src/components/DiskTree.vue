@@ -56,7 +56,7 @@ import { useI18n } from 'vue-i18n';
 import { emit as tauriEmit } from '@tauri-apps/api/event';
 import { config, libConfig } from '@/common/config';
 import { isWin } from '@/common/utils';
-import { getAllAlbums, addAlbum, editAlbum, removeAlbum, listAlbumSubfolders } from '@/common/api';
+import { getAllAlbums, addAlbum, editAlbum, removeAlbum, listAlbumSubfolders, browseDiskFolder, browseAlbumPromoted } from '@/common/api';
 import ContextMenu from '@/components/ContextMenu.vue';
 import { useAlbumSelectionProvider } from '@/composables/useAlbumSelection';
 import { useToast } from '@/common/toast';
@@ -275,6 +275,10 @@ async function addToAlbums(node: DiskNode) {
   if (!album) return;
   config.main.diskAlbumIds = ((config.main as any).diskAlbumIds || []).filter((id: number) => Number(id) !== Number(album.id));
   await tauriEmit('albums-refreshed');
+  if (!scannedDiskAlbums.has(Number(album.id))) {   // only the opened folders are known so far
+    await browseAlbumPromoted(album.id);
+    queueAlbumScan(album.id);
+  }
   refreshAlbumMarks();
   toast.success(t('disk_tree.added_to_albums', { name: album.name }));
 }
@@ -314,8 +318,8 @@ async function addToAlbumsFlat(node: DiskNode) {
   albums.value = (await getAllAlbums()) || [];
   await tauriEmit('albums-refreshed');
   await tauriEmit('library-total-refreshed');
-  if (libConfig.index.albumQueue.indexOf(album.id) === -1) libConfig.index.albumQueue.push(album.id);
-  libConfig.index.status = 1;
+  await browseAlbumPromoted(album.id);
+  queueAlbumScan(album.id);
   refreshAlbumMarks();
   await selection.selectFolder(album.id, { id: 0, name: node.name, path: node.path } as any);
   toast.success(t('disk_tree.added_to_albums', { name: album.name }));
@@ -376,7 +380,17 @@ function followScanThenSelectFolder(albumId: number, node: DiskNode) {
   });
 }
 
+function queueAlbumScan(albumId: number) {
+  if (!(libConfig.index.albumQueue as any[]).some((id) => Number(id) === Number(albumId))) libConfig.index.albumQueue.push(albumId);
+  libConfig.index.status = 1;
+}
+
+// Browse-only albums whose whole folder tree was scanned (needed only with "Show files from subfolders").
+const scannedDiskAlbums = new Set<number>();
+let openRequest = 0;
+
 async function openFolder(node: DiskNode) {
+  const request = ++openRequest;
   albums.value = (await getAllAlbums()) || [];
   let createdNow = false;
 
@@ -409,18 +423,34 @@ async function openFolder(node: DiskNode) {
     albums.value.push(album);
     await tauriEmit('albums-refreshed');
     await tauriEmit('library-total-refreshed');
-    // queue indexing, same as the album list does after adding an album
-    if (libConfig.index.albumQueue.indexOf(album.id) === -1) libConfig.index.albumQueue.push(album.id);
-    libConfig.index.status = 1;
     createdNow = normalize(album.path) === normalize(node.path);
   }
   refreshAlbumMarks();
 
-  if (createdNow) {
-    selection.selectAlbum(album);
-    followScanThenSelectFolder(Number(album.id), node);
-    void cleanupDiskAlbums(node.path);
-    return;
+  if (isDiskAlbum(album.id)) {
+    if (config.settings.showSubfolderFiles) {
+      // Files of all subfolders are shown: the whole tree has to be scanned.
+      if (!scannedDiskAlbums.has(Number(album.id))) {
+        scannedDiskAlbums.add(Number(album.id));
+        await browseAlbumPromoted(album.id);
+        queueAlbumScan(album.id);
+        if (createdNow) selection.selectAlbum(album);
+        else await selection.selectFolder(album.id, { id: 0, name: node.name, path: node.path } as any);
+        followScanThenSelectFolder(Number(album.id), node);
+        void cleanupDiskAlbums(node.path);
+        return;
+      }
+    } else {
+      // Only the files directly in this folder are registered (quickly, with their basic data); subfolders follow
+      // when they are opened and the complete metadata are read in the background.
+      node.loading = true;
+      try {
+        await browseDiskFolder(album.id, node.path);
+      } finally {
+        node.loading = false;
+      }
+      if (request !== openRequest) return;   // another folder was clicked meanwhile
+    }
   }
   // Always select the folder itself (never the whole album) so a root folder
   // shows only its own files unless "Show files from subfolders" is on.
@@ -470,6 +500,14 @@ async function handleKeyDown(event: KeyboardEvent) {
     if (n.expanded) n.expanded = false;
   }
 }
+
+// "Show files from subfolders" switched on: a browsed folder has only its own files registered so far.
+watch(() => config.settings.showSubfolderFiles, (on) => {
+  const path = currentPath.value;
+  const album = on && path ? albumFor(path) : null;
+  if (!album || !isDiskAlbum(album.id) || scannedDiskAlbums.has(Number(album.id))) return;
+  void openFolder(nodes.get(path) || ({ path, name: path.split(/[\\/]/).filter(Boolean).pop() || path } as any));
+});
 
 // Follow the selection when it changes from outside (e.g. folder history shortcuts).
 watch(currentPath, () => {

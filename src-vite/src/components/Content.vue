@@ -933,7 +933,7 @@ import { upscalerConfigured } from '@/common/upscaler';
 import { openUpscaleStudio } from '@/common/upscaleStudio';
 import { useToast } from '@/common/toast';
 import { useUIStore } from '@/stores/uiStore';
-import { getAlbum, getAllAlbums, recountAlbum, getQueryCountAndSum, getQueryTimeLine, getQueryFiles, getFilesByIds, getGroupedQueryRows, getGroupedFilePosition, getGroupFileIds, getQueryFileIds, syncAlbumFolderMtimes, reconcileRawJpegPairs,
+import { getAlbum, getAllAlbums, recountAlbum, getQueryCountAndSum, getQueryTimeLine, getQueryFiles, getFilesByIds, getGroupedQueryRows, getGroupedFilePosition, getGroupFileIds, getQueryFileIds, syncAlbumFolderMtimes, browsePrioritize, reconcileRawJpegPairs,
          getSmartQueryCountAndSum, getSmartQueryTimeLine, getSmartQueryFiles, getSmartGroupedQueryRows, getSmartGroupFileIds, getSmartQueryFileIds, getSmartQueryFilePosition,
          copyImages, renameFile, moveFile, moveFileOutsideLibrary, copyFile, withFileTransferBatch, batchDeleteFiles, getFileThumb, getFileThumbById, getFileThumbs, getFileInfo,
          setFileRotate, setFileFavorite, setFileRating, setFileCullingFlag, batchUpdateFileMetadata, getTagsForFile, searchSimilarImages, generateEmbedding,
@@ -5481,6 +5481,15 @@ let unlistenViewerClosed: (() => void) | undefined;
 let unlistenInfoReady: (() => void) | null = null;
 let unlistenWatchChanged: (() => void) | null = null;
 let unlistenUpscaleLevel: (() => void) | null = null;
+let unlistenBrowseMetadata: (() => void) | null = null;
+// Disk tab: the metadata of the selected photo are completed first.
+let browsePrioritizeTimer: ReturnType<typeof setTimeout> | null = null;
+watch(() => Number(fileList.value[selectedItemIndex.value]?.id || 0), (id) => {
+  if (browsePrioritizeTimer) clearTimeout(browsePrioritizeTimer);
+  browsePrioritizeTimer = null;
+  if (id <= 0 || !((config.main as any).diskAlbumIds || []).map(Number).includes(Number(libConfig.album.id))) return;
+  browsePrioritizeTimer = setTimeout(() => browsePrioritize(id), 150);
+});
 let unlistenImageEditor: (() => void) | null = null;
 let unlistenMontage: (() => void) | null = null;
 let unlistenFaceIndexProgress: (() => void) | null = null;
@@ -5564,6 +5573,8 @@ onBeforeUnmount(() => {
   if (unlistenInfoReady) unlistenInfoReady();
   if (unlistenWatchChanged) unlistenWatchChanged();
   if (unlistenUpscaleLevel) unlistenUpscaleLevel();
+  if (unlistenBrowseMetadata) unlistenBrowseMetadata();
+  if (browsePrioritizeTimer) clearTimeout(browsePrioritizeTimer);
   if (upscaleRefreshTimer) clearTimeout(upscaleRefreshTimer);
   if (unlistenImageEditor) unlistenImageEditor();
   if (unlistenLibraryTotalRefreshed) unlistenLibraryTotalRefreshed();
@@ -7837,6 +7848,21 @@ onMounted( async() => {
   });
   // A photo got an upscaled result (Upscale studio, Image Viewer): the upscaled filter and grouping come from a flag that
   // is refreshed only when the list is read, so a view that depends on it is read again when the number changed.
+  // Disk tab: the complete metadata of files that were listed with their basic data.
+  unlistenBrowseMetadata = await listen('browse-metadata-ready', async (event: any) => {
+    const { file_ids, library_id } = event.payload || {};
+    if (library_id !== libConfig._libraryId || !Array.isArray(file_ids)) return;
+    const readyIds = new Set(file_ids.map(Number));
+    const ids = fileList.value.filter((file: any) => isRealFileItem(file) && readyIds.has(Number(file.id))).map((file: any) => Number(file.id));
+    if (ids.length === 0) return;
+    const refreshed = new Map((await getFilesByIds(ids) || []).map((file: any) => [Number(file.id), file]));
+    if (library_id !== libConfig._libraryId) return;
+    for (const file of fileList.value) {
+      const updated: any = refreshed.get(Number(file?.id));
+      if (updated) Object.assign(file, updated, { rotate: file.rotate, isSelected: file.isSelected });
+    }
+    if (refreshed.has(Number(fileList.value[selectedItemIndex.value]?.id || 0))) fileInfoRevision.value++;
+  });
   unlistenUpscaleLevel = await listen('upscale-level-changed', () => {
     if (upscaleRefreshTimer) clearTimeout(upscaleRefreshTimer);
     upscaleRefreshTimer = setTimeout(() => { void refreshForUpscaledChange(); }, 800);

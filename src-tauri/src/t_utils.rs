@@ -2428,11 +2428,11 @@ impl Drop for AlbumRemovalGuard {
     }
 }
 
-fn album_removal_pending(album_id: i64) -> bool {
+pub(crate) fn album_removal_pending(album_id: i64) -> bool {
     REMOVING_ALBUMS.lock().unwrap().contains_key(&album_id)
 }
 
-fn album_scan_active(album_id: i64) -> bool {
+pub(crate) fn album_scan_active(album_id: i64) -> bool {
     ACTIVE_ALBUM_SCANS.lock().unwrap().contains(&album_id)
 }
 
@@ -2539,14 +2539,15 @@ fn sync_dirty_folders_by_mtime(
         if album_scan_active(folder.album_id) {
             continue;
         }
-        let root_accessible = *album_accessibility
+        let (root_accessible, never_scanned) = *album_accessibility
             .entry(folder.album_id)
             .or_insert_with(|| {
                 Album::get_album_by_id(folder.album_id)
-                    .map(|album| directory_accessible(&album.path))
-                    .unwrap_or(false)
+                    .map(|album| (directory_accessible(&album.path), album.last_scan_time.unwrap_or(0) <= 0))
+                    .unwrap_or((false, false))
             });
-        if !root_accessible {
+        // An album that only browses a folder (Disk tab) knows its subfolders, but reads them when they are opened.
+        if !root_accessible || (never_scanned && folder.modified_at.unwrap_or(0) == 0) {
             continue;
         }
         let info = match FileInfo::new(&folder.path) {
@@ -2740,6 +2741,20 @@ fn scan_new_child_folders(
         has_subfolders,
         deleted_folder_count,
     })
+}
+
+/// Adds the rows of the direct subfolders; returns those that were renamed or moved since the last visit.
+pub(crate) fn note_child_folders(album_id: i64, folder_path: &str) -> Result<Vec<FolderPathMigration>, String> {
+    let mut moved = Vec::new();
+    if album_scan_active(album_id) || album_removal_pending(album_id) {
+        return Ok(moved);
+    }
+    let lock = album_sync_lock(album_id);
+    let _guard = lock.write().map_err(|_| format!("Album sync lock poisoned: {album_id}"))?;
+    if !album_scan_active(album_id) && !album_removal_pending(album_id) {
+        scan_new_child_folders(album_id, folder_path, false, &mut moved)?;
+    }
+    Ok(moved)
 }
 
 fn is_live_photo_candidate_name(name: &str) -> bool {

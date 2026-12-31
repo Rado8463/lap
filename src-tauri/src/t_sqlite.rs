@@ -4401,7 +4401,21 @@ impl AFile {
         Ok(ids)
     }
 
-    /// Standalone viewer, thumbnails of a folder: the lite registration of many files at once. The headers are read
+    /// Files registered without their complete metadata: the next album scan reads them.
+    pub(crate) fn mark_metadata_pending(file_ids: &[i64]) -> Result<(), String> {
+        if file_ids.is_empty() {
+            return Ok(());
+        }
+        let mut conn = open_conn()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        for id in file_ids {
+            tx.execute("UPDATE afiles SET metadata_pending = 1 WHERE id = ?1", params![id])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    /// Standalone viewer and Disk tab, files of a folder: the lite registration of many files at once. The headers are read
     /// by several threads and the rows are written in one transaction. `files` holds (folder id, path, file type);
     /// the result has the same order, `None` for a file that could not be registered.
     pub(crate) fn add_many_lite(files: &[(i64, String, i64)], last_scan_time: i64) -> Vec<Option<Self>> {
