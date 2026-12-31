@@ -293,9 +293,10 @@ import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick, defin
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneImageShown } from '@/common/standalone';
-import { takeLaunchRegistration } from '@/common/standalonePreload';
+import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneStart, standaloneImageShown } from '@/common/standalone';
+import { takeLaunchInfo, takeLaunchRegistration } from '@/common/standalonePreload';
 import { openSettingsWindow } from '@/common/openSettings';
+standaloneMark('viewer being built');
 const StandaloneGrid = defineAsyncComponent(() => import('@/components/StandaloneGrid.vue'));
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
 import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewportLock';
@@ -710,13 +711,9 @@ async function initStandalone() {
   isFullScreen.value = true;
   fileIndex.value = -1;
   fileId.value = 0;
-  standaloneMark('viewer mounted');
-  // Show the (black) window now: it used to appear only after the first photo was registered. The photo is
-  // registered and loaded meanwhile (preloadLaunchFile); it is only laid out once the window is there to be measured.
-  await nextTick();
-  const windowShown = appWindow.show()
-    .then(() => standaloneMark('window shown'))
-    .catch(() => { /* the window may already be visible */ });
+  // The (black) window was shown early (main.js). The photo is registered and loaded meanwhile (preloadLaunchFile);
+  // it is only laid out once the window is there to be measured.
+  const windowShown = standaloneStart.windowShown || appWindow.show().catch(() => { /* already visible */ });
   const listening = Promise.all([
     listen('message-from-image-viewer', (event: any) => {
       if (event.payload?.message === 'request-file-at-index') {
@@ -794,6 +791,7 @@ async function standaloneLoadFolder(opened: string, listing: Promise<unknown>) {
 }
 
 onMounted(async() => {
+  standaloneMark('viewer mounted');
   // Optionally bring the main window to front after this viewer closes (not for the standalone viewer).
   if (!standaloneViewer.value) {
     void appWindow.onCloseRequested(() => {
@@ -840,6 +838,9 @@ onMounted(async() => {
   rightIsZoomFit.value = true;
   activePane.value = 'left';
   isFullScreen.value = !!config.imageViewer?.isFullScreen;
+
+  // Runs next to the registration of the listeners below; the first photo does not wait for them.
+  const standaloneReady = urlParams.get('standalone') === '1' ? initStandalone() : null;
 
   unlistenAlbumAccessChanged = await listen('album-accessibility-changed', async (event: any) => {
     const { albumId, rootPath, available, libraryId } = event.payload || {};
@@ -914,7 +915,7 @@ onMounted(async() => {
     }
   });
   ensureFourPanesLoaded();
-  if (urlParams.get('standalone') === '1') await initStandalone();
+  await standaloneReady;
 
 
   unlistenGridView = await listen('message-from-content', (event) => {
@@ -1907,7 +1908,7 @@ watch(() => isSyncViewport.value, (isSync) => {
 
 // watch file changed
 watch(() => fileId.value, async () => {
-  fileInfo.value = await getFileInfo(fileId.value);
+  fileInfo.value = await (takeLaunchInfo(fileId.value) || getFileInfo(fileId.value));
   iconRotate.value = fileInfo.value.rotate || 0;
   console.log('fileInfo:', fileInfo.value);
   if (isSlideShow.value) {

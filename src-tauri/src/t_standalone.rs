@@ -1,7 +1,7 @@
 //! Standalone viewer: Lap started with an image path (e.g. "Open with" in Windows Explorer).
 //!
 //! This process never touches the user's real library. It runs on a throw-away app-data folder
-//! (empty DB, default config, own caches) with its own WebView profile (`t_standalone_profile`) and registers the opened file and
+//! (empty DB, default config, own caches and WebView profile) and registers the opened file and
 //! its folder neighbours there, so the regular Image Viewer works on them unchanged.
 
 use crate::t_common;
@@ -96,6 +96,14 @@ pub fn init_from_args() {
     // Must be resolved before the data folder is redirected to the throw-away one.
     let settings_path = t_config::get_app_data_dir().ok().map(|d| d.join(SETTINGS_FILE));
     if let Some(text) = settings_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
+        // The colour behind transparent pictures: the early decode needs it before the frontend can send it.
+        let color = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|saved| {
+            let hex = saved["transparencyColor"].as_str()?.strip_prefix('#')?;
+            (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
+        });
+        if let Some(color) = color {
+            crate::t_image::set_png_alpha_background(color);
+        }
         let _ = SAVED_SETTINGS.set(text);
     }
     cleanup_stale_dirs();
@@ -105,17 +113,12 @@ pub fn init_from_args() {
     }
     t_config::set_data_dir_override(data_dir.clone());
     // Own WebView2 profile: the viewer must not share (and overwrite) the settings in the
-    // browser storage of a running Lap. A kept one saves the browser its first-run set-up.
+    // browser storage of a running Lap. (A profile kept between the starts was tried: it saved only about 20 ms.)
     #[cfg(target_os = "windows")]
-    let profile_note = {
-        let (profile, note) = crate::t_standalone_profile::acquire(&data_dir.join("old-webview"))
-            .unwrap_or_else(|| (data_dir.join("webview"), "throw-away profile".to_string()));
-        // SAFETY: runs at the very start of main(); nothing else reads or writes the environment yet.
-        unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", profile) };
-        note
-    };
-    #[cfg(not(target_os = "windows"))]
-    let profile_note = "throw-away profile";
+    // SAFETY: runs at the very start of main(); nothing else reads or writes the environment yet.
+    unsafe {
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir.join("webview"));
+    }
     let dir = if archive.is_some() {
         data_dir.join("archive").to_string_lossy().to_string()
     } else {
@@ -127,7 +130,7 @@ pub fn init_from_args() {
     if let Some(age) = process_age_ms() {
         mark(&format!("rust: (process was created {age:.0} ms before main() started - not counted in the times below)"));
     }
-    mark(&format!("rust: args parsed, browser: {profile_note}"));
+    mark("rust: args parsed, temp profile created");
     // The list of thumbnails is what this process is for: three quarters of the processor may work on it
     // (the default of 8 leaves half of a 16-thread one idle).
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
@@ -287,8 +290,8 @@ pub fn intercept_close<R: tauri::Runtime>(window: &tauri::Window<R>) -> bool {
     true
 }
 
-/// Remove the throw-away folder on exit. While this process runs, the folder is not free: the database (and a
-/// throw-away WebView2 profile) is in use, so it is not deleted here (that also kept the closing viewer visible for a second or two).
+/// Remove the throw-away folder on exit. While this process runs, the folder is not free: the WebView2 profile and
+/// the database are in use, so it is not deleted here (that also kept the closing viewer visible for a second or two).
 /// On Windows a hidden helper deletes it after this process is gone (three tries, a few seconds apart); the call returns at once.
 pub fn cleanup() {
     let Some(launch) = LAUNCH.get() else { return };
@@ -297,9 +300,8 @@ pub fn cleanup() {
     {
         use std::os::windows::process::CommandExt;
         let d = dir.to_string_lossy();
-        let cache = crate::t_standalone_profile::cleanup_command().unwrap_or_else(|| "rem".to_string());
         let script = format!(
-            "/C ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 8 127.0.0.1 >nul & {cache} & rmdir /s /q \"{d}\" & ping -n 20 127.0.0.1 >nul & rmdir /s /q \"{d}\""
+            "/C ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 8 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 20 127.0.0.1 >nul & rmdir /s /q \"{d}\""
         );
         let _ = std::process::Command::new("cmd")
             .raw_arg(script)
@@ -424,11 +426,13 @@ pub struct StandaloneBoot {
 #[tauri::command]
 pub fn standalone_boot() -> Option<StandaloneBoot> {
     let launch = LAUNCH.get()?;
-    crate::t_standalone_profile::started();
     let (mut modified_at, mut width, mut height) = (0, 0, 0);
-    // Only what the browser shows by itself, from the original file.
-    if !launch.grid && has_extension(&launch.file, &["jpg", "jpeg", "jpe", "jfif", "png", "bmp", "webp", "gif"]) {
+    if !launch.grid && launch.archive.is_none() {
         modified_at = t_utils::FileInfo::new(&launch.file).ok().and_then(|info| info.modified).unwrap_or(0);
+    }
+    // The dimensions decide between the original and a preview; the other formats always use a preview.
+    const SIZE_MATTERS: &[&str] = &["jpg", "jpeg", "jpe", "jfif", "png", "bmp", "webp", "gif", "tif", "tiff", "psd", "psb"];
+    if modified_at != 0 && has_extension(&launch.file, SIZE_MATTERS) {
         (width, height) = crate::t_image::get_image_dimensions(&launch.file).unwrap_or((0, 0));
     }
     Some(StandaloneBoot {

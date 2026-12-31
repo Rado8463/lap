@@ -1,5 +1,7 @@
 <template>
-  <div v-if="!isReady || (isMainWindow && !uiStore.startupReady)" class="fixed inset-0 z-[1000] flex items-center justify-center bg-base-300" role="status" aria-label="Loading" data-tauri-drag-region>
+  <!-- The window of the standalone viewer is on screen before the viewer is ready: black, nothing else. -->
+  <div v-if="standaloneViewer && !isReady" class="fixed inset-0 bg-black"></div>
+  <div v-else-if="!isReady || (isMainWindow && !uiStore.startupReady)" class="fixed inset-0 z-[1000] flex items-center justify-center bg-base-300" role="status" aria-label="Loading" data-tauri-drag-region>
     <span class="loading loading-spinner loading-lg text-primary" aria-hidden="true"></span>
   </div>
   <template v-if="isReady">
@@ -22,7 +24,7 @@ import { useAppTheme } from '@/composables/useAppearance';
 import { matchesShortcut } from '@/common/shortcuts';
 import ToastContainer from '@/components/ToastContainer.vue';
 import { cleanupAllDiskAlbums } from '@/common/diskAlbums';
-import { standaloneViewer } from '@/common/standalone';
+import { standaloneViewer, standaloneStart } from '@/common/standalone';
 
 const libConfig = useLibraryStore();
 const isReady = ref(false);
@@ -129,7 +131,7 @@ onMounted(async () => {
 
   // Initialize library state from backend
   try {
-    await libConfig.init();
+    await (standaloneStart.library || libConfig.init());
     // A saved album that no longer exists (removed while Lap was closing) must not be restored.
     if (isMainWindow && Number(libConfig.album.id) > 0) {
       const known = (await getAllAlbums()) || [];

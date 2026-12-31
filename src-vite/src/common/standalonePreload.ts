@@ -1,51 +1,86 @@
 import { invoke } from '@tauri-apps/api/core';
+import { getFileInfo } from '@/common/api';
 import { config } from '@/common/config';
+import { fitEdge, fitQuery, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
 import { standaloneMark } from '@/common/standalone';
-import { getAssetSrc, getFileExtension, shouldUseBackendPreview } from '@/common/utils';
+import { getAssetSrc, getFileExtension, getPreviewUrl, shouldUseBackendPreview } from '@/common/utils';
 
 // What Rust says at startup about the opened file (`standalone_boot`).
 interface LaunchInfo { file: string; file_type: number; modified_at: number; width: number; height: number }
 
-// Kept until the viewer has the photo: the browser then takes the loaded picture for the same address.
-let launchImage: HTMLImageElement | null = null;
-let launchRegistration: { path: string; id: Promise<number> } | null = null;
+let registration: { path: string; id: Promise<number> } | null = null;
+let fileInfo: { id: number; info: Promise<any> } | null = null;
+// The element is kept until the viewer has the photo: the browser then takes the loaded picture for the same address.
+let image: { path: string; src: string; element: HTMLImageElement } | null = null;
 
 // Standalone viewer: the opened photo is registered and loaded while the code of the viewer is still being loaded
 // (one waited for the other, although neither needs it).
-export function preloadLaunchFile(info: LaunchInfo, mediaServerReady: Promise<unknown>) {
-  const id = invoke('standalone_register', { filePath: info.file }).then(Number);
-  id.catch(() => {});   // the viewer asks again and reports a failure
-  launchRegistration = { path: info.file, id };
-  if (!isShownDirectly(info)) return;
-  void mediaServerReady.then(() => {
-    // The same address as in Image.vue (loadImageResource).
-    const src = getAssetSrc(info.file, info.modified_at);
-    if (!src) return;
-    const img = new Image();
-    img.decoding = 'async';
-    launchImage = img;
-    img.src = src;
-    img.decode().then(() => standaloneMark('photo loaded ahead')).catch(() => {});
-    setTimeout(() => { launchImage = null; }, 15000);
-  });
+export function preloadLaunchFile(launch: LaunchInfo, mediaServerReady: Promise<unknown>) {
+  const id = invoke('standalone_register', { filePath: launch.file }).then(Number);
+  registration = { path: launch.file, id };
+  // A failure is not reported here: the viewer asks again.
+  id.then((fileId) => { fileInfo = { id: fileId, info: getFileInfo(fileId) }; }).catch(() => {});
+  void getFfmpegBackedPreviewExtensions();   // the viewer needs the list before it loads a photo
+  if (Number(launch.file_type) !== 1) return;
+  if (usesPreview(launch)) {
+    id.then((fileId) => loadAhead(launch.file, previewSrc(launch, fileId))).catch(() => {});
+  } else {
+    void mediaServerReady.then(() => loadAhead(launch.file, getAssetSrc(launch.file, launch.modified_at)));
+  }
+}
+
+function loadAhead(path: string, src: string) {
+  if (!src) return;
+  const element = new Image();
+  element.decoding = 'async';
+  image = { path, src, element };
+  element.onload = () => standaloneMark('photo loaded ahead');
+  element.src = src;
+  element.decode().then(() => standaloneMark('photo decoded ahead')).catch(() => {});
+  setTimeout(() => { image = null; }, 15000);
 }
 
 // The registration started above; only once, a repeated attempt must be a new one.
 export function takeLaunchRegistration(path: string): Promise<number> | null {
-  const started = launchRegistration;
-  launchRegistration = null;
+  const started = registration;
+  registration = null;
   return started && started.path === path ? started.id : null;
 }
 
-// Photos that the viewer shows from the original file. Big ones are shown as a screen-sized preview made by the
-// backend, which starts it by itself (`prewarm_fit` in t_standalone.rs).
-function isShownDirectly({ file, file_type, width, height }: LaunchInfo): boolean {
-  const pixels = width * height;
-  if (Number(file_type) !== 1 || !(pixels > 0) || shouldUseBackendPreview(file, file_type)) return false;
+// The file info read ahead, or null (once: later calls want the current state).
+export function takeLaunchInfo(fileId: number): Promise<any> | null {
+  const started = fileInfo;
+  if (!started || started.id !== fileId) return null;
+  fileInfo = null;
+  return started.info.then((info) => info || getFileInfo(fileId));
+}
+
+// The viewer is about to load `src`: the address that was loaded ahead when it is the same picture. The viewer measures
+// its own area, which may differ from the screen by a rounding, and it knows whether the photo is rated.
+export function launchImageSrc(path: string, src: string): string {
+  if (!image || image.path !== path || image.src === src) return src;
+  const parts = (url: string) => {
+    const edge = Number(/[?&]fit=(\d+)/.exec(url)?.[1] || 0);
+    return { edge, rest: url.replace(/([?&]fit=)\d+/, '$1').replace('&keep=1', '') };
+  };
+  const [ahead, wanted] = [parts(image.src), parts(src)];
+  if (ahead.edge > 0 && ahead.rest === wanted.rest && Math.abs(ahead.edge - wanted.edge) <= 2) return image.src;
+  standaloneMark(`photo loaded ahead is not used (${ahead.edge} px, wanted ${wanted.edge} px)`);
+  return src;
+}
+
+// The same decision and the same addresses as in Image.vue (loadImageResource).
+function usesPreview({ file, file_type, width, height }: LaunchInfo): boolean {
+  if (shouldUseBackendPreview(file, file_type) || isHybridPhoto(file, width, height)) return true;
   const ext = getFileExtension(file).toLowerCase();
-  if (pixels >= 12_000_000 && config.settings.hybridPreview !== false && ['jpg', 'jpeg', 'jpe', 'png', 'bmp'].includes(ext)) return false;
-  if ((ext === 'png' || ext === 'bmp') && config.settings.pngBackendPreview !== false) {
-    return pixels < Math.max(0.5, Number(config.settings.pngBackendMinMp) || 4) * 1_000_000;
-  }
-  return true;
+  return (ext === 'png' || ext === 'bmp') && config.settings.pngBackendPreview !== false
+    && width * height >= Math.max(0.5, Number(config.settings.pngBackendMinMp) || 4) * 1_000_000;
+}
+
+function previewSrc({ file, modified_at, width, height }: LaunchInfo, fileId: number): string {
+  const base = getPreviewUrl(fileId, file, false, modified_at);
+  if (!base || !isHybridPhoto(file, width, height)) return base;
+  const dpr = window.devicePixelRatio || 1;
+  const edge = fitEdge(width, height, (window.screen?.width || 1920) * dpr, (window.screen?.height || 1080) * dpr);
+  return withQuery(base, fitQuery(edge, config.settings.hybridDiskCache !== false, false));
 }

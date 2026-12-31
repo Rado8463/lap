@@ -275,6 +275,8 @@ import { useUIStore } from '@/stores/uiStore';
 import { config, libConfig } from '@/common/config';
 import { zoomLocked } from '@/common/zoomLock';
 import { standaloneViewer, standaloneMark, standaloneImageShown } from '@/common/standalone';
+import { launchImageSrc } from '@/common/standalonePreload';
+import { fitEdge, fitQuery, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
 import { normalizePanMode, PAN_FREE, PAN_VERTICAL } from '@/common/panBeyondEdges';
 import { followViewport } from '@/common/viewportFollow';
 import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, formatZoomPercent, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
@@ -291,7 +293,7 @@ import {
   setThumbnailDataUrlInflight,
   formatTimestamp,
 } from '@/common/utils';
-import { getFacesForFile, getFileThumbById, getFfmpegBackedImageExtensions } from '@/common/api';
+import { getFacesForFile, getFileThumbById } from '@/common/api';
 import { RawFace, Face } from '@/common/types';
 import { rawDisplayKey, getRawDisplayOptions, appendRawDisplayParams, type RawPreviewSource, type RawDisplayOptions } from '@/common/rawDisplay';
 import { useI18n } from 'vue-i18n';
@@ -467,6 +469,9 @@ const uiStore = useUIStore();
 
 // container
 const container = ref(null);
+// Stages of the first photo for the start-up log of the standalone viewer (used by the watcher that runs during the setup).
+let firstImageMarked = false;
+let firstImageReadyMarked = false;
 const containerSize = ref({ width: 0, height: 0 });
 const containerPos = ref({ x: 0, y: 0 });
 const isZoomFit = ref(props.isZoomFit);     // Zoom to fit image in container
@@ -688,7 +693,6 @@ const transitionName = computed(() => {
 // A slot shows the transparency colour only once its pixels are decoded; before
 // that it shows the "unloaded photo" colour so the two are never confused.
 const slotDecoded = ref<boolean[]>([false, false]);
-let firstImageMarked = false;
 function handleSlotLoad(index: number, event: Event) {
   const el = event.target as HTMLImageElement | null;
   if (!el) return;
@@ -992,18 +996,6 @@ const resolvedThumbnailSrc = ref('');
 const resolvedThumbnailFileId = ref(0);
 const displayThumbnailSrc = computed(() => props.thumbnailSrc || resolvedThumbnailSrc.value);
 
-// Keep this list in Rust, alongside the preview implementation, so adding a
-// new FFmpeg-backed format cannot reintroduce the placeholder/preview race.
-let ffmpegBackedPreviewExtensions: Promise<Set<string>> | null = null;
-
-function getFfmpegBackedPreviewExtensions() {
-  if (!ffmpegBackedPreviewExtensions) {
-    ffmpegBackedPreviewExtensions = getFfmpegBackedImageExtensions()
-      .then((extensions: string[]) => new Set(extensions.map((extension) => extension.toLowerCase())));
-  }
-  return ffmpegBackedPreviewExtensions;
-}
-
 function waitForNextPaint() {
   return new Promise<void>((resolve) => {
     requestAnimationFrame(() => resolve());
@@ -1169,7 +1161,6 @@ type HybridInfo = {
 };
 const hybridSlot = ref<(HybridInfo | null)[]>([null, null]);
 const fullCache = new Map<string, Promise<LoadedImage>>();
-const HYBRID_MIN_PIXELS = 12_000_000;
 const FULL_CACHE_LIMIT = 4;
 // Photos wider or taller than this render broken at full resolution (missing tiles, even the
 // overlays disappear; 19190 x 7971 is fine, 34092 x 7887 is not). They are not prefetched and not kept
@@ -1652,13 +1643,10 @@ function hybridDims(filePath: string, meta?: { width?: number; height?: number }
 }
 
 function isHybridCandidate(filePath: string, meta?: { id?: number; width?: number; height?: number }): boolean {
-  if (config.settings.hybridPreview === false) return false;
   if (!((filePath === props.filePath ? props.fileId : meta?.id) > 0)) return false;
   if (Number(props.fileType || 0) === 3) return false;
-  const ext = getFileExtension(filePath).toLowerCase();
-  if (!['jpg', 'jpeg', 'jpe', 'png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(ext)) return false;
   const { w, h } = hybridDims(filePath, meta);
-  return w * h >= HYBRID_MIN_PIXELS;
+  return isHybridPhoto(filePath, w, h);
 }
 
 // Longest side (device pixels) a fit preview needs: the photo fitted into the screen. (It used to be the largest
@@ -1672,14 +1660,7 @@ function hybridFitEdge(filePath?: string, meta?: { width?: number; height?: numb
   const areaH = (box.height > 0 ? box.height : (window.screen?.height || 1080)) * dpr;
   const longest = Math.max((window.screen?.width || 1920), (window.screen?.height || 1080)) * dpr;
   const { w, h } = filePath ? hybridDims(filePath, meta) : { w: 0, h: 0 };
-  if (w > 0 && h > 0) {
-    // Exactly the size at fit (shown 1:1, so the backend's filter and sharpening are what one sees; a preview a few
-    // percent bigger is scaled by the browser and looks soft). Both ways round (the stored size may be before the
-    // EXIF rotation): the larger of the two.
-    const edgeFor = (a: number, b: number) => Math.max(a, b) * Math.min(1, areaW / a, areaH / b);
-    const edge = Math.max(edgeFor(w, h), edgeFor(h, w));
-    return Math.min(8192, Math.max(512, Math.round(edge)));
-  }
+  if (w > 0 && h > 0) return fitEdge(w, h, areaW, areaH);
   return Math.min(8192, Math.max(2048, Math.ceil(longest / 256) * 256));
 }
 
@@ -1692,10 +1673,6 @@ function hybridDiskCacheFor(filePath: string, meta?: { albumId?: number }): bool
   if (albumId <= 0) return true;
   const diskAlbums = ((config.main as any).diskAlbumIds || []).map(Number);
   return !diskAlbums.includes(albumId);
-}
-
-function withQuery(url: string, query: string): string {
-  return `${url}${url.includes('?') ? '&' : '?'}${query}`;
 }
 
 // True layout size of a photo whose preview bitmap is bw x bh; the database size may be
@@ -2106,10 +2083,9 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
     if (hybrid) {
       const base = getPreviewUrl(meta?.id ?? props.fileId, filePath, false, meta?.version ?? props.fileVersion);
       if (base) {
-        const sharp = Math.min(100, Math.max(0, Number(config.settings.hybridSharpness ?? 40)));
-        // keep=1: a favourite or rated photo; its preview on disk is never pruned.
+        // A favourite or rated photo: its preview on disk is never pruned.
         const keep = filePath === props.filePath ? props.fileKeepPreview : meta?.keep === true;
-        src = withQuery(base, `fit=${hybridFitEdge(filePath, meta)}&sharp=${sharp}&filter=${Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)))}&cache=${hybridDiskCacheFor(filePath, meta) ? 1 : 0}${keep ? '&keep=1' : ''}`);
+        src = launchImageSrc(filePath, withQuery(base, fitQuery(hybridFitEdge(filePath, meta), hybridDiskCacheFor(filePath, meta), !!keep)));
         img.src = src;
         return;
       }
@@ -2298,7 +2274,9 @@ async function stageForDisplay(loaded: LoadedImage, loadingId: number) {
   host.appendChild(el);
   try {
     await Promise.race([el.decode(), new Promise<void>((resolve) => setTimeout(resolve, 2500))]);
-    for (let i = 0; i < 3 && loadingId === currentLoadingId.value; i++) await waitForNextPaint();
+    // The first photo of the standalone viewer replaces only a black window: nothing to hide the work behind, so no waiting.
+    const frames = standaloneViewer.value && !firstImageReadyMarked ? 0 : 3;
+    for (let i = 0; i < frames && loadingId === currentLoadingId.value; i++) await waitForNextPaint();
   } catch {
     // The real display path surfaces decode errors.
   } finally {
@@ -2808,6 +2786,9 @@ watch([
   }, 500);
 
   const perfT0 = performance.now();
+  // Only the first photo of the standalone viewer is written to its start-up log.
+  const markStart = (stage: string) => { if (!firstImageReadyMarked) standaloneMark(stage); };
+  markStart('photo requested');
   const wasPreloaded = preloadCache.has(String(newFilePath));
   const usesBackendPreview = usesBackendPreviewFor(String(newFilePath), Number(props.fileType || 0));
   const ffmpegExtensionsPromise = getFfmpegBackedPreviewExtensions();
@@ -2871,6 +2852,7 @@ watch([
     }
 
     const perfStageStart = performance.now();
+    markStart('photo loaded');
     await stageForDisplay(loaded, loadingId);
     const perfStage = performance.now() - perfStageStart;
     if (loadingId !== currentLoadingId.value) {
@@ -3247,7 +3229,6 @@ watch(() => imageSize.value, () => {
 });
 
 // Called when the new image is fully loaded and ready to be shown
-let firstImageReadyMarked = false;
 const onImageReady = (nextIndex: number, preserveLoading: boolean = false) => {
   if (!firstImageReadyMarked) { firstImageReadyMarked = true; standaloneMark('first image ready to show'); }
   // A placeholder is ready before the full image. It needs the same viewport

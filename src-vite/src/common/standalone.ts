@@ -16,6 +16,9 @@ export const standaloneStartGrid = ref(false);
 // shown read-only (rename and delete are off, changes live only in the temp copies that are removed on exit).
 export const standaloneArchive = ref('');
 
+// Work of the start that main.js begins early; App.vue and ImageViewer.vue only wait for it.
+export const standaloneStart: { library: Promise<unknown> | null; windowShown: Promise<unknown> | null } = { library: null, windowShown: null };
+
 // Path of the photo whose pixels are on screen now (set by Image.vue once a photo is switched in).
 // The thumbnail grid stays over the viewer until the chosen photo is shown, so the previous photo never flashes.
 export const standaloneImageShown = ref('');

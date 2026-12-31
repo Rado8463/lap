@@ -51,7 +51,6 @@ mod t_sqlite;
 mod t_storage;
 mod t_cache_storage;
 mod t_standalone;
-mod t_standalone_profile;
 mod t_startup;
 mod t_synclog;
 mod t_tiff_fast;

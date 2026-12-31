@@ -8,7 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { message } from '@tauri-apps/plugin-dialog'
 import { initializeOriginalMedia } from '@/common/utils'
-import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneProcess, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
+import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneProcess, standaloneStart, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
 import { preloadLaunchFile } from '@/common/standalonePreload'
 import { setShortcutOverrides } from '@/common/shortcuts'
 import { SETTINGS_TAB } from '@/common/constants'
@@ -52,8 +52,12 @@ standaloneLaunchFile.value = launchFile || ''
 standaloneStartGrid.value = !!standaloneBoot?.grid
 standaloneArchive.value = standaloneBoot?.archive || ''
 standaloneMark('frontend started')
-// The code of the viewer loads next to the rest of the start (the router used to ask for it only after the app was mounted).
-if (standaloneViewer.value) void import('@/views/ImageViewer.vue').then(() => standaloneMark('viewer code loaded')).catch(() => {})
+// The code of the viewer and the library state load next to the rest of the start (they used to be asked for only
+// after the app was mounted).
+const standaloneCode = standaloneViewer.value
+  ? import('@/views/ImageViewer.vue').then(() => standaloneMark('viewer code loaded')).catch(() => {})
+  : null
+if (standaloneViewer.value) standaloneStart.library = libConfig.init().then(() => standaloneMark('library state ready'))
 const isMainWindow = currentWindowLabel === 'main' && !standaloneViewer.value
 const isSettingsWindow = currentWindowLabel === 'settings'
 standaloneProcess.value = standaloneViewer.value
@@ -166,6 +170,12 @@ if (standaloneViewer.value) {
   watch(() => snapshotStandaloneSettings(config.settings, config.upscaleStudio), scheduleStandaloneSave)
   // Needs the saved settings (they decide how a photo is shown).
   if (!standaloneStartGrid.value && !standaloneArchive.value) preloadLaunchFile(standaloneBoot, originalMediaReady)
+  // The black window is shown while the viewer is still being put together (that needs no answer from the backend any
+  // more, and showing a window keeps the backend from answering for a moment). A hidden page may not decode photos.
+  standaloneStart.windowShown = Promise.all([standaloneCode, standaloneStart.library])
+    .then(() => getCurrentWebviewWindow().show())
+    .then(() => standaloneMark('window shown'))
+    .catch(() => { /* the viewer shows it again when it is mounted */ })
 }
 // The backend starts with 4 megapixels as the size from which a PNG / BMP is shown as a backend JPEG; apply a different saved value.
 if (isMainWindow || standaloneViewer.value) {
