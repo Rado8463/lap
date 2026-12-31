@@ -51,6 +51,7 @@ mod t_sqlite;
 mod t_storage;
 mod t_cache_storage;
 mod t_standalone;
+mod t_standalone_profile;
 mod t_startup;
 mod t_synclog;
 mod t_tiff_fast;
@@ -139,6 +140,7 @@ async fn main() {
         )
     };
 
+    t_standalone::mark("rust: window and browser are being created");
     let run_result = builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_os::init())
@@ -222,7 +224,6 @@ async fn main() {
 
             t_startup::mark(&_app.handle(), "setup-ready");
             t_standalone::mark("rust: setup ready");
-            t_standalone::prewarm_preview(&_app.handle());
 
             // Open devtools in development mode
             // #[cfg(debug_assertions)] // only include this block in debug builds

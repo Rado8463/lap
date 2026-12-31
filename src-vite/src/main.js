@@ -9,6 +9,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { message } from '@tauri-apps/plugin-dialog'
 import { initializeOriginalMedia } from '@/common/utils'
 import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneProcess, parseStandaloneSettings, snapshotStandaloneSettings, watchStandaloneSettings } from '@/common/standalone'
+import { preloadLaunchFile } from '@/common/standalonePreload'
 import { setShortcutOverrides } from '@/common/shortcuts'
 import { SETTINGS_TAB } from '@/common/constants'
 import { setUpscaleLevel, resetUpscaleLevels, migrateUpscaledToPhotos } from '@/common/upscaleBadges'
@@ -51,6 +52,8 @@ standaloneLaunchFile.value = launchFile || ''
 standaloneStartGrid.value = !!standaloneBoot?.grid
 standaloneArchive.value = standaloneBoot?.archive || ''
 standaloneMark('frontend started')
+// The code of the viewer loads next to the rest of the start (the router used to ask for it only after the app was mounted).
+if (standaloneViewer.value) void import('@/views/ImageViewer.vue').then(() => standaloneMark('viewer code loaded')).catch(() => {})
 const isMainWindow = currentWindowLabel === 'main' && !standaloneViewer.value
 const isSettingsWindow = currentWindowLabel === 'settings'
 standaloneProcess.value = standaloneViewer.value
@@ -161,6 +164,8 @@ if (standaloneViewer.value) {
   if (savedStudio) Object.assign(config.upscaleStudio, savedStudio)
   const scheduleStandaloneSave = watchStandaloneSettings(config.settings, snapshotStandaloneSettings(config.settings, config.upscaleStudio), config.upscaleStudio)
   watch(() => snapshotStandaloneSettings(config.settings, config.upscaleStudio), scheduleStandaloneSave)
+  // Needs the saved settings (they decide how a photo is shown).
+  if (!standaloneStartGrid.value && !standaloneArchive.value) preloadLaunchFile(standaloneBoot, originalMediaReady)
 }
 // The backend starts with 4 megapixels as the size from which a PNG / BMP is shown as a backend JPEG; apply a different saved value.
 if (isMainWindow || standaloneViewer.value) {

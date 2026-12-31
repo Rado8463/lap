@@ -1,7 +1,7 @@
 //! Standalone viewer: Lap started with an image path (e.g. "Open with" in Windows Explorer).
 //!
 //! This process never touches the user's real library. It runs on a throw-away app-data folder
-//! (empty DB, default config, own caches and WebView profile) and registers the opened file and
+//! (empty DB, default config, own caches) with its own WebView profile (`t_standalone_profile`) and registers the opened file and
 //! its folder neighbours there, so the regular Image Viewer works on them unchanged.
 
 use crate::t_common;
@@ -105,12 +105,17 @@ pub fn init_from_args() {
     }
     t_config::set_data_dir_override(data_dir.clone());
     // Own WebView2 profile: the viewer must not share (and overwrite) the settings in the
-    // browser storage of a running Lap.
+    // browser storage of a running Lap. A kept one saves the browser its first-run set-up.
     #[cfg(target_os = "windows")]
-    // SAFETY: runs at the very start of main(); nothing else reads or writes the environment yet.
-    unsafe {
-        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir.join("webview"));
-    }
+    let profile_note = {
+        let (profile, note) = crate::t_standalone_profile::acquire(&data_dir.join("old-webview"))
+            .unwrap_or_else(|| (data_dir.join("webview"), "throw-away profile".to_string()));
+        // SAFETY: runs at the very start of main(); nothing else reads or writes the environment yet.
+        unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", profile) };
+        note
+    };
+    #[cfg(not(target_os = "windows"))]
+    let profile_note = "throw-away profile";
     let dir = if archive.is_some() {
         data_dir.join("archive").to_string_lossy().to_string()
     } else {
@@ -122,7 +127,7 @@ pub fn init_from_args() {
     if let Some(age) = process_age_ms() {
         mark(&format!("rust: (process was created {age:.0} ms before main() started - not counted in the times below)"));
     }
-    mark("rust: args parsed, temp profile created");
+    mark(&format!("rust: args parsed, browser: {profile_note}"));
     // The list of thumbnails is what this process is for: three quarters of the processor may work on it
     // (the default of 8 leaves half of a 16-thread one idle).
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
@@ -134,8 +139,69 @@ pub fn init_from_args() {
             if crate::t_image::prewarm_decode(&file) {
                 mark("rust: early decode finished");
             }
+            prewarm_fit(&file);
         });
     }
+}
+
+/// Size of the primary screen in real pixels, before there is any window (and whatever the display scaling is).
+#[cfg(windows)]
+fn primary_screen() -> Option<(u32, u32)> {
+    use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+    let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+    // SAFETY: `mode` is a DEVMODEW of the announced size; no device name means the primary screen.
+    let ok = unsafe { EnumDisplaySettingsW(windows::core::PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut mode) };
+    (ok.as_bool() && mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0).then_some((mode.dmPelsWidth, mode.dmPelsHeight))
+}
+
+#[cfg(not(windows))]
+fn primary_screen() -> Option<(u32, u32)> {
+    None
+}
+
+/// Pictures from this size on are shown as a screen-sized preview (`HYBRID_MIN_PIXELS` in Image.vue).
+const FIT_PREVIEW_MIN_PIXELS: u64 = 12_000_000;
+
+fn has_extension(file: &str, extensions: &[&str]) -> bool {
+    Path::new(file)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| extensions.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+/// Long side of the preview that the viewer will ask for: the photo fitted into the screen, whichever way it is
+/// turned (`hybridFitEdge` in Image.vue; the same steps, so that the rounding agrees).
+fn fit_edge(photo: (u32, u32), screen: (u32, u32)) -> u32 {
+    let (area_w, area_h) = (screen.0 as f64, screen.1 as f64);
+    let edge_for = |a: f64, b: f64| a.max(b) * 1f64.min(area_w / a).min(area_h / b);
+    let (w, h) = (photo.0 as f64, photo.1 as f64);
+    (edge_for(w, h).max(edge_for(h, w)).round() as u32).clamp(512, 8192)
+}
+
+/// Makes the screen-sized preview of a big photo right from the process start, with the size and the options the
+/// viewer asks for later (it then gets it from the cache, or waits only for the rest of the work).
+fn prewarm_fit(file: &str) {
+    let saved: serde_json::Value =
+        SAVED_SETTINGS.get().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+    let shown_as_preview = has_extension(file, &["jpg", "jpeg", "jpe", "png", "bmp", "tif", "tiff", "psd", "psb"]);
+    if !shown_as_preview || saved["hybridPreview"].as_bool() == Some(false) {
+        return;
+    }
+    let Some(screen) = primary_screen() else { return };
+    let Ok(photo) = crate::t_image::get_image_dimensions(file) else { return };
+    if photo.0 as u64 * (photo.1 as u64) < FIT_PREVIEW_MIN_PIXELS {
+        return;
+    }
+    let edge = fit_edge(photo, screen);
+    let opts = crate::t_image::FitOpts {
+        sharp: saved["hybridSharpness"].as_f64().unwrap_or(40.0).clamp(0.0, 100.0) as u32,
+        filter: saved["hybridFilter"].as_f64().unwrap_or(0.0).clamp(0.0, 2.0) as u32,
+        disk: true,
+        hq: false,
+    };
+    mark(&format!("rust: preview warm-up started ({edge} px)"));
+    let produced = crate::t_image::prewarm_fit_preview(file, edge, opts);
+    mark(&format!("rust: preview warm-up finished (produced: {produced})"));
 }
 
 /// Time between the creation of this process and now (loader, DLLs, antivirus scan of the exe).
@@ -221,8 +287,8 @@ pub fn intercept_close<R: tauri::Runtime>(window: &tauri::Window<R>) -> bool {
     true
 }
 
-/// Remove the throw-away folder on exit. While this process runs, the folder is not free: the WebView2 profile and
-/// the database are in use, so it is not deleted here (that also kept the closing viewer visible for a second or two).
+/// Remove the throw-away folder on exit. While this process runs, the folder is not free: the database (and a
+/// throw-away WebView2 profile) is in use, so it is not deleted here (that also kept the closing viewer visible for a second or two).
 /// On Windows a hidden helper deletes it after this process is gone (three tries, a few seconds apart); the call returns at once.
 pub fn cleanup() {
     let Some(launch) = LAUNCH.get() else { return };
@@ -231,8 +297,9 @@ pub fn cleanup() {
     {
         use std::os::windows::process::CommandExt;
         let d = dir.to_string_lossy();
+        let cache = crate::t_standalone_profile::cleanup_command().unwrap_or_else(|| "rem".to_string());
         let script = format!(
-            "/C ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 8 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 20 127.0.0.1 >nul & rmdir /s /q \"{d}\""
+            "/C ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{d}\" & ping -n 8 127.0.0.1 >nul & {cache} & rmdir /s /q \"{d}\" & ping -n 20 127.0.0.1 >nul & rmdir /s /q \"{d}\""
         );
         let _ = std::process::Command::new("cmd")
             .raw_arg(script)
@@ -345,17 +412,34 @@ pub struct StandaloneBoot {
     pub archive: Option<String>,
     /// JSON text of the saved settings (None on the first launch or when the file is unreadable).
     pub settings: Option<String>,
+    /// What the frontend needs to load the photo before it is registered (see `preloadLaunchFile`).
+    pub file_type: i64,
+    pub modified_at: i64,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// Startup request of the frontend: the opened file and the saved settings in one round trip.
 /// None when this process is not a standalone viewer.
 #[tauri::command]
 pub fn standalone_boot() -> Option<StandaloneBoot> {
-    LAUNCH.get().map(|l| StandaloneBoot {
-        file: l.file.clone(),
-        grid: l.grid,
-        archive: l.archive.clone(),
+    let launch = LAUNCH.get()?;
+    crate::t_standalone_profile::started();
+    let (mut modified_at, mut width, mut height) = (0, 0, 0);
+    // Only what the browser shows by itself, from the original file.
+    if !launch.grid && has_extension(&launch.file, &["jpg", "jpeg", "jpe", "jfif", "png", "bmp", "webp", "gif"]) {
+        modified_at = t_utils::FileInfo::new(&launch.file).ok().and_then(|info| info.modified).unwrap_or(0);
+        (width, height) = crate::t_image::get_image_dimensions(&launch.file).unwrap_or((0, 0));
+    }
+    Some(StandaloneBoot {
+        file: launch.file.clone(),
+        grid: launch.grid,
+        archive: launch.archive.clone(),
         settings: SAVED_SETTINGS.get().cloned(),
+        file_type: t_utils::get_file_type(&launch.file).unwrap_or(0),
+        modified_at,
+        width,
+        height,
     })
 }
 
@@ -684,25 +768,16 @@ pub fn standalone_complete(file_id: i64) -> Result<(), String> {
     Ok(())
 }
 
-/// Starts producing the screen-sized preview of the opened photo while the window and the frontend
-/// are still starting (the viewer asks for the same preview later and gets it from the cache).
-/// The size follows the viewer's rule: longest screen side in device pixels, 256 steps, 2048..8192.
-pub fn prewarm_preview(app: &tauri::AppHandle) {
-    let Some(launch) = LAUNCH.get() else { return };
-    // The thumbnail grid (and an archive that is not unpacked yet) has no photo to warm up.
-    if launch.grid {
-        return;
+#[cfg(test)]
+mod fit_edge_tests {
+    use super::fit_edge;
+
+    #[test]
+    fn the_preview_has_the_size_of_the_photo_on_screen() {
+        let screen = (3840, 1600);
+        assert_eq!(fit_edge((6000, 4000), screen), 2400); // 2400 x 1600
+        assert_eq!(fit_edge((4000, 6000), screen), 2400); // the dimensions may be those before the EXIF rotation
+        assert_eq!(fit_edge((12000, 2000), screen), 3840); // a panorama is limited by the width
+        assert_eq!(fit_edge((3000, 1500), screen), 3000); // never enlarged
     }
-    let Ok(Some(monitor)) = app.primary_monitor() else { return };
-    let size = monitor.size();
-    let longest = size.width.max(size.height);
-    let edge = (longest.div_ceil(256) * 256).clamp(2048, 8192);
-    let file = launch.file.clone();
-    mark(&format!("rust: preview warm-up started ({edge} px)"));
-    tauri::async_runtime::spawn(async move {
-        // Same options as the viewer's defaults (sharpness 40, Lanczos, kept on disk).
-        let opts = crate::t_image::FitOpts { sharp: 40, filter: 0, disk: true, hq: false };
-        let produced = crate::t_image::get_fit_preview(&file, edge, opts).await.is_some();
-        mark(&format!("rust: preview warm-up finished (produced: {produced})"));
-    });
 }

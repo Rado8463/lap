@@ -294,6 +294,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneImageShown } from '@/common/standalone';
+import { takeLaunchRegistration } from '@/common/standalonePreload';
 import { openSettingsWindow } from '@/common/openSettings';
 const StandaloneGrid = defineAsyncComponent(() => import('@/components/StandaloneGrid.vue'));
 import { cyclePanMode, PAN_MODE_LABEL_KEYS } from '@/common/panBeyondEdges';
@@ -597,7 +598,7 @@ async function standaloneEnsure(index: number): Promise<number> {
   const cached = standaloneIds.get(index);
   if (cached) return cached;
   const path = standaloneFiles[index];
-  const id = Number(await invoke('standalone_register', { filePath: path }));
+  const id = await (takeLaunchRegistration(path) || invoke('standalone_register', { filePath: path }).then(Number));
   if (standaloneFiles[index] === path) standaloneIds.set(index, id);
   return id;
 }
@@ -709,19 +710,23 @@ async function initStandalone() {
   isFullScreen.value = true;
   fileIndex.value = -1;
   fileId.value = 0;
-  // Show the (black) window now: it used to appear only after the first photo was registered.
+  standaloneMark('viewer mounted');
+  // Show the (black) window now: it used to appear only after the first photo was registered. The photo is
+  // registered and loaded meanwhile (preloadLaunchFile); it is only laid out once the window is there to be measured.
   await nextTick();
-  try {
-    await appWindow.show();
-    standaloneMark('window shown');
-  } catch { /* the window may already be visible */ }
-  unlistenStandalone = await listen('message-from-image-viewer', (event: any) => {
-    if (event.payload?.message === 'request-file-at-index') {
-      void standaloneShow(Number(event.payload.index));
-    }
-  });
-  // The backend turned a close request into "show the thumbnails" (see standalone_set_close_to_grid).
-  unlistenCloseToGrid = await listen('standalone-close-to-grid', () => openStandaloneGrid());
+  const windowShown = appWindow.show()
+    .then(() => standaloneMark('window shown'))
+    .catch(() => { /* the window may already be visible */ });
+  const listening = Promise.all([
+    listen('message-from-image-viewer', (event: any) => {
+      if (event.payload?.message === 'request-file-at-index') {
+        void standaloneShow(Number(event.payload.index));
+      }
+    }).then((unlisten) => { unlistenStandalone = unlisten; }),
+    // The backend turned a close request into "show the thumbnails" (see standalone_set_close_to_grid).
+    listen('standalone-close-to-grid', () => openStandaloneGrid()).then((unlisten) => { unlistenCloseToGrid = unlisten; }),
+  ]);
+  await Promise.all([windowShown, listening]);
   // The opened photo is shown first, as the only file; the folder listing (read + natural sort of
   // the whole folder, slow for big folders) follows in the background.
   if (standaloneArchive.value) {

@@ -1699,6 +1699,41 @@ pub fn prewarm_decode(file_path: &str) -> bool {
     done
 }
 
+/// The preview being made at process start: file, long side, sharpness, filter.
+static EARLY_FIT: std::sync::OnceLock<(String, u32, u32, u32)> = std::sync::OnceLock::new();
+
+/// Standalone viewer: the screen-sized preview of the opened photo, made while the window is created.
+pub fn prewarm_fit_preview(file_path: &str, max_edge: u32, opts: FitOpts) -> bool {
+    let _ = EARLY_FIT.set((file_path.to_string(), max_edge, opts.sharp, opts.filter));
+    EARLY_DECODE.store(true, std::sync::atomic::Ordering::Relaxed);
+    let produced = tauri::async_runtime::block_on(get_fit_preview(file_path, max_edge, opts)).is_some();
+    EARLY_DECODE.store(false, std::sync::atomic::Ordering::Relaxed);
+    produced
+}
+
+/// The browser counts in scaled pixels, so its size may differ from the early preview by a rounding: that is the same preview.
+fn early_fit_edge(file_path: &str, max_edge: u32, opts: &FitOpts) -> u32 {
+    match EARLY_FIT.get() {
+        Some((file, edge, sharp, filter))
+            if file == file_path && *sharp == opts.sharp && *filter == opts.filter && edge.abs_diff(max_edge) <= 2 =>
+        {
+            *edge
+        }
+        Some((file, edge, sharp, filter)) if file == file_path => {
+            // For the start-up log: the early work was for nothing.
+            static NOTED: std::sync::Once = std::sync::Once::new();
+            NOTED.call_once(|| {
+                crate::t_standalone::mark(&format!(
+                    "rust: preview asked for {max_edge} px (sharpness {}, filter {}), the warm-up made {edge} px ({sharp}, {filter})",
+                    opts.sharp, opts.filter
+                ))
+            });
+            max_edge
+        }
+        _ => max_edge,
+    }
+}
+
 fn prewarm_decode_inner(file_path: &str) -> bool {
     let ext = Path::new(file_path)
         .extension()
@@ -3025,6 +3060,7 @@ pub async fn get_fit_preview_keep(file_path: &str, max_edge: u32, opts: FitOpts,
         .map(|e| e.to_ascii_lowercase())?;
     let bg = PNG_ALPHA_BG.load(std::sync::atomic::Ordering::Relaxed);
     let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: opts.disk, hq: opts.hq };
+    let max_edge = early_fit_edge(file_path, max_edge, &opts);
     // The "fit-" prefix means the preview is also kept on disk, "fitm-" memory only.
     let tag = format!(
         "{}-{}-{}-{}-{}{}",
