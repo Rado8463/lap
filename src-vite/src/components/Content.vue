@@ -12428,6 +12428,20 @@ async function noteRatingChanges(changes: { id: number; previous: number }[]): P
   return dropRatingMismatches();
 }
 
+// After a grouped list was rebuilt in place: load the row under the cursor and refresh the preview / info of it
+// (the index often stays the same while another photo has moved there).
+async function showSelectedGroupedFile() {
+  const requestId = currentContentRequestId;
+  const index = selectedItemIndex.value;
+  if (index < 0) return;
+  if (isPendingFileItem(fileList.value[index])) {
+    const row = getGroupedRowIndexForFileIndex(index);
+    if (row >= 0) await fetchGroupedRowsRange(row, row + 1);
+    if (requestId !== currentContentRequestId || selectedItemIndex.value !== index) return;
+  }
+  void updateSelectedImage(index);
+}
+
 async function dropRatingMismatches(): Promise<boolean> {
   const filter = viewRatingFilter();
   if (filter === null || ratingTouched.size === 0 || ratingTouchedKey !== ratingViewKey()) {
@@ -12444,10 +12458,21 @@ async function dropRatingMismatches(): Promise<boolean> {
   ratingTouched.clear();
   if (gone.length === 0) return false;
   const viewKey = ratingViewKey();
-  if (!removeDeletedRows(new Set(gone.map(item => item.id)))) {
-    // grouped / not fully loaded list: reload it and find the focused photo again
-    rememberFocusedFileForPresentationRefresh();
-    await updateContent(true);
+  const goneIds = new Set(gone.map(item => item.id));
+  if (!removeDeletedRows(goneIds)) {
+    // The photo to the right of the removed one gets the cursor (to the left when there is none).
+    const rows = fileList.value;
+    const cursor = selectedItemIndex.value;
+    const stays = (file: any) => isRealFileItem(file) && !goneIds.has(Number(file.id));
+    const next = rows.slice(Math.max(0, cursor)).find(stays) ?? rows.slice(0, Math.max(0, cursor)).reverse().find(stays);
+    if (!selectMode.value && await removeDeletedGroupedRows(goneIds, [])) {
+      await showSelectedGroupedFile();
+    } else {
+      // not fully loaded list / selection mode: reload it and find the focused photo again
+      rememberFocusedFileForPresentationRefresh();
+      if (next) pendingFocusedFileId = Number(next.id);
+      await updateContent(true);
+    }
   }
   void refreshLibraryTotalCount();
   offerRatingUndo(gone, viewKey);
