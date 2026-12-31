@@ -713,7 +713,7 @@ async function initStandalone() {
   fileId.value = 0;
   // The (black) window was shown early (main.js). The photo is registered and loaded meanwhile (preloadLaunchFile);
   // it is only laid out once the window is there to be measured.
-  const windowShown = standaloneStart.windowShown || appWindow.show().catch(() => { /* already visible */ });
+  const windowShown = standaloneStart.photo || standaloneStart.windowShown || appWindow.show().catch(() => { /* already visible */ });
   const listening = Promise.all([
     listen('message-from-image-viewer', (event: any) => {
       if (event.payload?.message === 'request-file-at-index') {
@@ -723,6 +723,14 @@ async function initStandalone() {
     // The backend turned a close request into "show the thumbnails" (see standalone_set_close_to_grid).
     listen('standalone-close-to-grid', () => openStandaloneGrid()).then((unlisten) => { unlistenCloseToGrid = unlisten; }),
   ]);
+  if (standaloneStart.photo) {
+    // Prepared in advance: everything is in place, tell the backend and wait for the photo.
+    void import('@/components/StandaloneGrid.vue').catch(() => {});
+    await Promise.all([listening, standaloneStart.listening]);
+    await invoke('standalone_ready');
+    await standaloneStart.photo;
+    void appWindow.setFocus();
+  }
   await Promise.all([windowShown, listening]);
   // The opened photo is shown first, as the only file; the folder listing (read + natural sort of
   // the whole folder, slow for big folders) follows in the background.
@@ -798,7 +806,7 @@ onMounted(async() => {
       if (config.settings.activateMainOnViewerClose) void emit('image-viewer-closed');
     });
   }
-  appWindow.setFocus();
+  if (!standaloneStart.photo) appWindow.setFocus();   // (a prepared viewer is still hidden)
   applyViewerScale(Number(config.settings.scale || 1));
   window.addEventListener('keydown', handleKeyDown);
   window.addEventListener('keyup', handlePanKeyUp);
@@ -915,7 +923,7 @@ onMounted(async() => {
     }
   });
   ensureFourPanesLoaded();
-  await standaloneReady;
+  if (!standaloneStart.photo) await standaloneReady;   // (a prepared viewer goes on: the photo may come in hours)
 
 
   unlistenGridView = await listen('message-from-content', (event) => {
@@ -1057,6 +1065,7 @@ onMounted(async() => {
   await handleResize();
   
   // Show window after mount (if it was created hidden)
+  if (standaloneStart.photo) return;   // the backend shows it together with the photo
   try {
     await appWindow.show();
   } catch (e) {

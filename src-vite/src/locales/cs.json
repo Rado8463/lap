@@ -1803,6 +1803,8 @@
       "activate_main_on_viewer_close": "Po zavření prohlížeče obrázků aktivovat hlavní okno",
       "sync_log": "Zapisovat log startovní synchronizace složek (diagnostika)",
       "multiple_image_viewers": "Povolit více oken prohlížeče obrázků",
+      "prepared_viewer": "Mít připravený prohlížeč pro fotky otevírané z Průzkumníka",
+      "prepared_viewer_hint": "Dokud Lap běží (stačí minimalizovaný), čeká na pozadí jeden skrytý Standalone Viewer se vším načteným, takže se fotka otevře mnohem dřív. Zabírá několik set MB paměti a skončí spolu s Lapem",
       "auto_check_updates": "Automaticky kontrolovat aktualizace"
     },
     "raw": {

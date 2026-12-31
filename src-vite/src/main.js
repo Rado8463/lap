@@ -46,11 +46,13 @@ const systemLanguageReady = config.settings.languageInitialized
   : getSystemLanguage().catch(() => null)
 // One request for both: the opened file and the saved Standalone settings (read from disk by Rust at startup).
 const standaloneBoot = currentWindowLabel === 'main' ? await invoke('standalone_boot').catch(() => null) : null
-const launchFile = standaloneBoot?.file || null
-standaloneViewer.value = !!launchFile
-standaloneLaunchFile.value = launchFile || ''
-standaloneStartGrid.value = !!standaloneBoot?.grid
-standaloneArchive.value = standaloneBoot?.archive || ''
+standaloneViewer.value = !!standaloneBoot
+const setLaunchFile = (boot) => {
+  standaloneLaunchFile.value = boot?.file || ''
+  standaloneStartGrid.value = !!boot?.grid
+  standaloneArchive.value = boot?.archive || ''
+}
+setLaunchFile(standaloneBoot)
 standaloneMark('frontend started')
 // The code of the viewer and the library state load next to the rest of the start (they used to be asked for only
 // after the app was mounted).
@@ -163,27 +165,51 @@ if (standaloneViewer.value) {
 // Standalone viewer: the settings saved by the previous launches replace the defaults above (small file, read by Rust),
 // and every later change is saved a moment after it was made (never on the startup path).
 if (standaloneViewer.value) {
-  const { upscaleStudio: savedStudio, ...savedSettings } = parseStandaloneSettings(standaloneBoot?.settings)
-  Object.assign(config.settings, savedSettings)
-  if (savedStudio) Object.assign(config.upscaleStudio, savedStudio)
+  const applySaved = (text) => {
+    const { upscaleStudio: savedStudio, ...savedSettings } = parseStandaloneSettings(text)
+    Object.assign(config.settings, savedSettings)
+    if (savedStudio) Object.assign(config.upscaleStudio, savedStudio)
+  }
+  applySaved(standaloneBoot.settings)
   const scheduleStandaloneSave = watchStandaloneSettings(config.settings, snapshotStandaloneSettings(config.settings, config.upscaleStudio), config.upscaleStudio)
   watch(() => snapshotStandaloneSettings(config.settings, config.upscaleStudio), scheduleStandaloneSave)
   // Needs the saved settings (they decide how a photo is shown).
-  if (!standaloneStartGrid.value && !standaloneArchive.value) preloadLaunchFile(standaloneBoot, originalMediaReady)
-  // The black window is shown while the viewer is still being put together (that needs no answer from the backend any
-  // more, and showing a window keeps the backend from answering for a moment). A hidden page may not decode photos.
-  standaloneStart.windowShown = Promise.all([standaloneCode, standaloneStart.library])
-    .then(() => getCurrentWebviewWindow().show())
-    .then(() => standaloneMark('window shown'))
-    .catch(() => { /* the viewer shows it again when it is mounted */ })
+  const preload = (boot) => {
+    if (!boot.grid && !boot.archive) preloadLaunchFile(boot, originalMediaReady)
+  }
+  if (standaloneBoot.file) {
+    preload(standaloneBoot)
+    // The black window is shown while the viewer is still being put together (that needs no answer from the backend any
+    // more, and showing a window keeps the backend from answering for a moment). A hidden page may not decode photos.
+    standaloneStart.windowShown = Promise.all([standaloneCode, standaloneStart.library])
+      .then(() => getCurrentWebviewWindow().show())
+      .then(() => standaloneMark('window shown'))
+      .catch(() => { /* the viewer shows it again when it is mounted */ })
+  } else {
+    // Prepared in advance and hidden: everything but the photo is done now. The backend shows the window when it comes.
+    standaloneStart.photo = new Promise((resolve) => {
+      standaloneStart.listening = listen('standalone-activate', ({ payload }) => {
+        standaloneMark('photo received')
+        setLaunchFile(payload)
+        applySaved(payload.settings)   // another viewer may have changed them meanwhile
+        setShortcutOverrides(config.settings.shortcutOverrides)
+        applyPngBackendMinimum()
+        preload(payload)
+        resolve(true)
+      })
+    })
+  }
 }
 // The backend starts with 4 megapixels as the size from which a PNG / BMP is shown as a backend JPEG; apply a different saved value.
-if (isMainWindow || standaloneViewer.value) {
+let pngBackendMinimum = 4
+function applyPngBackendMinimum() {
   const savedPngMp = Number(config.settings.pngBackendMinMp)
-  if (Number.isFinite(savedPngMp) && savedPngMp > 0 && savedPngMp !== 4) {
+  if (Number.isFinite(savedPngMp) && savedPngMp > 0 && savedPngMp !== pngBackendMinimum) {
+    pngBackendMinimum = savedPngMp
     void invoke('set_png_backend_min_pixels', { pixels: Math.round(savedPngMp * 1_000_000) }).catch(() => {})
   }
 }
+if (isMainWindow || standaloneViewer.value) applyPngBackendMinimum()
 // Where new HQ upscaled results go (next to the photos or the cache folder of Lap); the backend starts with "next to the photos".
 if (isMainWindow || standaloneViewer.value) {
   void invoke('upscale_set_storage', { nextToPhotos: config.settings.upscaleStoreNextToPhotos !== false }).catch(() => {})
@@ -212,6 +238,10 @@ if (isMainWindow) {
   if (Number.isInteger(savedThumbLimit) && savedThumbLimit !== 8) {
     void invoke('set_thumb_generation_limit', { limit: savedThumbLimit }).catch(() => {})
   }
+  // A hidden viewer kept ready for photos opened from Explorer; prepared after the start of Lap has calmed down.
+  setTimeout(() => {
+    void invoke('set_prepared_viewer', { enabled: config.settings.preparedViewer !== false }).catch(() => {})
+  }, 8000)
   config.$subscribe((_mutation, state) => {
     void emit('config-settings-synced', JSON.parse(JSON.stringify(state.settings)))
   })
@@ -313,6 +343,9 @@ if (isMainWindow || standaloneViewer.value) {
   })
   listen('settings-multipleImageViewers-changed', (event) => {
     config.settings.multipleImageViewers = event.payload
+  })
+  listen('settings-preparedViewer-changed', (event) => {
+    config.settings.preparedViewer = event.payload !== false
   })
   listen('settings-showStatusBar-changed', (event) => {
     config.setShowStatusBar(event.payload)

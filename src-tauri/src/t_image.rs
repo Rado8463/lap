@@ -1677,7 +1677,8 @@ static EARLY_DECODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 fn yield_to_startup() {
     #[cfg(windows)]
     {
-        if EARLY_DECODE.load(std::sync::atomic::Ordering::Relaxed) {
+        // (A prepared viewer has its window already: there is nothing to give way to.)
+        if EARLY_DECODE.load(std::sync::atomic::Ordering::Relaxed) && !crate::t_standalone::is_prepared() {
             use windows::Win32::System::Threading::{
                 GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
             };

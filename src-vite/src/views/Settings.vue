@@ -167,6 +167,13 @@
               </div>
               <input type="checkbox" class="toggle toggle-primary toggle-sm" v-model="config.settings.multipleImageViewers" />
             </div>
+            <div v-if="isWin" class="flex items-center justify-between p-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
+              <div class="flex flex-col gap-0.5 text-sm leading-5">
+                <div>{{ $t('settings.general.prepared_viewer') }}</div>
+                <div class="text-xs text-base-content/30">{{ $t('settings.general.prepared_viewer_hint') }}</div>
+              </div>
+              <input type="checkbox" class="toggle toggle-primary toggle-sm" v-model="config.settings.preparedViewer" />
+            </div>
             <div class="flex items-center justify-between p-1 rounded-box hover:bg-base-100/10 transition-colors duration-200">
               <div class="flex flex-col gap-0.5 text-sm leading-5">
                 <div>{{ $t('settings.general.sync_log') }}</div>
@@ -3088,6 +3095,10 @@ watch(() => config.settings.activateMainOnViewerClose, (newValue) => {
 
 watch(() => config.settings.multipleImageViewers, (newValue) => {
   emit('settings-multipleImageViewers-changed', newValue);
+});
+watch(() => config.settings.preparedViewer, (value) => {
+  void invoke('set_prepared_viewer', { enabled: value !== false }).catch(() => {});
+  emit('settings-preparedViewer-changed', value !== false);
 });
 
 watch(() => config.settings.showStatusBar, (newValue) => {

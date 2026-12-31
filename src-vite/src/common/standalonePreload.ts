@@ -6,7 +6,7 @@ import { standaloneMark } from '@/common/standalone';
 import { getAssetSrc, getFileExtension, getPreviewUrl, shouldUseBackendPreview } from '@/common/utils';
 
 // What Rust says at startup about the opened file (`standalone_boot`).
-interface LaunchInfo { file: string; file_type: number; modified_at: number; width: number; height: number }
+interface LaunchInfo { file: string; file_id: number; file_type: number; modified_at: number; width: number; height: number }
 
 let registration: { path: string; id: Promise<number> } | null = null;
 let fileInfo: { id: number; info: Promise<any> } | null = null;
@@ -16,7 +16,8 @@ let image: { path: string; src: string; element: HTMLImageElement } | null = nul
 // Standalone viewer: the opened photo is registered and loaded while the code of the viewer is still being loaded
 // (one waited for the other, although neither needs it).
 export function preloadLaunchFile(launch: LaunchInfo, mediaServerReady: Promise<unknown>) {
-  const id = invoke('standalone_register', { filePath: launch.file }).then(Number);
+  // (In a prepared viewer the backend has registered it already.)
+  const id = launch.file_id > 0 ? Promise.resolve(launch.file_id) : invoke('standalone_register', { filePath: launch.file }).then(Number);
   registration = { path: launch.file, id };
   // A failure is not reported here: the viewer asks again.
   id.then((fileId) => { fileInfo = { id: fileId, info: getFileInfo(fileId) }; }).catch(() => {});

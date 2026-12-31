@@ -16,22 +16,38 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-#[derive(Clone)]
 struct Launch {
+    data_dir: PathBuf,
+    /// Persistent `standalone-settings.json` (in the real app-data folder, not in the throw-away one).
+    settings_path: Option<PathBuf>,
+    /// Prepared in advance and hidden until the big Lap sends a photo (see `t_standby`).
+    standby: bool,
+}
+
+/// What the viewer shows.
+struct Target {
     file: String,
     dir: String,
     /// Started with `--grid`: the thumbnails of the folder are shown first, not a photo.
     grid: bool,
     /// Started with `--grid <archive>`: the archive (read-only) that `standalone_extract` unpacks into `dir`.
     archive: Option<String>,
-    data_dir: PathBuf,
-    /// Persistent `standalone-settings.json` (in the real app-data folder, not in the throw-away one).
-    settings_path: Option<PathBuf>,
 }
 
 static LAUNCH: OnceLock<Launch> = OnceLock::new();
+/// Set at the start, in a prepared viewer when its photo comes.
+static TARGET: OnceLock<Target> = OnceLock::new();
 /// Content of `standalone-settings.json` read at startup (one tiny file read, no extra IPC).
-static SAVED_SETTINGS: OnceLock<String> = OnceLock::new();
+static SAVED_SETTINGS: Mutex<Option<String>> = Mutex::new(None);
+
+fn target() -> Result<&'static Target, String> {
+    TARGET.get().ok_or_else(|| "Not a standalone viewer".to_string())
+}
+
+fn saved_settings() -> Option<String> {
+    SAVED_SETTINGS.lock().ok()?.clone()
+}
+
 /// The throw-away album and its folders (one per directory of the shown files: an archive has subfolders).
 struct FolderCache {
     album_id: i64,
@@ -48,69 +64,79 @@ fn is_archive_path(path: &Path) -> bool {
         .map(|e| ARCHIVE_EXTS.iter().any(|a| a.eq_ignore_ascii_case(e)))
         .unwrap_or(false)
 }
-/// Start of main(): the common time base of all startup marks (Rust and frontend).
-static START: OnceLock<Instant> = OnceLock::new();
+/// Start of main(): the common time base of all startup marks (Rust and frontend). In a prepared viewer it moves to the
+/// start of the process that brought the photo.
+static START: Mutex<Option<Instant>> = Mutex::new(None);
 
 const TEMP_PREFIX: &str = "lap-standalone-";
 const SETTINGS_FILE: &str = "standalone-settings.json";
 /// Upper bound of the saved settings (a few hundred bytes are normal).
 const SETTINGS_MAX_BYTES: usize = 256 * 1024;
 
+/// The data folder of a viewer process.
+pub fn data_dir_of(process_id: u32) -> PathBuf {
+    std::env::temp_dir().join(format!("{TEMP_PREFIX}{process_id}"))
+}
+
+/// What a path stands for; None when the viewer cannot show it.
+/// `Lap.exe "photo"` opens the photo; `Lap.exe --grid "folder"` (or `--grid "photo"`) opens the thumbnails of the folder.
+fn resolve(path: &Path, grid: bool, data_dir: &Path) -> Option<Target> {
+    // `--grid "archive.zip"`: the archive is unpacked into the throw-away folder (see `standalone_extract`).
+    if grid && path.is_file() && is_archive_path(path) {
+        // The archive stands for "the opened file" until it is unpacked.
+        let archive = path.to_string_lossy().to_string();
+        let dir = data_dir.join("archive").to_string_lossy().to_string();
+        return Some(Target { file: archive.clone(), dir, grid, archive: Some(archive) });
+    }
+    if path.is_dir() {
+        let dir = path.to_string_lossy().to_string();
+        // The first photo of the folder (in the order of the thumbnails) stands for "the opened file".
+        let file = list_folder_files(&dir).ok()?.into_iter().next()?;
+        return Some(Target { file, dir, grid, archive: None });
+    }
+    let file = path.to_string_lossy().to_string();
+    t_utils::get_file_type(&file)?;
+    let dir = path.parent()?.to_string_lossy().to_string();
+    Some(Target { file, dir, grid, archive: None })
+}
+
 /// Call first thing in main(): detects the launch argument and redirects all app data.
 pub fn init_from_args() {
-    let _ = START.set(Instant::now());
-    // `Lap.exe "photo"` opens the photo; `Lap.exe --grid "folder"` (or `--grid "photo"`) opens the thumbnails of the folder.
-    // A folder without `--grid` stays a normal start of Lap.
-    let grid = std::env::args_os().skip(1).any(|a| a == "--grid");
-    let Some(arg) = std::env::args_os().skip(1).find_map(|a| {
-        let path = PathBuf::from(a);
-        (path.is_file() || (grid && path.is_dir())).then_some(path)
-    }) else {
-        return;
-    };
-    let Ok(canonical) = arg.canonicalize() else { return };
-    let canonical = strip_verbatim(&canonical);
-    // `--grid "archive.zip"`: the archive is unpacked into the throw-away folder (see `standalone_extract`).
-    let archive = (grid && canonical.is_file() && is_archive_path(&canonical)).then(|| canonical.to_string_lossy().to_string());
-    let (file_str, dir) = if let Some(archive) = &archive {
-        // The archive stands for "the opened file" until it is unpacked; `dir` is set once the data folder exists.
-        (archive.clone(), String::new())
-    } else if canonical.is_dir() {
-        let dir = canonical.to_string_lossy().to_string();
-        // The first photo of the folder (in the order of the thumbnails) stands for "the opened file".
-        let Some(first) = list_folder_files(&dir).ok().and_then(|files| files.into_iter().next()) else {
-            return;
-        };
-        (first, dir)
+    set_start(Instant::now());
+    let data_dir = data_dir_of(std::process::id());
+    let standby = std::env::args_os().skip(1).any(|a| a == crate::t_standby::ARGUMENT);
+    let target = if standby {
+        None
     } else {
-        let file_str = canonical.to_string_lossy().to_string();
-        if t_utils::get_file_type(&file_str).is_none() {
-            return;
-        }
-        let Some(dir) = canonical.parent().map(|p| p.to_string_lossy().to_string()) else {
+        // A folder without `--grid` stays a normal start of Lap.
+        let grid = std::env::args_os().skip(1).any(|a| a == "--grid");
+        let Some(arg) = std::env::args_os().skip(1).find_map(|a| {
+            let path = PathBuf::from(a);
+            (path.is_file() || (grid && path.is_dir())).then_some(path)
+        }) else {
             return;
         };
-        (file_str, dir)
+        let Ok(canonical) = arg.canonicalize() else { return };
+        let canonical = strip_verbatim(&canonical);
+        let Some(target) = resolve(&canonical, grid, &data_dir) else { return };
+        // A viewer that waits with everything prepared opens it much sooner.
+        if crate::t_standby::hand_over(&canonical, grid) {
+            std::process::exit(0);
+        }
+        Some(target)
     };
 
     // Must be resolved before the data folder is redirected to the throw-away one.
     let settings_path = t_config::get_app_data_dir().ok().map(|d| d.join(SETTINGS_FILE));
-    if let Some(text) = settings_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
-        // The colour behind transparent pictures: the early decode needs it before the frontend can send it.
-        let color = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|saved| {
-            let hex = saved["transparencyColor"].as_str()?.strip_prefix('#')?;
-            (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
-        });
-        if let Some(color) = color {
-            crate::t_image::set_png_alpha_background(color);
-        }
-        let _ = SAVED_SETTINGS.set(text);
-    }
     cleanup_stale_dirs();
-    let data_dir = std::env::temp_dir().join(format!("{TEMP_PREFIX}{}", std::process::id()));
     if std::fs::create_dir_all(&data_dir).is_err() {
+        if standby {
+            std::process::exit(1);
+        }
         return;
     }
+    // (The number of a process may have belonged to an earlier viewer.)
+    let _ = std::fs::remove_file(crate::t_standby::ready_file(std::process::id()));
     t_config::set_data_dir_override(data_dir.clone());
     // Own WebView2 profile: the viewer must not share (and overwrite) the settings in the
     // browser storage of a running Lap. (A profile kept between the starts was tried: it saved only about 20 ms.)
@@ -119,12 +145,11 @@ pub fn init_from_args() {
     unsafe {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data_dir.join("webview"));
     }
-    let dir = if archive.is_some() {
-        data_dir.join("archive").to_string_lossy().to_string()
-    } else {
-        dir
-    };
-    let _ = LAUNCH.set(Launch { file: file_str, dir, grid, archive, data_dir, settings_path });
+    let _ = LAUNCH.set(Launch { data_dir, settings_path, standby });
+    load_saved_settings();
+    if let Some(target) = target {
+        let _ = TARGET.set(target);
+    }
     // New log for every launch (read it after closing the viewer).
     let _ = std::fs::write(log_path(), "");
     if let Some(age) = process_age_ms() {
@@ -135,16 +160,86 @@ pub fn init_from_args() {
     // (the default of 8 leaves half of a 16-thread one idle).
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
     crate::t_sqlite::set_thumb_generation_limit((threads * 3 / 4).clamp(8, 16));
-    // A big PNG/TIFF takes 0.7 - 3 s to decode: start now, while the window and WebView2 are created.
-    if let Some(launch) = LAUNCH.get().filter(|l| !l.grid) {
-        let file = launch.file.clone();
-        std::thread::spawn(move || {
-            if crate::t_image::prewarm_decode(&file) {
-                mark("rust: early decode finished");
-            }
-            prewarm_fit(&file);
-        });
+    start_early_work();
+}
+
+fn load_saved_settings() {
+    let Some(path) = LAUNCH.get().and_then(|launch| launch.settings_path.as_ref()) else { return };
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    // The colour behind transparent pictures: the early decode needs it before the frontend can send it.
+    let color = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|saved| {
+        let hex = saved["transparencyColor"].as_str()?.strip_prefix('#')?;
+        (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
+    });
+    if let Some(color) = color {
+        crate::t_image::set_png_alpha_background(color);
     }
+    if let Ok(mut saved) = SAVED_SETTINGS.lock() {
+        *saved = Some(text);
+    }
+}
+
+/// A big PNG/TIFF takes 0.7 - 3 s to decode: that starts before the frontend asks for it.
+fn start_early_work() {
+    let Some(target) = TARGET.get().filter(|t| !t.grid) else { return };
+    std::thread::spawn(move || {
+        if crate::t_image::prewarm_decode(&target.file) {
+            mark("rust: early decode finished");
+        }
+        prewarm_fit(&target.file);
+    });
+}
+
+/// True in a viewer that was prepared in advance (also after it got its photo).
+pub fn is_prepared() -> bool {
+    LAUNCH.get().is_some_and(|launch| launch.standby)
+}
+
+/// The frontend of a prepared viewer has nothing more to do without a photo.
+#[tauri::command(async)]
+pub fn standalone_ready() {
+    mark("rust: ready for a photo");
+    let _ = std::fs::write(crate::t_standby::ready_file(std::process::id()), "");
+}
+
+/// A photo has come from the big Lap: the hidden viewer becomes an ordinary one.
+pub fn open_in_prepared_viewer(app: &tauri::AppHandle, request: crate::t_standby::Request) {
+    use tauri::{Emitter, Manager};
+    let Some(launch) = LAUNCH.get() else { return };
+    let since_start = std::time::Duration::from_millis(crate::t_standby::now_ms().saturating_sub(request.started_ms).min(10_000));
+    set_start(Instant::now().checked_sub(since_start).unwrap_or_else(Instant::now));
+    let Some(target) = resolve(Path::new(&request.path), request.grid, &launch.data_dir) else {
+        app.exit(0); // the file disappeared a moment ago
+        return;
+    };
+    // Other viewers may have changed them since this one was prepared.
+    load_saved_settings();
+    let _ = TARGET.set(target);
+    let _ = std::fs::write(log_path(), "");
+    mark("rust: photo handed over to a prepared viewer");
+    start_early_work();
+
+    if let Some(window) = app.get_webview_window("main") {
+        // The window was laid over the screen when it was made; the screen may have changed since (monitor off and on).
+        if let (Ok(Some(monitor)), Ok(position), Ok(size)) = (app.primary_monitor(), window.outer_position(), window.outer_size()) {
+            if position != *monitor.position() || size != *monitor.size() {
+                mark("rust: the screen has changed, window laid over it again");
+                let _ = window.set_fullscreen(false);
+                let _ = window.set_position(*monitor.position());
+                let _ = window.set_fullscreen(true);
+            }
+        }
+        let _ = window.show();
+        let _ = window.set_focus();
+        mark("rust: window shown");
+    }
+    // Registered here, while the window is being shown: the frontend can ask for the photo at once.
+    let file_id = TARGET
+        .get()
+        .filter(|t| !t.grid)
+        .and_then(|t| standalone_register(app.clone(), t.file.clone()).ok())
+        .unwrap_or(0);
+    let _ = app.emit("standalone-activate", boot(file_id));
 }
 
 /// Size of the primary screen in real pixels, before there is any window (and whatever the display scaling is).
@@ -185,7 +280,7 @@ fn fit_edge(photo: (u32, u32), screen: (u32, u32)) -> u32 {
 /// viewer asks for later (it then gets it from the cache, or waits only for the rest of the work).
 fn prewarm_fit(file: &str) {
     let saved: serde_json::Value =
-        SAVED_SETTINGS.get().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+        saved_settings().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     let shown_as_preview = has_extension(file, &["jpg", "jpeg", "jpe", "png", "bmp", "tif", "tiff", "psd", "psb"]);
     if !shown_as_preview || saved["hybridPreview"].as_bool() == Some(false) {
         return;
@@ -232,8 +327,16 @@ fn process_age_ms() -> Option<f64> {
 }
 
 /// `%TEMP%\lap-standalone-startup.log`: one line per startup stage, in ms since main() started.
+/// A viewer that is only being prepared writes to `lap-standalone-standby.log`: the other one belongs to an opened photo.
 fn log_path() -> PathBuf {
-    std::env::temp_dir().join("lap-standalone-startup.log")
+    let waiting = is_prepared() && TARGET.get().is_none();
+    std::env::temp_dir().join(if waiting { "lap-standalone-standby.log" } else { "lap-standalone-startup.log" })
+}
+
+fn set_start(start: Instant) {
+    if let Ok(mut value) = START.lock() {
+        *value = Some(start);
+    }
 }
 
 /// Startup timestamp (standalone viewer only): printed and appended to the log file.
@@ -241,7 +344,7 @@ pub fn mark(stage: &str) {
     if !is_active() || MARKS_OFF.with(|off| off.get()) {
         return;
     }
-    let ms = START.get().map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
+    let ms = START.lock().ok().and_then(|start| *start).map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
     let line = format!("{ms:8.1} ms  {stage}");
     println!("[standalone] {line}");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log_path()) {
@@ -402,12 +505,15 @@ fn natural_key(name: &str) -> Vec<(bool, String, u64)> {
 /// Present only when this process was started with a file to show.
 #[tauri::command]
 pub fn get_standalone_launch() -> Option<String> {
-    LAUNCH.get().map(|l| l.file.clone())
+    TARGET.get().map(|t| t.file.clone())
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct StandaloneBoot {
+    /// Empty in a prepared viewer that still waits: the same data come later with the event `standalone-activate`.
     pub file: String,
+    /// The photo is registered already (0: not yet).
+    pub file_id: i64,
     /// Started with `--grid`: show the thumbnails of the folder first.
     pub grid: bool,
     /// The archive that is opened (read-only); it is unpacked by `standalone_extract` before the listing.
@@ -425,26 +531,35 @@ pub struct StandaloneBoot {
 /// None when this process is not a standalone viewer.
 #[tauri::command]
 pub fn standalone_boot() -> Option<StandaloneBoot> {
-    let launch = LAUNCH.get()?;
-    let (mut modified_at, mut width, mut height) = (0, 0, 0);
-    if !launch.grid && launch.archive.is_none() {
-        modified_at = t_utils::FileInfo::new(&launch.file).ok().and_then(|info| info.modified).unwrap_or(0);
+    is_active().then(|| boot(0))
+}
+
+fn boot(file_id: i64) -> StandaloneBoot {
+    let mut boot = StandaloneBoot {
+        file: String::new(),
+        file_id,
+        grid: false,
+        archive: None,
+        settings: saved_settings(),
+        file_type: 0,
+        modified_at: 0,
+        width: 0,
+        height: 0,
+    };
+    let Some(target) = TARGET.get() else { return boot };
+    boot.file = target.file.clone();
+    boot.grid = target.grid;
+    boot.archive = target.archive.clone();
+    boot.file_type = t_utils::get_file_type(&target.file).unwrap_or(0);
+    if !target.grid && target.archive.is_none() {
+        boot.modified_at = t_utils::FileInfo::new(&target.file).ok().and_then(|info| info.modified).unwrap_or(0);
+        // The dimensions decide between the original and a preview; the other formats always use a preview.
+        const SIZE_MATTERS: &[&str] = &["jpg", "jpeg", "jpe", "jfif", "png", "bmp", "webp", "gif", "tif", "tiff", "psd", "psb"];
+        if has_extension(&target.file, SIZE_MATTERS) {
+            (boot.width, boot.height) = crate::t_image::get_image_dimensions(&target.file).unwrap_or((0, 0));
+        }
     }
-    // The dimensions decide between the original and a preview; the other formats always use a preview.
-    const SIZE_MATTERS: &[&str] = &["jpg", "jpeg", "jpe", "jfif", "png", "bmp", "webp", "gif", "tif", "tiff", "psd", "psb"];
-    if modified_at != 0 && has_extension(&launch.file, SIZE_MATTERS) {
-        (width, height) = crate::t_image::get_image_dimensions(&launch.file).unwrap_or((0, 0));
-    }
-    Some(StandaloneBoot {
-        file: launch.file.clone(),
-        grid: launch.grid,
-        archive: launch.archive.clone(),
-        settings: SAVED_SETTINGS.get().cloned(),
-        file_type: t_utils::get_file_type(&launch.file).unwrap_or(0),
-        modified_at,
-        width,
-        height,
-    })
+    boot
 }
 
 /// Save the chosen settings (called a moment after a change, never on the startup path).
@@ -531,9 +646,10 @@ fn find_seven_zip() -> Option<PathBuf> {
 pub fn standalone_extract(app_handle: tauri::AppHandle) -> Result<usize, String> {
     use tauri::Emitter;
     let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
-    let archive = launch.archive.as_ref().ok_or("Not an archive launch")?;
+    let target = target()?;
+    let archive = target.archive.as_ref().ok_or("Not an archive launch")?;
     let seven = find_seven_zip().ok_or("7-Zip was not found. Install 7-Zip to open archives.")?;
-    let out = Path::new(&launch.dir);
+    let out = Path::new(&target.dir);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
 
     // Only the file types the viewer shows are unpacked (no documents, no archives inside archives ...).
@@ -591,7 +707,7 @@ pub fn standalone_extract(app_handle: tauri::AppHandle) -> Result<usize, String>
     };
     mark("rust: archive: 7-Zip finished");
 
-    let count = list_tree_files(&launch.dir).len();
+    let count = list_tree_files(&target.dir).len();
     // Exit code 1 is only a warning (e.g. one damaged file): what was unpacked is shown.
     let code = status.code().unwrap_or(-1);
     if count == 0 {
@@ -612,28 +728,28 @@ pub fn standalone_extract(app_handle: tauri::AppHandle) -> Result<usize, String>
 // `async`: the command runs on a worker thread, so reading a big folder does not block the window.
 #[tauri::command(async)]
 pub fn standalone_list() -> Result<StandaloneFiles, String> {
-    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
-    if launch.archive.is_some() {
+    let target = target()?;
+    if target.archive.is_some() {
         // All photos of the unpacked archive, folder by folder.
-        let files = list_tree_files(&launch.dir);
-        return Ok(StandaloneFiles { files, index: 0, root: launch.dir.clone() });
+        let files = list_tree_files(&target.dir);
+        return Ok(StandaloneFiles { files, index: 0, root: target.dir.clone() });
     }
-    let mut files = list_folder_files(&launch.dir)?;
-    let opened = launch.file.to_lowercase();
+    let mut files = list_folder_files(&target.dir)?;
+    let opened = target.file.to_lowercase();
     let index = files
         .iter()
         .position(|p| p.to_lowercase() == opened)
         .unwrap_or_else(|| {
-            files.insert(0, launch.file.clone());
+            files.insert(0, target.file.clone());
             0
         });
-    Ok(StandaloneFiles { files, index, root: launch.dir.clone() })
+    Ok(StandaloneFiles { files, index, root: target.dir.clone() })
 }
 
 /// The throw-away album (rooted at the opened folder) and the folder row of `dir` (created once, on first use).
 /// An unpacked archive has subfolders: every directory of the shown files gets its own folder row,
 /// because a file's path in the database is its folder's path plus its name.
-fn ensure_folder_id(app_handle: &tauri::AppHandle, launch: &Launch, dir: &str) -> Result<i64, String> {
+fn ensure_folder_id(app_handle: &tauri::AppHandle, target: &Target, dir: &str) -> Result<i64, String> {
     let mut guard = FOLDERS.lock().map_err(|_| "Standalone lock poisoned".to_string())?;
     if let Some(id) = guard.as_ref().and_then(|c| c.folders.get(dir).copied()) {
         return Ok(id);
@@ -650,11 +766,11 @@ fn ensure_folder_id(app_handle: &tauri::AppHandle, launch: &Launch, dir: &str) -
             let album_id = match guard.as_ref() {
                 Some(cache) => cache.album_id,
                 None => {
-                    t_utils::authorize_directory_scope(app_handle, &launch.dir)?;
+                    t_utils::authorize_directory_scope(app_handle, &target.dir)?;
                     mark("rust: register: folder scope authorized");
-                    let album = match Album::fetch(&launch.dir) {
+                    let album = match Album::fetch(&target.dir) {
                         Ok(Some(existing)) => existing,
-                        _ => Album::add_album_to_db(&launch.dir)?,
+                        _ => Album::add_album_to_db(&target.dir)?,
                     };
                     album.id.ok_or("New album has no id")?
                 }
@@ -697,11 +813,11 @@ fn parent_dir_of(file_path: &str, fallback: &str) -> String {
 /// took ~0.7 s) is left out here: the viewer calls `standalone_complete` for the shown file.
 #[tauri::command(async)]
 pub fn standalone_register(app_handle: tauri::AppHandle, file_path: String) -> Result<i64, String> {
-    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
+    let target = target()?;
     let file_type = t_utils::get_file_type(&file_path)
         .ok_or_else(|| format!("Unsupported file type: {file_path}"))?;
 
-    let folder_id = ensure_folder_id(&app_handle, launch, &parent_dir_of(&file_path, &launch.dir))?;
+    let folder_id = ensure_folder_id(&app_handle, target, &parent_dir_of(&file_path, &target.dir))?;
 
     let now = chrono::Utc::now().timestamp_millis();
     let (file, _) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &file_path, file_type, now)).map_err(|e| {
@@ -730,12 +846,12 @@ pub struct StandaloneGridItem {
 /// Same lite registration as `standalone_register` (no deep metadata), several files at a time; files that fail are left out.
 #[tauri::command(async)]
 pub fn standalone_register_many(app_handle: tauri::AppHandle, file_paths: Vec<String>) -> Result<Vec<StandaloneGridItem>, String> {
-    let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
+    let target = target()?;
     let now = chrono::Utc::now().timestamp_millis();
     let mut files = Vec::with_capacity(file_paths.len());
     for path in file_paths {
         let Some(file_type) = t_utils::get_file_type(&path) else { continue };
-        let Ok(folder_id) = ensure_folder_id(&app_handle, launch, &parent_dir_of(&path, &launch.dir)) else { continue };
+        let Ok(folder_id) = ensure_folder_id(&app_handle, target, &parent_dir_of(&path, &target.dir)) else { continue };
         files.push((folder_id, path, file_type));
     }
     let registered = AFile::add_many_lite(&files, now);

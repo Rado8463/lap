@@ -51,6 +51,7 @@ mod t_sqlite;
 mod t_storage;
 mod t_cache_storage;
 mod t_standalone;
+mod t_standby;
 mod t_startup;
 mod t_synclog;
 mod t_tiff_fast;
@@ -223,6 +224,9 @@ async fn main() {
 
             t_startup::mark(&_app.handle(), "setup-ready");
             t_standalone::mark("rust: setup ready");
+            if t_standalone::is_prepared() {
+                t_standby::wait_for_photo(_app.handle().clone());
+            }
 
             // Open devtools in development mode
             // #[cfg(debug_assertions)] // only include this block in debug builds
@@ -287,6 +291,8 @@ async fn main() {
             t_standalone::standalone_set_close_to_grid,
             t_standalone::standalone_save_settings,
             t_standalone::standalone_mark,
+            t_standalone::standalone_ready,
+            t_standby::set_prepared_viewer,
             t_standalone::standalone_complete,
             t_standalone::standalone_list,
             t_standalone::standalone_extract,

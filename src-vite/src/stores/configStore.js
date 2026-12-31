@@ -198,6 +198,7 @@ export const useConfigStore = defineStore('configStore', {
       autoHideBars: false,        // hide top bar + status bar; reveal at top edge of window or with key S
       activateMainOnViewerClose: false, // after closing the Image Viewer, bring the main window to front
       multipleImageViewers: false, // main window may open several Image Viewer windows
+      preparedViewer: true, // a hidden Standalone Viewer is kept ready for photos opened from Windows Explorer
       autoCheckUpdates: false,     // automatically check for updates (off in this build)
       aiSearchEnabled: false,      // AI image search: load the models and build embeddings while indexing
       detectMotionPhotos: false,   // look for an embedded MP4 in every JPEG while indexing

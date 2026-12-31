@@ -1805,6 +1805,8 @@
       "activate_main_on_viewer_close": "Activate the main window after closing the Image Viewer",
       "sync_log": "Log startup folder sync (diagnostics)",
       "multiple_image_viewers": "Allow multiple Image Viewer windows",
+      "prepared_viewer": "Keep a viewer ready for photos opened from Explorer",
+      "prepared_viewer_hint": "While Lap runs (minimized is enough), one hidden Standalone Viewer waits with everything loaded, so a photo opens much sooner. It takes a few hundred MB of memory and ends together with Lap",
       "auto_check_updates": "Auto-check for updates"
     },
     "raw": {
