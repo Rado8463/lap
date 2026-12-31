@@ -3275,6 +3275,10 @@ impl AFile {
     /// insert a file into db
     fn insert(&self) -> Result<usize, String> {
         let conn = open_conn()?;
+        self.insert_with_conn(&conn)
+    }
+
+    fn insert_with_conn(&self, conn: &Connection) -> Result<usize, String> {
         let result = conn.execute(
             "INSERT INTO afiles (
                 folder_id,
@@ -4376,6 +4380,110 @@ impl AFile {
         new_file
             .map(|f| (f, 1))
             .ok_or_else(|| format!("Inserted file missing from DB: {}", file_path))
+    }
+
+    /// Ids of the files of the given folders, by folder id and file name.
+    fn ids_by_name(folder_ids: &HashSet<i64>) -> Result<HashMap<(i64, String), i64>, String> {
+        let conn = open_conn()?;
+        let mut stmt = conn
+            .prepare("SELECT name, id FROM afiles WHERE folder_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let mut ids = HashMap::new();
+        for folder_id in folder_ids {
+            let rows = stmt
+                .query_map(params![folder_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (name, id) = row.map_err(|e| e.to_string())?;
+                ids.insert((*folder_id, name), id);
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Standalone viewer, thumbnails of a folder: the lite registration of many files at once. The headers are read
+    /// by several threads and the rows are written in one transaction. `files` holds (folder id, path, file type);
+    /// the result has the same order, `None` for a file that could not be registered.
+    pub(crate) fn add_many_lite(files: &[(i64, String, i64)], last_scan_time: i64) -> Vec<Option<Self>> {
+        use rayon::prelude::*;
+        // An own small pool: the reads wait for the disk and must not block the pool that decodes photos.
+        static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+        let pool = POOL.get_or_init(|| {
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+            rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()
+        });
+
+        let folder_ids: HashSet<i64> = files.iter().map(|file| file.0).collect();
+        let known = Self::ids_by_name(&folder_ids).unwrap_or_default();
+
+        // One file: the regular path when it is already known (the opened photo and its neighbours).
+        let register = |folder_id: i64, path: &str, file_type: i64| -> Option<Self> {
+            crate::t_standalone::without_marks(|| {
+                with_lite_register(|| Self::add_to_db(folder_id, path, file_type, last_scan_time))
+            })
+            .ok()
+            .map(|(file, _)| file)
+        };
+        // (already in the database, file)
+        let prepare = |entry: &(i64, String, i64)| -> Option<(bool, Self)> {
+            let (folder_id, path, file_type) = (entry.0, entry.1.as_str(), entry.2);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if known.contains_key(&(folder_id, t_utils::get_file_name(path))) {
+                    return register(folder_id, path, file_type).map(|file| (true, file));
+                }
+                let mut file = crate::t_standalone::without_marks(|| {
+                    with_lite_register(|| Self::new_with_raw_info(folder_id, path, file_type, None))
+                })
+                .ok()?;
+                file.last_scan_time = Some(last_scan_time);
+                if crate::metadata::xmp::is_xmp_import_enabled() {
+                    // Same as in `add_to_db`: these come with the XMP import (`standalone_complete`).
+                    file.e_title = None;
+                    file.e_headline = None;
+                    file.e_artist = None;
+                    file.e_copyright = None;
+                    file.comments = None;
+                }
+                Some((false, file))
+            }))
+            .ok()
+            .flatten()
+        };
+        let prepared: Vec<Option<(bool, Self)>> = match pool {
+            Some(pool) => pool.install(|| files.par_iter().map(prepare).collect()),
+            None => files.iter().map(prepare).collect(),
+        };
+
+        let written = (|| -> Result<(), String> {
+            let mut conn = open_conn()?;
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            for (_, file) in prepared.iter().flatten().filter(|(stored, _)| !*stored) {
+                file.insert_with_conn(&tx)?;
+            }
+            tx.commit().map_err(|e| e.to_string())
+        })();
+        if let Err(e) = &written {
+            eprintln!("Registering files together failed, falling back to one by one: {e}");
+        }
+        let ids = Self::ids_by_name(&folder_ids).unwrap_or_default();
+
+        prepared
+            .into_iter()
+            .zip(files)
+            .map(|(slot, (folder_id, path, file_type))| {
+                let (stored, mut file) = slot?;
+                if stored {
+                    return Some(file);
+                }
+                match ids.get(&(*folder_id, file.name.clone())) {
+                    Some(id) => {
+                        file.id = Some(*id);
+                        Some(file)
+                    }
+                    None => register(*folder_id, path, *file_type),
+                }
+            })
+            .collect()
     }
 
     /// get a file info from db by file_id

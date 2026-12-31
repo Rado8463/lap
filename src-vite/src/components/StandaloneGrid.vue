@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { config } from '@/common/config';
 import { getThumbUrl, extractFileName, combineFileName, isMac, isLinux } from '@/common/utils';
@@ -88,6 +88,7 @@ import MessageBox from '@/components/MessageBox.vue';
 import { useI18n } from 'vue-i18n';
 import { useUIStore } from '@/stores/uiStore';
 import { useToast } from '@/common/toast';
+import { getAspectRatio } from '@/common/layout';
 import { GROUP } from '@/common/constants';
 import { standaloneArchive } from '@/common/standalone';
 import { MAX_NATIVE_DRAG_FILES, createDragPreview, startNativeFileDrag } from '@/common/nativeDrag';
@@ -178,6 +179,7 @@ const deepInfo = reactive<Record<number, any>>({});
 const infoFile = computed(() => {
   const item = fileList.value[infoIndex.value];
   if (!item) return null;
+  if (item.isPlaceholder) return { ...item, width: 0, height: 0 };   // only estimated until the file is read
   const deep = deepInfo[item.id];
   return deep ? { ...item, ...deep, thumbnail: item.thumbnail } : item;
 });
@@ -186,7 +188,7 @@ let infoTimer: ReturnType<typeof setTimeout> | null = null;
 watch(() => fileList.value[infoIndex.value]?.id, () => {
   if (infoTimer) clearTimeout(infoTimer);
   const item = fileList.value[infoIndex.value];
-  if (!item || deepInfo[item.id]) return;
+  if (!item || item.isPlaceholder || deepInfo[item.id]) return;
   infoTimer = setTimeout(async () => {
     try {
       await invoke('standalone_complete', { fileId: item.id });
@@ -214,7 +216,9 @@ function nextPrefetchIndex(): number {
   const count = fileList.value.length;
   for (let distance = 0; distance <= PREFETCH_LIMIT; distance++) {
     for (const index of distance === 0 ? [prefetchCenter] : [prefetchCenter + distance, prefetchCenter - distance]) {
-      if (index >= 0 && index < count && !prefetched.has(Number(fileList.value[index].id))) return index;
+      if (index < 0 || index >= count) continue;
+      const item = fileList.value[index];
+      if (!item.isPlaceholder && !prefetched.has(Number(item.id))) return index;
     }
   }
   return -1;
@@ -244,6 +248,11 @@ function setPrefetchCenter(index: number) {
 function onGridScroll() {
   if (scrollTimer) clearTimeout(scrollTimer);
   scrollTimer = setTimeout(() => {
+    if (!allLoaded.value) {   // files that are not loaded yet have no tiles: go by the layout
+      if (placeholderInView()) applyHeld();
+      setPrefetchCenter(indexAtOffset(window.innerHeight / 2));
+      return;
+    }
     const tiles = document.querySelectorAll('[id^="item-"]');
     let low = Infinity;
     let high = -1;
@@ -253,6 +262,163 @@ function onGridScroll() {
     });
     if (high >= 0) setPrefetchCenter(Math.round((low + high) / 2));
   }, 120);
+}
+
+// Loading of the list. The grid opens with the files around the current photo; the rest is filled in afterwards, always
+// the files nearest to the visible area first. A file that is not loaded yet is in the list as a placeholder, so the
+// positions, the count and the scroll height are right from the start (VirtualScroll keeps the visible rows in place
+// when the real dimensions arrive). It pauses while a photo is shown, so it never competes with opening one.
+const NEXT_BATCH = 600;
+const allLoaded = ref(false);
+const unreadable = new Set<string>();   // paths the backend could not register: they leave the list at the end
+let loadingRest = false;
+let unmounted = false;
+
+// Enough for about two screens of thumbnails of the current size.
+function firstBatchSize(): number {
+  const size = gridSize.value;
+  const screen = Math.ceil(window.innerHeight / size + 1) * Math.ceil(window.innerWidth / size);
+  return Math.min(1500, Math.max(300, screen * 2));
+}
+
+function toGridItem(item: any, viewerIndex: number) {
+  return {
+    ...item,
+    thumbnail: getThumbUrl(item.id, false, Number(config.settings.thumbnailSize) || 0, Number(item.modified_at || 0)),
+    viewerIndex,
+  };
+}
+
+// The last thumbnail of the row at `offset` pixels below the top edge of the window.
+function indexAtOffset(offset: number): number {
+  const grid = gridRef.value;
+  const target = Number(grid?.getScrollTop?.() || 0) + offset;
+  let low = 0;
+  let high = fileList.value.length - 1;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (Number(grid?.getItemTop?.(mid) ?? 0) <= target) low = mid; else high = mid - 1;
+  }
+  return low;
+}
+
+// Loaded files above the visible area, by path. In the Justified view their real dimensions change where the rows
+// below them break, so the visible thumbnails would be rearranged after every batch: they are put in all at once when
+// the whole folder is loaded, or earlier when the view gets to them.
+const held = new Map<string, any>();
+const VIEW_MARGIN = 60;   // thumbnails around the visible ones that count as visible
+
+function placeholderInView(): boolean {
+  const from = Math.max(0, indexAtOffset(0) - VIEW_MARGIN);
+  const to = indexAtOffset(window.innerHeight) + VIEW_MARGIN;
+  return toRaw(fileList.value).slice(from, to + 1).some((item: any) => item.isPlaceholder);
+}
+
+function applyHeld() {
+  if (held.size === 0) return;
+  const items = [...held.values()];
+  held.clear();
+  applyLoaded(items);
+}
+
+// The files of the list that are not loaded yet, the nearest to `center` first.
+function nextPaths(from: number, limit: number): string[] {
+  const list = toRaw(fileList.value);
+  const center = Math.max(0, Math.min(from, list.length - 1));
+  const paths: string[] = [];
+  for (let distance = 0; distance < list.length && paths.length < limit; distance++) {
+    for (const index of distance === 0 ? [center] : [center + distance, center - distance]) {
+      const item = list[index];
+      if (item?.isPlaceholder && !unreadable.has(item.file_path) && !held.has(item.file_path)) paths.push(item.file_path);
+    }
+  }
+  return paths;
+}
+
+// Puts loaded files in the places of their placeholders (looked up by path: the list may have changed meanwhile).
+function applyLoaded(items: any[]) {
+  const byPath = new Map<string, any>(items.map(item => [String(item.file_path), item]));
+  const newIds = new Map<number, number>();
+  const list = toRaw(fileList.value).map((old: any) => {
+    const item = old.isPlaceholder ? byPath.get(old.file_path) : undefined;
+    if (!item) return old;
+    newIds.set(Number(old.id), Number(item.id));
+    return toGridItem(item, old.viewerIndex);
+  });
+  if (newIds.size === 0) return;
+  fileList.value = list;
+  if ([...selectedIdSet.value].some(id => newIds.has(id))) {
+    selectedIdSet.value = new Set([...selectedIdSet.value].map(id => newIds.get(id) ?? id));
+  }
+}
+
+// Files that could not be read are not shown.
+function dropUnreadable() {
+  if (unreadable.size === 0) return;
+  let before = 0;   // kept files in front of the cursor = the new position of the cursor
+  const kept = toRaw(fileList.value).filter((item: any, position: number) => {
+    if (item.isPlaceholder && unreadable.has(item.file_path)) return false;
+    if (position < selectedIndex.value) before++;
+    return true;
+  });
+  if (kept.length === fileList.value.length) return;
+  clearSelection();
+  fileList.value = kept;
+  selectedIndex.value = Math.max(0, Math.min(before, kept.length - 1));
+  infoIndex.value = selectedIndex.value;
+  anchorIndex = selectedIndex.value;
+}
+
+async function loadRest() {
+  if (loadingRest || allLoaded.value) return;
+  loadingRest = true;
+  try {
+    while (!unmounted && props.active && !prefetchStopped) {
+      const paths = nextPaths(prefetchCenter, NEXT_BATCH);
+      if (paths.length === 0) {
+        applyHeld();
+        dropUnreadable();
+        allLoaded.value = true;
+        return;
+      }
+      let items: any[] = [];
+      try {
+        items = await invoke('standalone_register_many', { filePaths: paths });
+      } catch (error) {
+        console.error('Failed to load files of the folder:', error);
+      }
+      if (unmounted) return;
+      const loaded = new Set(items.map(item => String(item.file_path)));
+      for (const path of paths) if (!loaded.has(path)) unreadable.add(path);
+      if (!props.active || placeholderInView()) {
+        for (const item of items) held.set(String(item.file_path), item);
+        applyHeld();
+      } else {
+        const lastVisible = indexAtOffset(window.innerHeight);
+        const below = new Set<string>();
+        toRaw(fileList.value).forEach((item: any, index: number) => {
+          if (index > lastVisible && item.isPlaceholder) below.add(item.file_path);
+        });
+        for (const item of items) if (!below.has(String(item.file_path))) held.set(String(item.file_path), item);
+        applyLoaded(items.filter(item => below.has(String(item.file_path))));
+      }
+      pumpPrefetch();
+      await nextTick();
+    }
+  } finally {
+    loadingRest = false;
+  }
+}
+
+// The given items once they are loaded (those that could not be read are left out).
+async function whenLoaded(items: any[]): Promise<any[]> {
+  if (!items.some(item => item.isPlaceholder)) return items;
+  while (!allLoaded.value && !unmounted) {
+    void loadRest();
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const byPath = new Map<string, any>(fileList.value.map(item => [String(item.file_path), item]));
+  return items.map(item => byPath.get(String(item.file_path))).filter(item => item && !item.isPlaceholder);
 }
 
 // Real mouse movement only: tiles sliding under a resting mouse (keyboard scrolling) must not take over.
@@ -304,8 +470,8 @@ function selectRange(from: number, to: number) {
   const high = Math.min(fileList.value.length - 1, Math.max(from, to));
   const next = new Set<number>();
   for (let i = low; i <= high; i++) {
-    const id = Number(fileList.value[i]?.id);
-    if (id > 0) next.add(id);
+    const id = Number(fileList.value[i]?.id);   // negative: not loaded yet, replaced in applyLoaded
+    if (id) next.add(id);
   }
   selectedIdSet.value = next;
 }
@@ -430,7 +596,7 @@ function openRenameDialog() {
     return;
   }
   const item = fileList.value[selectedIndex.value];
-  if (!item?.file_path || !item?.name) return;
+  if (!item?.file_path || !item?.name || item.isPlaceholder) return;
   renamingItem = item;
   renamingFileName.value = extractFileName(item.name);
   renameErrorMessage.value = '';
@@ -498,12 +664,12 @@ function openDeleteDialog(permanently: boolean) {
 
 async function onDeleteConfirmed() {
   if (deleting.value) return;
-  const targets = deleteTargets.value;
   const permanently = deletePermanently.value;
   const kind = permanently ? 'msgbox.permanent_delete' : 'msgbox.move_to_trash';
   deleting.value = true;
+  const targets = await whenLoaded(deleteTargets.value);
   const deleted = new Set<number>();
-  let failed = 0;
+  let failed = deleteTargets.value.length - targets.length;
   for (const item of targets) {
     if (deleted.has(Number(item.id))) continue;   // already gone with its RAW / JPEG pair
     try {
@@ -656,6 +822,7 @@ function handleKeyDown(event: KeyboardEvent) {
 // Shown again after a photo: the cursor goes to the photo that is open now and the loading ahead resumes.
 watch(() => props.active, async (active) => {
   if (!active || !ready.value) return;
+  applyHeld();
   clearSelection();
   const position = fileList.value.findIndex(item => item.viewerIndex === props.currentIndex);
   if (position >= 0) { selectedIndex.value = position; infoIndex.value = position; }
@@ -667,37 +834,53 @@ watch(() => props.active, async (active) => {
   await nextTick();
   gridRef.value?.scrollToItem?.(selectedIndex.value, true);
   setPrefetchCenter(selectedIndex.value);
+  void loadRest();
 });
 
 onMounted(async () => {
   // Capture phase: the viewer underneath must not see these keys (Esc would close the whole viewer).
   window.addEventListener('keydown', handleKeyDown, true);
   try {
-    const items: any[] = await invoke('standalone_register_many', { filePaths: props.files });
-    const thumbnailSize = Number(config.settings.thumbnailSize) || 0;
-    // The grid shows the files in the order of the viewer: the position of every file is looked up by path.
-    const byPath = new Map<string, any>(items.map(item => [String(item.file_path).toLowerCase(), item]));
-    const list: any[] = [];
-    let currentPosition = -1;
-    props.files.forEach((path, viewerIndex) => {
-      const item = byPath.get(path.toLowerCase());
-      if (!item) return;
-      if (viewerIndex === props.currentIndex) currentPosition = list.length;
-      list.push({
-        ...item,
-        thumbnail: getThumbUrl(item.id, false, thumbnailSize, Number(item.modified_at || 0)),
+    // The files around the current photo first; the others are placeholders until `loadRest` gets to them.
+    const count = props.files.length;
+    const size = firstBatchSize();
+    const first = Math.max(0, Math.min(props.currentIndex - Math.floor(size / 2), count - size));
+    const paths = props.files.slice(first, first + size);
+    const items: any[] = await invoke('standalone_register_many', { filePaths: paths });
+    if (unmounted) return;
+    const byPath = new Map<string, any>(items.map(item => [String(item.file_path), item]));
+    for (const path of paths) if (!byPath.has(path)) unreadable.add(path);
+    // The usual shape of the photos of the folder stands in for the dimensions that are not known yet.
+    const ratios = items.map(getAspectRatio).sort((a, b) => a - b);
+    const ratio = ratios[Math.floor(ratios.length / 2)] || 1;
+    fileList.value = props.files.map((path, viewerIndex) => {
+      const item = byPath.get(path);
+      if (item) return toGridItem(item, viewerIndex);
+      return {
+        id: -(viewerIndex + 1),
+        isPlaceholder: true,
+        file_path: path,
+        name: path.split(/[\\/]/).pop() || path,
+        size: 0,
+        width: Math.round(ratio * 1000),
+        height: 1000,
         viewerIndex,
-      });
+      };
     });
-    fileList.value = list;
-    if (currentPosition >= 0) selectedIndex.value = currentPosition;
+    selectedIndex.value = Math.max(0, Math.min(props.currentIndex, count - 1));
     infoIndex.value = selectedIndex.value;
+    if (nextPaths(selectedIndex.value, 1).length === 0) {   // a small folder: complete already
+      dropUnreadable();
+      allLoaded.value = true;
+    }
     ready.value = true;
     setPrefetchCenter(selectedIndex.value);
     await nextTick();
     gridRef.value?.refreshLayout?.();
     await nextTick();
     gridRef.value?.scrollToItem?.(selectedIndex.value, true);
+    // The thumbnails on the screen get a head start before the rest of the folder is read.
+    setTimeout(() => { void loadRest(); }, 200);
   } catch (error) {
     console.error(error);
     emptyMessage.value = String(error);
@@ -706,6 +889,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  unmounted = true;
   prefetchStopped = true;
   if (scrollTimer) clearTimeout(scrollTimer);
   window.removeEventListener('keydown', handleKeyDown, true);

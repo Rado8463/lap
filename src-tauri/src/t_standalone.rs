@@ -165,7 +165,7 @@ fn log_path() -> PathBuf {
 
 /// Startup timestamp (standalone viewer only): printed and appended to the log file.
 pub fn mark(stage: &str) {
-    if !is_active() {
+    if !is_active() || MARKS_OFF.with(|off| off.get()) {
         return;
     }
     let ms = START.get().map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
@@ -174,6 +174,18 @@ pub fn mark(stage: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log_path()) {
         let _ = writeln!(f, "{line}");
     }
+}
+
+thread_local! {
+    static MARKS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` without startup marks on this thread: every mark opens the log file, too much for a whole folder of files.
+pub(crate) fn without_marks<T>(f: impl FnOnce() -> T) -> T {
+    let previous = MARKS_OFF.with(|off| off.replace(true));
+    let result = f();
+    MARKS_OFF.with(|off| off.set(previous));
+    result
 }
 
 /// The frontend reports its own startup stages here, so they share the Rust time base.
@@ -622,17 +634,22 @@ pub struct StandaloneGridItem {
     pub rotate: i32,
 }
 
-/// Register all given files at once (the thumbnail grid of the opened folder) and return what the grid shows.
-/// Same lite registration as `standalone_register` (no deep metadata); files that fail are left out.
+/// Register the given files (a part of the thumbnail grid of the opened folder) and return what the grid shows.
+/// Same lite registration as `standalone_register` (no deep metadata), several files at a time; files that fail are left out.
 #[tauri::command(async)]
 pub fn standalone_register_many(app_handle: tauri::AppHandle, file_paths: Vec<String>) -> Result<Vec<StandaloneGridItem>, String> {
     let launch = LAUNCH.get().ok_or("Not a standalone viewer")?;
     let now = chrono::Utc::now().timestamp_millis();
-    let mut items = Vec::with_capacity(file_paths.len());
+    let mut files = Vec::with_capacity(file_paths.len());
     for path in file_paths {
         let Some(file_type) = t_utils::get_file_type(&path) else { continue };
         let Ok(folder_id) = ensure_folder_id(&app_handle, launch, &parent_dir_of(&path, &launch.dir)) else { continue };
-        let Ok((file, _)) = crate::t_sqlite::with_lite_register(|| AFile::add_to_db(folder_id, &path, file_type, now)) else { continue };
+        files.push((folder_id, path, file_type));
+    }
+    let registered = AFile::add_many_lite(&files, now);
+    let mut items = Vec::with_capacity(files.len());
+    for ((_, path, file_type), file) in files.into_iter().zip(registered) {
+        let Some(file) = file else { continue };
         let Some(id) = file.id else { continue };
         let name = Path::new(&path)
             .file_name()
