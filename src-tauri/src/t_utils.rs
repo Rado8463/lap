@@ -21,7 +21,7 @@ use std::os::windows::process::CommandExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, State};
 use tokio::sync::Semaphore;
@@ -2182,7 +2182,7 @@ pub fn get_folder_files(
         _ => return (Vec::new(), 0, 0),
     };
     let album_sync_lock = album_sync_lock(folder.album_id);
-    let _album_sync_guard = match album_sync_lock.lock() {
+    let _album_sync_guard = match album_sync_lock.write() {
         Ok(guard) => guard,
         Err(_) => return (Vec::new(), new_count, updated_count),
     };
@@ -2369,7 +2369,7 @@ impl AlbumAccessibilityCache {
 
 static INACCESSIBLE_ALBUM_IDS: Lazy<Mutex<AlbumAccessibilityCache>> =
     Lazy::new(|| Mutex::new(AlbumAccessibilityCache::default()));
-static ALBUM_SYNC_LOCKS: Lazy<Mutex<HashMap<i64, Arc<Mutex<()>>>>> =
+static ALBUM_SYNC_LOCKS: Lazy<Mutex<HashMap<i64, Arc<RwLock<()>>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 static REMOVING_ALBUMS: Lazy<Mutex<HashMap<i64, usize>>> = Lazy::new(|| Mutex::new(HashMap::new()));
@@ -2381,7 +2381,7 @@ struct AlbumScanGuard {
 impl AlbumScanGuard {
     fn acquire(album_id: i64) -> Result<Self, String> {
         let sync_lock = album_sync_lock(album_id);
-        let _sync_guard = sync_lock.lock()
+        let _sync_guard = sync_lock.write()
             .map_err(|_| format!("Album sync lock poisoned: {album_id}"))?;
         if album_removal_pending(album_id) {
             return Err(format!("Album {} is being removed", album_id));
@@ -2436,12 +2436,14 @@ fn album_scan_active(album_id: i64) -> bool {
     ACTIVE_ALBUM_SCANS.lock().unwrap().contains(&album_id)
 }
 
-pub fn album_sync_lock(album_id: i64) -> Arc<Mutex<()>> {
+/// Taken with `write` by whatever changes the album (sync, scan start, edit, removal) and with `read` by the
+/// processing of its files, so several thumbnails can be made at the same time.
+pub fn album_sync_lock(album_id: i64) -> Arc<RwLock<()>> {
     ALBUM_SYNC_LOCKS
         .lock()
         .unwrap()
         .entry(album_id)
-        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .or_insert_with(|| Arc::new(RwLock::new(())))
         .clone()
 }
 
@@ -2585,7 +2587,7 @@ fn sync_dirty_folders_by_mtime(
         }
         let album_sync_lock = album_sync_lock(folder.album_id);
         let _album_sync_guard = album_sync_lock
-            .lock()
+            .write()
             .map_err(|_| format!("Album sync lock poisoned: {}", folder.album_id))?;
         if !sync_generation_valid(generation)
             || album_scan_active(folder.album_id)
@@ -3182,7 +3184,7 @@ pub fn sync_single_folder(
     }
     let album_sync_lock = album_sync_lock(album_id);
     let _album_sync_guard = album_sync_lock
-        .lock()
+        .write()
         .map_err(|_| format!("Album sync lock poisoned: {}", album_id))?;
     if album_scan_active(album_id) || album_removal_pending(album_id) {
         return unavailable();
@@ -3399,9 +3401,12 @@ fn schedule_synced_file_processing(app_handle: tauri::AppHandle, task: SyncedFil
         let orientation = task.orientation;
         let file_id = task.file_id;
         let album_id = task.album_id;
+        // An own small queue: the thumbnails on the screen (thumb_background_generation_permits) do not wait behind it.
+        static SYNC_THUMB_PERMITS: Lazy<Semaphore> = Lazy::new(|| Semaphore::new(4));
+        let permit = SYNC_THUMB_PERMITS.acquire().await;
         let thumb_result = tauri::async_runtime::spawn_blocking(move || {
             let album_sync_lock = album_sync_lock(album_id);
-            let _album_sync_guard = match album_sync_lock.lock() {
+            let _album_sync_guard = match album_sync_lock.read() {
                 Ok(guard) => guard,
                 Err(_) => return Ok(None),
             };
@@ -3425,6 +3430,7 @@ fn schedule_synced_file_processing(app_handle: tauri::AppHandle, task: SyncedFil
             )
         })
         .await;
+        drop(permit);
 
         if !matches!(thumb_result, Ok(Ok(Some(_)))) || album_removal_pending(task.album_id) {
             return;
@@ -3448,7 +3454,7 @@ fn schedule_synced_file_processing(app_handle: tauri::AppHandle, task: SyncedFil
         let album_id = task.album_id;
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let album_sync_lock = album_sync_lock(album_id);
-            let _album_sync_guard = match album_sync_lock.lock() {
+            let _album_sync_guard = match album_sync_lock.read() {
                 Ok(guard) => guard,
                 Err(_) => return,
             };

@@ -476,6 +476,24 @@ fn flatten_alpha_over_background(img: &mut image::RgbaImage) {
     }
 }
 
+/// The same as an RGB picture (one pass: resizing three channels is faster than four).
+fn rgb_over_thumbnail_background(img: &image::RgbaImage) -> image::RgbImage {
+    let (width, height) = img.dimensions();
+    let mut out = image::RgbImage::new(width, height);
+    let blend = |value: u8, a: u32| ((value as u32 * a + THUMBNAIL_TRANSPARENCY_BG * (255 - a) + 127) / 255) as u8;
+    for (src, dst) in img.as_raw().chunks_exact(4).zip(out.chunks_exact_mut(3)) {
+        let a = src[3] as u32;
+        if a == 255 {
+            dst.copy_from_slice(&src[..3]);
+        } else {
+            dst[0] = blend(src[0], a);
+            dst[1] = blend(src[1], a);
+            dst[2] = blend(src[2], a);
+        }
+    }
+    out
+}
+
 fn resize_rgba_image_to_png(
     mut rgba: image::RgbaImage,
     thumbnail_size: u32,
@@ -510,6 +528,8 @@ fn resize_rgba_image_to_png(
     Ok(output.into_inner())
 }
 
+/// Thumbnails of PNG files are JPEGs: transparency is already blended over the background colour, so a PNG would
+/// only be bigger and slower to encode. (Existing PNG thumbnails in the cache stay valid.)
 pub(crate) fn should_use_png_thumbnail(file_path: &str) -> bool {
     if crate::t_affinity::is_affinity_path(file_path) {
         return true;
@@ -517,7 +537,7 @@ pub(crate) fn should_use_png_thumbnail(file_path: &str) -> bool {
     Path::new(file_path)
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "png" | "gif"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
 }
 
 pub fn is_jpeg_path(file_path: &str) -> bool {
@@ -562,33 +582,9 @@ pub(crate) fn resize_dynamic_image_to_jpeg(
     let adjusted = apply_orientation(img, orientation);
 
     if !adjusted.color().has_alpha() {
-        return resize_rgb_image_to_jpeg(adjusted.to_rgb8(), thumbnail_size);
+        return resize_rgb_image_to_jpeg(adjusted.into_rgb8(), thumbnail_size);
     }
-
-    let mut rgba = adjusted.to_rgba8();
-    flatten_alpha_over_background(&mut rgba);
-    let (src_w, src_h) = rgba.dimensions();
-    let (dst_w, dst_h) = compute_thumbnail_dimensions(src_w, src_h, thumbnail_size);
-
-    if src_w == dst_w && src_h == dst_h {
-        return encode_jpeg_rgb8(&DynamicImage::ImageRgba8(rgba).to_rgb8());
-    }
-
-    let src_image =
-        fir::images::Image::from_vec_u8(src_w, src_h, rgba.into_raw(), fir::PixelType::U8x4)
-            .map_err(|e| format!("Failed to prepare source image for resize: {}", e))?;
-    let mut dst_image = fir::images::Image::new(dst_w, dst_h, fir::PixelType::U8x4);
-    let mut resizer = fir::Resizer::new();
-    let options = fir::ResizeOptions::new()
-        .resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::Bilinear));
-
-    resizer
-        .resize(&src_image, &mut dst_image, &options)
-        .map_err(|e| format!("Failed to resize thumbnail: {}", e))?;
-
-    let resized = image::RgbaImage::from_raw(dst_w, dst_h, dst_image.into_vec())
-        .ok_or_else(|| "Failed to build resized RGBA image".to_string())?;
-    encode_jpeg_rgb8(&DynamicImage::ImageRgba8(resized).to_rgb8())
+    resize_rgb_image_to_jpeg(rgb_over_thumbnail_background(&adjusted.into_rgba8()), thumbnail_size)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -682,7 +678,7 @@ pub(crate) fn get_image_thumbnail_with_encoding(
                 if force_jpeg {
                     resize_dynamic_image_to_jpeg(img, 1, thumbnail_size)
                 } else {
-                    resize_rgba_image_to_png(img.to_rgba8(), thumbnail_size)
+                    resize_rgba_image_to_png(img.into_rgba8(), thumbnail_size)
                 }
             })
             .transpose();
@@ -745,7 +741,7 @@ pub(crate) fn get_image_thumbnail_with_encoding(
             };
         if !force_jpeg && should_use_png_thumbnail(file_path) {
             resize_rgba_image_to_png(
-                apply_orientation(img, orientation).to_rgba8(),
+                apply_orientation(img, orientation).into_rgba8(),
                 thumbnail_size,
             )
             .map(Some)
@@ -1935,12 +1931,12 @@ fn tiff_viewer_jpeg(file_path: &str) -> Result<Vec<u8>, String> {
 
 fn tiff_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let rgb = tiff_decode_shared(file_path)?;
-    fit_resize_encode((*rgb).clone(), max_edge, opts)
+    fit_resize_encode(&rgb, max_edge, opts)
 }
 
 fn psd_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let rgb = psd_decode_shared(file_path)?;
-    fit_resize_encode((*rgb).clone(), max_edge, opts)
+    fit_resize_encode(&rgb, max_edge, opts)
 }
 
 /// True when the image header says the picture has at least the hybrid-mode pixel count.
@@ -2134,16 +2130,17 @@ fn fir_resize(
     resizer.resize(src, dst, options)
 }
 
-fn fit_resize_encode(rgb: RgbImage, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
+fn fit_resize_encode(rgb: &RgbImage, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let (src_w, src_h) = rgb.dimensions();
     let long = src_w.max(src_h);
     if long <= max_edge {
-        return crate::t_jpeg::encode_rgb8_ex(&rgb, FIT_PREVIEW_JPEG_QUALITY, true);
+        return crate::t_jpeg::encode_rgb8_ex(rgb, FIT_PREVIEW_JPEG_QUALITY, true);
     }
     let ratio = max_edge as f64 / long as f64;
     let dst_w = ((src_w as f64 * ratio).round() as u32).max(1);
     let dst_h = ((src_h as f64 * ratio).round() as u32).max(1);
-    let src_image = fir::images::Image::from_vec_u8(src_w, src_h, rgb.into_raw(), fir::PixelType::U8x3)
+    // Reads the decoded picture where it is (a copy of a 50-megapixel one is 150 MB).
+    let src_image = fir::images::ImageRef::new(src_w, src_h, rgb.as_raw(), fir::PixelType::U8x3)
         .map_err(|e| format!("Failed to prepare image for resize: {}", e))?;
     let mut dst_image = fir::images::Image::new(dst_w, dst_h, fir::PixelType::U8x3);
     let options = fir::ResizeOptions::new()
@@ -2168,7 +2165,7 @@ fn fit_resize_encode(rgb: RgbImage, max_edge: u32, opts: FitOpts) -> Result<Vec<
 pub fn fit_jpeg_from_bytes(bytes: &[u8], max_edge: u32, sharp: u32, filter: u32) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("decode: {e}"))?;
     let opts = FitOpts { sharp: sharp.min(100), filter: filter.min(2), disk: false, hq: true };
-    fit_resize_encode(img.to_rgb8(), max_edge.clamp(16, 16384), opts)
+    fit_resize_encode(&img.into_rgb8(), max_edge.clamp(16, 16384), opts)
 }
 
 fn jpeg_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
@@ -2192,7 +2189,7 @@ fn jpeg_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8
     };
     let rgb = RgbImage::from_raw(pw, ph, pixels).ok_or_else(|| "Bad JPEG pixel buffer".to_string())?;
     let oriented = apply_orientation(DynamicImage::ImageRgb8(rgb), get_image_orientation(file_path));
-    fit_resize_encode(oriented.into_rgb8(), max_edge, opts)
+    fit_resize_encode(&oriented.into_rgb8(), max_edge, opts)
 }
 
 /// Maps a pixel (x, y) of the EXIF-oriented image to the raw (stored) image of size rw x rh.
@@ -2980,9 +2977,7 @@ pub async fn get_region_preview_vp(file_path: &str, rect: (u32, u32, u32, u32), 
 
 fn png_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
     let rgb = png_decode_shared(file_path)?;
-    let copy = (*rgb).clone();
-    crate::t_standalone::mark("rust: preview: pixels copied");
-    fit_resize_encode(copy, max_edge, opts)
+    fit_resize_encode(&rgb, max_edge, opts)
 }
 
 /// Screen-sized preview (long side `max_edge`) of a big JPEG or PNG for the viewer's hybrid

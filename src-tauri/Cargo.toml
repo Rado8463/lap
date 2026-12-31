@@ -18,7 +18,8 @@ tauri-build = { version = "2", features = [] }
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "z"
+# Speed over size: with "z" the resizing of a photo took 3-4x and the decoding of a PNG ~1.5x as long.
+opt-level = 3
 panic = "abort"
 strip = true
 

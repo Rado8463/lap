@@ -651,7 +651,7 @@ pub async fn edit_album(state: State<'_, IndexCancellation>, id: i64, name: Stri
         t_utils::wait_for_album_scan_end(id).await?;
     }
     let lock = t_utils::album_sync_lock(id);
-    let _guard = lock.lock().map_err(|_| "Album sync lock poisoned".to_string())?;
+    let _guard = lock.write().map_err(|_| "Album sync lock poisoned".to_string())?;
     Album::edit(id, &name, &description, file_types, small_image_filter, &excluded_folders)
 }
 
@@ -680,7 +680,7 @@ pub async fn remove_album(state: State<'_, IndexCancellation>, id: i64) -> Resul
     let result = {
         let album_sync_lock = t_utils::album_sync_lock(id);
         let _album_sync_guard = album_sync_lock
-            .lock()
+            .write()
             .map_err(|_| format!("Album sync lock poisoned: {}", id))?;
         Album::delete_from_db(id)
             .map_err(|e| format!("Error while removing album with id {}: {}", id, e))?
