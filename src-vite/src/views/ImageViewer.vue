@@ -291,6 +291,7 @@ import EditMetadataDialog from "@/components/EditMetadataDialog.vue";
 import { isOriginalStorageUnavailable, isOriginalUnavailable, setAlbumAccessibility, resetFileAccessibility } from '@/common/availability';
 import { ref, watch, computed, onMounted, onUnmounted, reactive, nextTick, defineAsyncComponent } from 'vue';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { LogicalSize } from '@tauri-apps/api/dpi';
 import { emit, listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { standaloneViewer, standaloneLaunchFile, standaloneStartGrid, standaloneArchive, standaloneMark, standaloneStart, standaloneImageShown } from '@/common/standalone';
@@ -1865,11 +1866,16 @@ watch(() => config.settings.language, (newLanguage) => {
 });
 
 // watch full screen
+let preparedWindowSized = false;
 watch(() => isFullScreen.value, async (newFullScreen) => {
   if (!config.imageViewer) {
     (config as any).imageViewer = { isSyncViewport: false, isFullScreen: false };
   }
   config.imageViewer.isFullScreen = newFullScreen;
+
+  // A prepared viewer that still waits leaves its hidden window alone: full screen would take the focus from the photo
+  // the user is looking at. The backend makes it full screen together with its photo.
+  if (standaloneStart.photo) await standaloneStart.photo;
 
   if(isWin) {
     const pauseWindowTransition = () => new Promise(resolve => setTimeout(resolve, 80));
@@ -1890,6 +1896,12 @@ watch(() => isFullScreen.value, async (newFullScreen) => {
       if (await appWindow.isFullscreen()) {
         await appWindow.setFullscreen(false);
         await pauseWindowTransition();
+        if (standaloneStart.photo && !preparedWindowSized) {
+          // The window of a prepared viewer was laid over the whole screen: give it the usual size of a new one.
+          preparedWindowSized = true;
+          await appWindow.setSize(new LogicalSize(1200, 800));
+          await appWindow.center();
+        }
       }
 
       await appWindow.setResizable(true);

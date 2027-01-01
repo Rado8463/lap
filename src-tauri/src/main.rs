@@ -113,7 +113,14 @@ async fn main() {
     // small first and only then grows (the frontend used to switch to full screen after showing it).
     if t_standalone::is_active() {
         for window in context.config_mut().app.windows.iter_mut() {
-            window.fullscreen = true;
+            if t_standalone::is_prepared() {
+                // A viewer that is being prepared must not touch the focus: the user is looking at another photo.
+                // A full screen window takes the foreground when it is created (by force, even while hidden), so this
+                // one becomes full screen only together with its photo.
+                window.focus = false;
+            } else {
+                window.fullscreen = true;
+            }
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -225,6 +232,7 @@ async fn main() {
             t_startup::mark(&_app.handle(), "setup-ready");
             t_standalone::mark("rust: setup ready");
             if t_standalone::is_prepared() {
+                t_standalone::cover_screen(&_app.handle());
                 t_standby::wait_for_photo(_app.handle().clone());
             }
 

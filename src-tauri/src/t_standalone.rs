@@ -207,6 +207,19 @@ pub fn standalone_ready() {
     let _ = std::fs::write(crate::t_standby::ready_file(std::process::id()), "");
 }
 
+/// Lays the hidden window of a prepared viewer over the primary screen, so that little changes when it becomes full
+/// screen. (Moving and resizing do not activate a window, full screen does.)
+pub fn cover_screen(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let (Some(window), Ok(Some(monitor))) = (app.get_webview_window("main"), app.primary_monitor()) else { return };
+    if window.outer_position().ok() != Some(*monitor.position()) {
+        let _ = window.set_position(*monitor.position());
+    }
+    if window.inner_size().ok() != Some(*monitor.size()) {
+        let _ = window.set_size(*monitor.size());
+    }
+}
+
 /// A photo has come from the big Lap: the hidden viewer becomes an ordinary one.
 pub fn open_in_prepared_viewer(app: &tauri::AppHandle, request: crate::t_standby::Request) {
     use tauri::{Emitter, Manager};
@@ -225,15 +238,9 @@ pub fn open_in_prepared_viewer(app: &tauri::AppHandle, request: crate::t_standby
     start_early_work();
 
     if let Some(window) = app.get_webview_window("main") {
-        // The window was laid over the screen when it was made; the screen may have changed since (monitor off and on).
-        if let (Ok(Some(monitor)), Ok(position), Ok(size)) = (app.primary_monitor(), window.outer_position(), window.outer_size()) {
-            if position != *monitor.position() || size != *monitor.size() {
-                mark("rust: the screen has changed, window laid over it again");
-                let _ = window.set_fullscreen(false);
-                let _ = window.set_position(*monitor.position());
-                let _ = window.set_fullscreen(true);
-            }
-        }
+        // The screen may have changed since the window was made (monitor off and on).
+        cover_screen(app);
+        let _ = window.set_fullscreen(true);
         let _ = window.show();
         let _ = window.set_focus();
         mark("rust: window shown");
