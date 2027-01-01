@@ -706,6 +706,16 @@ function handleSlotLoad(index: number, event: Event) {
   el.decode().then(done, done);
 }
 
+// Waits until the element of the hidden slot has its picture. It normally takes the one that is loaded already (then there is
+// nothing to wait for); if the browser loads it again, switching the slots at once would show an empty (black) screen.
+async function slotPictureReady(src: string) {
+  await nextTick();
+  const elements: HTMLImageElement[] = [activeImageEl.value].flat().filter(Boolean);
+  const el = elements.find((element) => element.getAttribute('src') === src);
+  if (!el || (el.complete && el.naturalWidth > 0)) return;
+  await Promise.race([el.decode().catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, 1500))]);
+}
+
 // A will-change: transform layer keeps the highest raster scale it has had, so after a zoom to 100 %
 // a huge photo at fit would be rasterised at full size (160 MP+ of tiles: black blocks, vanishing overlays).
 const isHugeLayout = (index: number) => imageSize.value[index].width * imageSize.value[index].height >= 60_000_000;
@@ -2899,7 +2909,7 @@ watch([
     }
     isLoading.value = false;
 
-    nextTick(() => {
+    nextTick(async () => {
       if (loadingId !== currentLoadingId.value) {
         if (loaded.raw) { URL.revokeObjectURL(loaded.src); rawObjectUrls.delete(loaded.src); }
         return;
@@ -2966,6 +2976,11 @@ watch([
           layout.width,
           layout.height,
         );
+        // The previous photo stays on screen until the element of the new one has its picture.
+        if (firstImageReadyMarked && imageSrc.value[activeIndex]) {
+          await slotPictureReady(loaded.src);
+          if (loadingId !== currentLoadingId.value) return;
+        }
         onImageReady(nextImageIndex);
       }
       const perfSlot = performance.now();
