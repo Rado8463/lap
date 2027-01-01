@@ -558,7 +558,8 @@ import { toggleViewportLockCarry, toggleViewportLockMode } from '@/common/viewpo
 import { isUpscalablePath } from '@/common/upscaler';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { toggleInfoTip } from '@/common/infoTip';
-import { isWin, isMac, isLinux, getSlideShowInterval, getThumbUrl } from '@/common/utils';
+import { isWin, isMac, isLinux, getSlideShowInterval, getThumbUrl, isFullPictureUrl } from '@/common/utils';
+import { withQuery } from '@/common/hybridPreview';
 import { getShortcutLabel, ShortcutActionId, ShortcutPlatform, VIEW_BACKGROUND_SHORTCUTS } from '@/common/shortcuts';
 import { isOriginalUnavailable, setFileAccessibility } from '@/common/availability';
 import { getMotionPhotoVideoPath, checkFileAccessibility } from '@/common/api';
@@ -982,7 +983,8 @@ function layerBitmap(img: HTMLImageElement): ImageBitmap | null {
   }
   const long = Math.max(img.naturalWidth, img.naturalHeight);
   const ratio = Math.min(1, 1600 / Math.max(1, long));
-  void fetch(src)
+  // A picture made by the app is big and uncompressed: for this a small copy is enough.
+  void fetch(isFullPictureUrl(src) ? withQuery(src, 'tone=1600') : src)
     .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
     .then((blob) => createImageBitmap(blob, ratio < 1
       ? { resizeWidth: Math.max(1, Math.round(img.naturalWidth * ratio)), resizeHeight: Math.max(1, Math.round(img.naturalHeight * ratio)), resizeQuality: 'medium' }

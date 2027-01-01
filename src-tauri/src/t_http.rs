@@ -124,6 +124,28 @@ async fn read_request(stream: &mut TcpStream) -> io::Result<Option<String>> {
     Ok(None)
 }
 
+/// The picture of a file in full resolution, or with `region=x0,y0,x1,y1&out=<width>` a part of it (a tile).
+/// `tone=<long side>`: only a small copy, for measuring the colours under the toolbar.
+async fn viewer_picture(path: &str, query: &str) -> Option<Vec<u8>> {
+    let param = |name: &str| query.split('&').find_map(|p| p.strip_prefix(name)?.strip_prefix('='));
+    let number = |name: &str| param(name).and_then(|value| value.parse::<u32>().ok());
+    let tone = number("tone");
+    let Some(region) = param("region") else {
+        return crate::t_image::full_resolution_picture(path, tone).await.ok();
+    };
+    let sides: Vec<u32> = region.split(',').filter_map(|side| side.parse().ok()).collect();
+    let &[x0, y0, x1, y1] = sides.as_slice() else { return None };
+    let out = number("out")?;
+    let opts = crate::t_image::FitOpts {
+        sharp: number("sharp").unwrap_or(0),
+        filter: number("filter").unwrap_or(0),
+        disk: false,
+        hq: true,
+        exact: true,
+    };
+    crate::t_image::get_region_preview(path, (x0, y0, x1, y1), tone.map_or(out, |edge| out.min(edge)), opts).await
+}
+
 async fn handle_connection(
     mut stream: TcpStream,
     route: &str,
@@ -137,12 +159,10 @@ async fn handle_connection(
     let mut lines = request.split("\r\n");
     let mut parts = lines.next().unwrap_or_default().split_whitespace();
     let method = parts.next().unwrap_or_default();
-    let target = parts
-        .next()
-        .unwrap_or_default()
-        .split('?')
-        .next()
-        .unwrap_or_default();
+    let (target, query) = {
+        let target = parts.next().unwrap_or_default();
+        target.split_once('?').unwrap_or((target, ""))
+    };
     let Some(rest) = target.strip_prefix(route) else {
         return reject(&mut stream, "404 Not Found").await;
     };
@@ -212,13 +232,14 @@ async fn handle_connection(
     };
     if picture {
         drop(file);
-        let Ok(data) = crate::t_image::full_resolution_picture(&path).await else {
+        let Some(data) = viewer_picture(&path, query).await else {
             return reject(&mut stream, "404 Not Found").await;
         };
         let mut headers = cors;
         headers.extend([
-            // Made again in milliseconds, and too big for the disk cache of the browser.
-            ("Cache-Control", "no-store".into()),
+            // The address holds the version of the file. Without permission to keep the picture, the browser asked for it
+            // again for every element that shows it (loaded ahead, loaded by the viewer, on screen).
+            ("Cache-Control", "private, max-age=31536000, immutable".into()),
             ("Content-Type", crate::t_protocol::detect_image_mime(&data).into()),
             ("Content-Length", data.len().to_string()),
         ]);

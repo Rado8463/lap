@@ -1479,11 +1479,13 @@ pub fn set_png_alpha_background(rgb: u32) {
 /// uncompressed, everything else as `get_file_image_bytes_cached` gives it. The result goes through the local media
 /// server: the `preview://` protocol hands data to the browser so slowly that an uncompressed picture would lose.
 /// Nothing is kept here: the decoded picture is (`VIEWER_RGB_CACHE`), and the BMP is made from it in milliseconds.
-pub async fn full_resolution_picture(file_path: &str) -> Result<Vec<u8>, String> {
+///
+/// `small`: only a rough copy with this long side, for measuring colours (the icons of the toolbar).
+pub async fn full_resolution_picture(file_path: &str, small: Option<u32>) -> Result<Vec<u8>, String> {
     t_utils::require_local_content(Path::new(file_path)).map_err(|e| e.to_string())?;
     let path = file_path.to_string();
     let bmp = tauri::async_runtime::spawn_blocking(move || {
-        let fits = |w: u32, h: u32| w as u64 * h as u64 <= BMP_PREVIEW_MAX_PIXELS;
+        let fits = |w: u32, h: u32| small.is_some() || w as u64 * h as u64 <= BMP_PREVIEW_MAX_PIXELS;
         // (A size that cannot be read is found out after the decoding.)
         if imagesize::size(&path).is_ok_and(|size| !fits(size.width as u32, size.height as u32)) {
             return None;
@@ -1496,6 +1498,9 @@ pub async fn full_resolution_picture(file_path: &str) -> Result<Vec<u8>, String>
             "bmp" if is_large_bmp(&path) => png_decode_shared(&path).ok()?,
             _ => return None,
         };
+        if let Some(edge) = small {
+            return Some(bmp_from_rgb(&rough_copy(&rgb, edge)));
+        }
         fits(rgb.width(), rgb.height()).then(|| bmp_from_rgb(&rgb))
     })
     .await
@@ -1503,11 +1508,20 @@ pub async fn full_resolution_picture(file_path: &str) -> Result<Vec<u8>, String>
     .flatten();
     match bmp {
         Some(data) => {
-            crate::t_standalone::mark("rust: picture made for the viewer (BMP)");
+            if small.is_none() {
+                crate::t_standalone::mark("rust: picture made for the viewer (BMP)");
+            }
             Ok(data)
         }
         None => get_file_image_bytes_cached(file_path, RawDisplayOptions::default()).await,
     }
+}
+
+/// Every n-th pixel of every n-th row: the long side is at most `edge`.
+fn rough_copy(rgb: &RgbImage, edge: u32) -> RgbImage {
+    let (w, h) = rgb.dimensions();
+    let step = w.max(h).div_ceil(edge.max(1)).max(1);
+    RgbImage::from_fn(w.div_ceil(step), h.div_ceil(step), |x, y| *rgb.get_pixel(x * step, y * step))
 }
 
 /// Uncompressed 24-bit BMP, rows from the top down (so they can be written as they come), made on all cores.
@@ -2143,6 +2157,8 @@ pub struct FitOpts {
     /// Region previews: decode JPEGs at full resolution and let Lanczos do the whole reduction
     /// (sharper, slower) instead of letting the decoder pre-shrink them.
     pub hq: bool,
+    /// Region previews: uncompressed (BMP) instead of a JPEG.
+    pub exact: bool,
 }
 
 // ---- Test switches (Settings > Test) ----------------------------------------------------------
@@ -2302,7 +2318,7 @@ fn fit_resize_encode(rgb: &RgbImage, max_edge: u32, opts: FitOpts) -> Result<Vec
 /// filter and sharpening of the fit previews (Settings), as a JPEG.
 pub fn fit_jpeg_from_bytes(bytes: &[u8], max_edge: u32, sharp: u32, filter: u32) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("decode: {e}"))?;
-    let opts = FitOpts { sharp: sharp.min(100), filter: filter.min(2), disk: false, hq: true };
+    let opts = FitOpts { sharp: sharp.min(100), filter: filter.min(2), disk: false, hq: true, exact: false };
     fit_resize_encode(&img.into_rgb8(), max_edge.clamp(16, 16384), opts)
 }
 
@@ -2389,13 +2405,21 @@ fn resize_region_encode(oriented: RgbImage, reg_w: u32, out_w: u32, out_h: u32, 
         // A 1:1 tile (zoom 100 % or more) shows the source pixels as they are: the higher quality of the full-size
         // previews. A downscaled tile is smoothed by the resize anyway and keeps the quality of the fit preview.
         let t = std::time::Instant::now();
-        let data = crate::t_jpeg::encode_rgb8_ex(&oriented, PNG_VIEWER_JPEG_QUALITY, true)?;
+        let data = encode_view(&oriented, PNG_VIEWER_JPEG_QUALITY, opts)?;
         if let Ok(mut p) = TILE_PHASES.lock() {
             *p = format!("{}x{} 1:1, encode {} ms", cw, ch, t.elapsed().as_millis());
         }
         return Ok(data);
     }
     resize_view_encode(oriented.as_raw(), cw, ch, None, reg_w, out_w, out_h, opts)
+}
+
+/// A finished tile for the browser.
+fn encode_view(rgb: &RgbImage, quality: u8, opts: FitOpts) -> Result<Vec<u8>, String> {
+    if opts.exact {
+        return Ok(bmp_from_rgb(rgb));
+    }
+    crate::t_jpeg::encode_rgb8_ex(rgb, quality, true)
 }
 
 /// Resize (a crop of) an RGB buffer to out_w x out_h, sharpen when it really was downscaled, encode.
@@ -2435,7 +2459,7 @@ fn resize_view_encode(
     let sharp_ms = t_sharp.elapsed().as_millis();
     let resized = RgbImage::from_raw(out_w, out_h, buffer).ok_or_else(|| "Failed to build region image".to_string())?;
     let t_enc = std::time::Instant::now();
-    let data = crate::t_jpeg::encode_rgb8_ex(&resized, FIT_PREVIEW_JPEG_QUALITY, true)?;
+    let data = encode_view(&resized, FIT_PREVIEW_JPEG_QUALITY, opts)?;
     let (cw, ch) = crop.map(|c| (c.2.round() as u32, c.3.round() as u32)).unwrap_or((sw, sh));
     if let Ok(mut p) = TILE_PHASES.lock() {
         *p = format!(
@@ -2930,13 +2954,16 @@ pub async fn get_region_preview(file_path: &str, rect: (u32, u32, u32, u32), out
         "jpg" | "jpeg" | "jpe" => 0u8,
         "tif" | "tiff" => 1,
         "psd" | "psb" => 2,
+        "png" | "bmp" => 3,
         _ => return None,
     };
-    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: false, hq: opts.hq };
+    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: false, ..opts };
     // The last few regions are kept: a repeated zoom to the same place is instant.
     let cache_key = psd_cache_key(file_path).map(|(mtime, len)| {
         format!("{}\u{0}{}\u{0}{}\u{0}{:?}\u{0}{}\u{0}{}\u{0}{}", file_path, mtime, len, rect, out_w, opts.sharp, opts.filter)
     });
+    // An uncompressed tile is big and quickly cut out again.
+    let cache_key = cache_key.filter(|_| !opts.exact);
     if let Some(key) = &cache_key {
         if let Ok(cache) = REGION_CACHE.lock() {
             if let Some((_, data)) = cache.iter().find(|(k, _)| k == key) {
@@ -2974,6 +3001,15 @@ pub async fn get_region_preview(file_path: &str, rect: (u32, u32, u32, u32), out
                 }
                 jpeg_tile_source_set(&path, "from decoded file");
                 let rgb = tiff_decode_shared(&path).ok()?;
+                rgb_region_jpeg(&rgb, None, rect, out_w, opts).ok()
+            }
+            3 => {
+                // The same files that get a fit preview (others are shown from the original, without tiles).
+                if !is_large_opaque_png(&path) && !is_large_bmp(&path) {
+                    return None;
+                }
+                jpeg_tile_source_set(&path, "from decoded file");
+                let rgb = png_decode_shared(&path).ok()?;
                 rgb_region_jpeg(&rgb, None, rect, out_w, opts).ok()
             }
             _ => {
@@ -3079,15 +3115,30 @@ fn prune_viewport_cache() {
     }
 }
 
-/// Like `get_region_preview`, but the result is also kept on disk (JPEG and PSD/PSB only) and served
+/// Decodes a big picture that is shown in tiles (not a JPEG, which has its own copy in RAM) in the background, so that
+/// the first zoom only cuts its tile out. Does nothing when it is decoded already.
+#[tauri::command]
+pub fn prepare_tile_source(path: String) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ext = Path::new(&path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let _ = match ext.as_str() {
+            "tif" | "tiff" if is_big_by_header(&path) => tiff_decode_shared(&path).is_ok(),
+            "psd" | "psb" if is_big_by_header(&path) => psd_decode_shared(&path).is_ok(),
+            "png" | "bmp" if is_large_opaque_png(&path) || is_large_bmp(&path) => png_decode_shared(&path).is_ok(),
+            _ => false,
+        };
+    });
+}
+
+/// Like `get_region_preview`, but the result is also kept on disk (as a JPEG) and served
 /// from there next time. Used for the view of a locked viewport.
 pub async fn get_region_preview_vp(file_path: &str, rect: (u32, u32, u32, u32), out_w: u32, opts: FitOpts) -> Option<Vec<u8>> {
     let ext = Path::new(file_path).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
-    let is_jpeg = matches!(ext.as_str(), "jpg" | "jpeg" | "jpe");
-    if !(is_jpeg || matches!(ext.as_str(), "psd" | "psb")) || !(1..=16384).contains(&out_w) {
+    let kept = matches!(ext.as_str(), "jpg" | "jpeg" | "jpe" | "psd" | "psb" | "tif" | "tiff" | "png" | "bmp");
+    if !kept || !(1..=16384).contains(&out_w) {
         return get_region_preview(file_path, rect, out_w, opts).await;
     }
-    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: false, hq: opts.hq };
+    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: false, hq: opts.hq, exact: false };
     let disk_path = psd_cache_key(file_path).and_then(|(mtime, len)| viewport_cache_path(file_path, mtime, len, rect, out_w, &opts));
     if let Some(p) = &disk_path {
         if let Ok(bytes) = tokio::fs::read(p).await {
@@ -3134,7 +3185,7 @@ pub async fn get_fit_preview_keep(file_path: &str, max_edge: u32, opts: FitOpts,
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())?;
     let bg = PNG_ALPHA_BG.load(std::sync::atomic::Ordering::Relaxed);
-    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), disk: opts.disk, hq: opts.hq };
+    let opts = FitOpts { sharp: opts.sharp.min(100), filter: opts.filter.min(2), ..opts };
     let max_edge = early_fit_edge(file_path, max_edge, &opts);
     // The "fit-" prefix means the preview is also kept on disk, "fitm-" memory only.
     let tag = format!(
@@ -4249,7 +4300,7 @@ mod bmp_preview_tests {
         let rgb = RgbImage::from_fn(301, 200, |x, y| image::Rgb([x as u8, y as u8, (x * y) as u8]));
         rgb.save(&path).unwrap();
         let name = path.to_str().unwrap();
-        let shown = |name: &str| tauri::async_runtime::block_on(full_resolution_picture(name));
+        let shown = |name: &str| tauri::async_runtime::block_on(full_resolution_picture(name, None));
         let data = shown(name).unwrap();
         assert!(data.starts_with(b"BM") && image::load_from_memory(&data).unwrap().into_rgb8() == rgb);
         std::fs::remove_file(&path).unwrap();
@@ -4262,6 +4313,21 @@ mod bmp_preview_tests {
         std::fs::write(&other, b"II*\0 nothing").unwrap();
         assert_eq!(shown(other.to_str().unwrap()).unwrap(), b"II*\0 nothing");
         std::fs::remove_file(&other).unwrap();
+        // A tile of a big PNG is exact too, at 100 % and as a part of it, and the rough copy is small.
+        let big = path.with_extension("big.png");
+        let photo = RgbImage::from_fn(4100, 1100, |x, y| image::Rgb([(x / 3) as u8, (y / 5) as u8, (x + y) as u8]));
+        photo.save(&big).unwrap();
+        let big_name = big.to_str().unwrap().to_string();
+        let tile = |exact: bool| {
+            let opts = FitOpts { sharp: 0, filter: 0, disk: false, hq: true, exact };
+            tauri::async_runtime::block_on(get_region_preview(&big_name, (1000, 200, 1801, 700), 801, opts)).unwrap()
+        };
+        let part = image::imageops::crop_imm(&photo, 1000, 200, 801, 500).to_image();
+        assert!(image::load_from_memory(&tile(true)).unwrap().into_rgb8() == part);
+        assert!(tile(false).starts_with(&[0xff, 0xd8]));
+        let rough = tauri::async_runtime::block_on(full_resolution_picture(&big_name, Some(1600))).unwrap();
+        assert_eq!(image::load_from_memory(&rough).unwrap().into_rgb8().dimensions(), (1367, 367));
+        std::fs::remove_file(&big).unwrap();
         // A small PNG is the file itself.
         let small = path.with_extension("png");
         rgb.save(&small).unwrap();

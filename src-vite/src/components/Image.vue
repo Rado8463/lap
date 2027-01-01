@@ -275,8 +275,8 @@ import { useUIStore } from '@/stores/uiStore';
 import { config, libConfig } from '@/common/config';
 import { zoomLocked } from '@/common/zoomLock';
 import { standaloneViewer, standaloneMark, standaloneImageShown } from '@/common/standalone';
-import { launchImageSrc } from '@/common/standalonePreload';
-import { BMP_PREVIEW_MAX_PIXELS, fitEdge, fitQuery, fullResolutionSrc, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
+import { launchImageSrc, takeLaunchImage } from '@/common/standalonePreload';
+import { BMP_PREVIEW_MAX_PIXELS, fitEdge, fitQuery, fullResolutionSrc, getFfmpegBackedPreviewExtensions, isExactPicture, isHybridPhoto, withQuery } from '@/common/hybridPreview';
 import { normalizePanMode, PAN_FREE, PAN_VERTICAL } from '@/common/panBeyondEdges';
 import { followViewport } from '@/common/viewportFollow';
 import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, formatZoomPercent, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
@@ -284,6 +284,7 @@ import { SIDEBAR, GESTURE_LOCK_THRESHOLD, HORIZONTAL_NAV_THRESHOLD, MOUSE_DRAG_N
 import {
   getAssetSrc,
   getPreviewUrl,
+  getFullPictureUrl,
   isFullPictureUrl,
   shouldUseBackendPreview,
   getFileExtension,
@@ -1182,7 +1183,7 @@ function isHugeFull(info: { path: string; meta?: HybridInfo['meta'] }): boolean 
   return Math.max(w, h) >= HUGE_FULL_EDGE;
 }
 
-// ---- Tiled mode (very big JPEG) ----------------------------------------------------
+// ---- Tiled mode (very big photos) ----------------------------------------------------
 // The browser never decodes the original. When the zoom needs more pixels than the fit preview
 // has, the backend decodes just the visible part (plus a margin) at the needed resolution and it is
 // shown over the preview; it is replaced a moment after zooming or panning stops.
@@ -1198,7 +1199,7 @@ function usesTiles(filePath: string, meta?: { width?: number; height?: number })
   const mp = Number(config.settings.hybridTileMegapixels ?? 36);
   if (!(mp > 0)) return false;
   const ext = getFileExtension(filePath).toLowerCase();
-  if (!['jpg', 'jpeg', 'jpe', 'tif', 'tiff', 'psd', 'psb'].includes(ext)) return false;
+  if (!['jpg', 'jpeg', 'jpe', 'tif', 'tiff', 'psd', 'psb', 'png', 'bmp'].includes(ext)) return false;
   const { w, h } = hybridDims(filePath, meta);
   return w * h >= Math.max(mp, 12) * 1_000_000;
 }
@@ -1381,12 +1382,16 @@ function tileSharpness(): number {
   return Math.min(100, Math.max(0, Number(config.settings.hybridTileSharpness ?? 20)));
 }
 
-function tileRegionUrl(info: HybridInfo, x0: number, y0: number, x1: number, y1: number, outW: number): string {
-  const base = getPreviewUrl(info.meta?.id ?? props.fileId, info.path, false, info.meta?.version ?? props.fileVersion);
+// Tiles are uncompressed (not those of a JPEG, which is not exact itself). `keepView`: the view of a locked viewport, a
+// JPEG that the backend also keeps on disk (vp=1) for a quick next opening.
+function tileRegionUrl(info: HybridInfo, x0: number, y0: number, x1: number, y1: number, outW: number, keepView = false): string {
+  const version = info.meta?.version ?? props.fileVersion;
+  const base = (!keepView && isExactPicture(info.path) && getFullPictureUrl(info.path, version))
+    || getPreviewUrl(info.meta?.id ?? props.fileId, info.path, false, version);
   if (!base) return '';
   const sharp = tileSharpness();
   const filter = Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)));
-  return withQuery(base, `region=${x0},${y0},${x1},${y1}&out=${outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}`);
+  return withQuery(base, `region=${x0},${y0},${x1},${y1}&out=${outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}${keepView ? '&vp=1' : ''}`);
 }
 
 function prefetchTileAround(u: number, v: number) {
@@ -1515,9 +1520,17 @@ watch(() => [activeImage.value, imageFilePath.value[activeImage.value], hybridSl
   const slot = activeImage.value;
   const info = hybridSlot.value[slot];
   if (!info || imageFilePath.value[slot] !== info.path) return;
-  if (!/\.(jpe?g|jpe)$/i.test(info.path) || !usesTiles(info.path, info.meta)) return;
-  if (config.settings.testRamOnOpen === false) return;
+  if (!usesTiles(info.path, info.meta)) return;
   const path = info.path;
+  if (!/\.(jpe?g|jpe)$/i.test(path)) {
+    // The fit preview may come from disk: decode the photo itself too, so that the first zoom does not wait for it.
+    jpegRamPrepareTimer = setTimeout(() => {
+      jpegRamPrepareTimer = null;
+      if (imageFilePath.value[activeImage.value] === path) invoke('prepare_tile_source', { path }).catch(() => {});
+    }, 100);
+    return;
+  }
+  if (config.settings.testRamOnOpen === false) return;
   jpegRamPrepareTimer = setTimeout(() => {
     jpegRamPrepareTimer = null;
     if (imageFilePath.value[activeImage.value] !== path) return;
@@ -1537,14 +1550,14 @@ function prefetchTileAtCursor(event: { clientX: number; clientY: number }) {
   prefetchTileAround((X - p.x - size.width / 2) / s + size.width / 2, (Y - p.y - size.height / 2) / s + size.height / 2);
 }
 
-// Locked viewport of a big JPEG / PSD / PSB (library window): the picture of the view on screen is kept
+// Locked viewport of a big photo (library window): the picture of the view on screen is kept
 // on disk by the backend (its own small cache), so the next opening shows it sharp at once.
 // True only while the view on screen is the locked one (with free-input lock it may be changed).
 function viewportCacheWanted(): boolean {
   if (standaloneViewer.value || !viewportLocked.value) return false;
   const slot = activeImage.value;
   const path = imageFilePath.value[slot];
-  if (!path || path !== props.filePath || !/\.(jpe?g|jpe|psd|psb)$/i.test(path)) return false;
+  if (!path || path !== props.filePath || !/\.(jpe?g|jpe|psd|psb|tiff?|png|bmp)$/i.test(path)) return false;
   const saved = getSavedViewport(path);
   const width = imageSize.value[slot].width;
   if (!saved || saved.locked !== true || !(width > 0)) return false;
@@ -1564,10 +1577,10 @@ function storeLockedView() {
   if ((imageRotate.value[slot] || 0) % 360 !== 0) return;
   const r = computeTileRequest(slot, 0);
   if (r === 'hide') return;
-  const src = tileRegionUrl(info, r.x0, r.y0, r.x1, r.y1, r.outW);
+  const src = tileRegionUrl(info, r.x0, r.y0, r.x1, r.y1, r.outW, true);
   if (!src) return;
   const img = new Image();
-  img.src = `${src}&vp=1`;
+  img.src = src;
 }
 
 async function runTileOverlay() {
@@ -1584,15 +1597,11 @@ async function runTileOverlay() {
     if (computeTileRequest(slot) === 'hide') return;
   }
   if (tileBusy) { tileDirty = true; return; }
-  const base = getPreviewUrl(info.meta?.id ?? props.fileId, info.path, false, info.meta?.version ?? props.fileVersion);
-  if (!base) return;
   tileBusy = true;
   const seq = ++tileSeq;
-  const sharp = tileSharpness();
-  const filter = Math.min(2, Math.max(0, Number(config.settings.hybridFilter ?? 0)));
   const fetchTile = async (r: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>, kind: string, keepView = false) => {
-    // vp=1: the backend also keeps this view on disk (locked viewport), for a quick next opening.
-    const src = withQuery(base, `region=${r.x0},${r.y0},${r.x1},${r.y1}&out=${r.outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}${keepView ? '&vp=1' : ''}`);
+    const src = tileRegionUrl(info, r.x0, r.y0, r.x1, r.y1, r.outW, keepView);
+    if (!src) return;
     const startedAt = performance.now();
     const img = new Image();
     img.decoding = 'async';
@@ -1757,7 +1766,12 @@ function updateHybridResolution() {
   if (!info || imageFilePath.value[slot] !== info.path) return;
   const dpr = window.devicePixelRatio || 1;
   const displayed = scale.value[slot] * dpr * info.layoutWidth;
-  if (usesTiles(info.path, info.meta)) return; // tiled mode: handled by onTileViewChange
+  // Tiled mode: handled by onTileViewChange. A rotated view has no tiles: it gets the whole picture (as far as the browser
+  // can show it).
+  const { w, h } = hybridDims(info.path, info.meta);
+  const wholeWhenRotated = isExactPicture(info.path) && (imageRotate.value[slot] || 0) % 360 !== 0
+    && w * h <= BMP_PREVIEW_MAX_PIXELS && Math.max(w, h) < HUGE_FULL_EDGE;
+  if (usesTiles(info.path, info.meta) && !wholeWhenRotated) return;
   const showingFull = info.fullSrc !== null && imageSrc.value[slot] === info.fullSrc;
   if (!showingFull && displayed > info.bitmapWidth * 1.05) {
     if (info.loadingFull) return;
@@ -1800,7 +1814,7 @@ function updateHybridResolution() {
     }
   }
 }
-watch(() => [activeImage.value, scale.value[activeImage.value]], updateHybridResolution);
+watch(() => [activeImage.value, scale.value[activeImage.value], imageRotate.value[activeImage.value]], updateHybridResolution);
 watch(() => [
   activeImage.value,
   imageFilePath.value[activeImage.value],
@@ -1849,6 +1863,7 @@ function jpegInfoText(index: number): string {
   const path = imageFilePath.value[index];
   const tile = tileOverlay.value;
   // A 1:1 tile (zoom 100 % or more) has the higher quality, a downscaled one the quality of the fit preview.
+  if (tile && tile.path === path && isFullPictureUrl(tile.src)) return 'tile BMP (lossless)';
   if (tile && tile.path === path) return `tile JPEG q${tile.outW >= tile.x1 - tile.x0 ? JPEG_QUALITY_FULL : JPEG_QUALITY_FIT}`;
   const info = hybridSlot.value[index];
   if (info && info.path === path && !(info.fullSrc && imageSrc.value[index] === info.fullSrc)) return `preview JPEG q${JPEG_QUALITY_FIT}`;
@@ -2045,11 +2060,11 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
     const perfStart = performance.now();
     let perfLoaded = 0;
 
-    const img = new Image();
+    let img = new Image();
     img.decoding = 'async';
 
     // The element is kept in the result so a decoded neighbour stays in memory.
-    img.onload = () => {
+    const onLoaded = () => {
       perfLoaded = performance.now();
       let layout: { width: number; height: number } | undefined;
       if (hybrid) {
@@ -2087,9 +2102,18 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
         });
     };
 
-    img.onerror = () => {
+    const onFailed = () => {
       if (!full) preloadCache.delete(filePath);
       reject(new Error(`Error loading image: ${filePath}`));
+    };
+    // The opened photo of the standalone viewer may be on its way already: then that element is taken over.
+    const load = () => {
+      const ahead = takeLaunchImage(src);
+      if (ahead) img = ahead;
+      if (ahead?.complete && ahead.naturalWidth > 0) { onLoaded(); return; }
+      img.addEventListener('load', onLoaded, { once: true });
+      img.addEventListener('error', onFailed, { once: true });
+      if (!ahead || ahead.complete) img.src = src;
     };
 
     if (hybrid) {
@@ -2098,7 +2122,7 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
         // A favourite or rated photo: its preview on disk is never pruned.
         const keep = filePath === props.filePath ? props.fileKeepPreview : meta?.keep === true;
         src = launchImageSrc(filePath, withQuery(base, fitQuery(hybridFitEdge(filePath, meta), hybridDiskCacheFor(filePath, meta), !!keep)));
-        img.src = src;
+        load();
         return;
       }
     }
@@ -2110,7 +2134,7 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
         reject(new Error(`Failed to resolve RAW/TIFF preview source: ${filePath}`));
         return;
       }
-      img.src = src;
+      load();
       return;
     }
 
@@ -2128,7 +2152,7 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
       return;
     }
 
-    img.src = src;
+    load();
   });
 
   if (!full) preloadCache.set(filePath, loadPromise);
@@ -2325,6 +2349,8 @@ function warmNeighbors() {
         if (!isStale() && paths.indexOf(path) < NEIGHBOR_FULL_COUNT && isHybridCandidate(path, meta)
           && hybridLayouts.has(loaded.src) && !isHugeFull({ path, meta })) {
           void loadHybridFull({ path, meta } as HybridInfo).catch(() => {});
+        } else if (!isStale() && paths.indexOf(path) < NEIGHBOR_FULL_COUNT && /\.(png|bmp)$/i.test(path) && usesTiles(path, meta)) {
+          invoke('prepare_tile_source', { path }).catch(() => {});
         }
       } catch {
         // Ignore preload failures and let the main load path surface errors.

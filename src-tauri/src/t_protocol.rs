@@ -310,7 +310,7 @@ pub fn register_protocols(builder: Builder<Wry>) -> Builder<Wry> {
                         .and_then(|value| value.parse::<u32>().ok())
                         .unwrap_or(0);
                     let fit_hq = request.uri().query().unwrap_or_default().split('&').any(|param| param == "hq=1");
-                    let opts = t_image::FitOpts { sharp: fit_sharp, filter: fit_filter, disk: false, hq: fit_hq };
+                    let opts = t_image::FitOpts { sharp: fit_sharp, filter: fit_filter, disk: false, hq: fit_hq, exact: false };
                     // vp=1: the view of a locked viewport, also kept on disk for the next opening.
                     let keep_view = request.uri().query().unwrap_or_default().split('&').any(|param| param == "vp=1");
                     let region_data = if keep_view {
@@ -330,7 +330,7 @@ pub fn register_protocols(builder: Builder<Wry>) -> Builder<Wry> {
                         .find_map(|param| param.strip_prefix("cache="))
                         .map(|value| value != "0")
                         .unwrap_or(true);
-                    let opts = t_image::FitOpts { sharp: fit_sharp, filter: fit_filter, disk: fit_disk, hq: false };
+                    let opts = t_image::FitOpts { sharp: fit_sharp, filter: fit_filter, disk: fit_disk, hq: false, exact: false };
                     // keep=1: a favourite or rated photo, its preview on disk is never pruned.
                     let fit_keep = request.uri().query().unwrap_or_default().split('&').any(|param| param == "keep=1");
                     if let Some(data) = t_image::get_fit_preview_keep(&file_path, edge, opts, fit_keep).await {

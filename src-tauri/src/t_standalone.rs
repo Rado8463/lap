@@ -237,6 +237,16 @@ pub fn open_in_prepared_viewer(app: &tauri::AppHandle, request: crate::t_standby
     mark("rust: photo handed over to a prepared viewer");
     start_early_work();
 
+    // First the photo, then the window: the operations with the window keep its thread busy, and the message for the
+    // page would wait behind them.
+    let file_id = TARGET
+        .get()
+        .filter(|t| !t.grid)
+        .and_then(|t| standalone_register(app.clone(), t.file.clone()).ok())
+        .unwrap_or(0);
+    let _ = app.emit("standalone-activate", boot(file_id));
+    mark("rust: photo sent to the page");
+
     if let Some(window) = app.get_webview_window("main") {
         // The screen may have changed since the window was made (monitor off and on).
         cover_screen(app);
@@ -245,13 +255,6 @@ pub fn open_in_prepared_viewer(app: &tauri::AppHandle, request: crate::t_standby
         let _ = window.set_focus();
         mark("rust: window shown");
     }
-    // Registered here, while the window is being shown: the frontend can ask for the photo at once.
-    let file_id = TARGET
-        .get()
-        .filter(|t| !t.grid)
-        .and_then(|t| standalone_register(app.clone(), t.file.clone()).ok())
-        .unwrap_or(0);
-    let _ = app.emit("standalone-activate", boot(file_id));
 }
 
 /// Size of the primary screen in real pixels, before there is any window (and whatever the display scaling is).
@@ -308,6 +311,7 @@ fn prewarm_fit(file: &str) {
         filter: saved["hybridFilter"].as_f64().unwrap_or(0.0).clamp(0.0, 2.0) as u32,
         disk: true,
         hq: false,
+        exact: false,
     };
     mark(&format!("rust: preview warm-up started ({edge} px)"));
     let produced = crate::t_image::prewarm_fit_preview(file, edge, opts);

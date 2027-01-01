@@ -46,8 +46,12 @@ export function getFfmpegBackedPreviewExtensions(): Promise<Set<string>> {
   return ffmpegBackedPreviewExtensions;
 }
 
+// Files whose full resolution the app gives to the browser uncompressed (the browser does not show them by itself, or slowly).
+export function isExactPicture(filePath: string): boolean {
+  return ['png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(getFileExtension(filePath).toLowerCase());
+}
+
 // Address of the full-resolution picture that the backend makes of a file.
 export function fullResolutionSrc(fileId: number, filePath: string, fileVersion: number): string {
-  const exact = ['png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(getFileExtension(filePath).toLowerCase());
-  return (exact && getFullPictureUrl(filePath, fileVersion)) || getPreviewUrl(fileId, filePath, false, fileVersion);
+  return (isExactPicture(filePath) && getFullPictureUrl(filePath, fileVersion)) || getPreviewUrl(fileId, filePath, false, fileVersion);
 }

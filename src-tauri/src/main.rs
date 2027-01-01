@@ -500,6 +500,7 @@ async fn main() {
             t_supir::supir_clip_merges,
             t_startup::get_jpeg_restart_info,
             t_startup::start_jpeg_ram,
+            t_image::prepare_tile_source,
             t_cmds::prepare_motion_photo_video,
             t_cmds::add_file_to_db,
             t_cmds::check_file_exists,

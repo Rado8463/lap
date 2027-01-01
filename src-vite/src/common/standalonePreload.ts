@@ -71,6 +71,12 @@ export function launchImageSrc(path: string, src: string): string {
   return src;
 }
 
+// The element in which the address is being loaded (or is loaded already): with it the viewer surely does not ask for the
+// same picture a second time.
+export function takeLaunchImage(src: string): HTMLImageElement | null {
+  return image && image.src === src ? image.element : null;
+}
+
 // The same decision and the same addresses as in Image.vue (loadImageResource).
 function usesPreview({ file, file_type, width, height }: LaunchInfo): boolean {
   if (shouldUseBackendPreview(file, file_type) || isHybridPhoto(file, width, height)) return true;
