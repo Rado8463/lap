@@ -1404,11 +1404,13 @@ function tileSharpness(): number {
   return Math.min(100, Math.max(0, Number(config.settings.hybridTileSharpness ?? 20)));
 }
 
-// Tiles are uncompressed (not those of a JPEG, which is not exact itself). `keepView`: the view of a locked viewport, a
-// JPEG that the backend also keeps on disk (vp=1) for a quick next opening.
-function tileRegionUrl(info: HybridInfo, x0: number, y0: number, x1: number, y1: number, outW: number, keepView = false): string {
+// Tiles are uncompressed. Those of a JPEG file only at 100 % and more (its pixels are not compressed a second time there), and
+// not the first one of a view that is being waited for (`quick`: a JPEG is here sooner, the exact tile follows).
+// `keepView`: the view of a locked viewport, a JPEG that the backend also keeps on disk (vp=1) for a quick next opening.
+function tileRegionUrl(info: HybridInfo, x0: number, y0: number, x1: number, y1: number, outW: number, keepView = false, quick = false): string {
   const version = info.meta?.version ?? props.fileVersion;
-  const base = (!keepView && isExactPicture(info.path) && getFullPictureUrl(info.path, version))
+  const lossless = !keepView && (isExactPicture(info.path) || (!quick && outW >= x1 - x0));
+  const base = (lossless && getFullPictureUrl(info.path, version))
     || getPreviewUrl(info.meta?.id ?? props.fileId, info.path, false, version);
   if (!base) return '';
   const sharp = tileSharpness();
@@ -1460,7 +1462,7 @@ function prefetchTileAround(u: number, v: number, pressed: { x: number; y: numbe
     const view = { x0: vx, y0: vy, x1: vx + vw, y1: vy + vh };
     const busy = tilePreBusyRegion;
     if ((tilePre?.path === info.path && tileHolds(tilePre, view)) || (busy?.path === info.path && tileHolds(busy, view))) return;
-    prepareTileRegion(info, vx, vy, vw, vh)?.then(() => {
+    prepareTileRegion(info, vx, vy, vw, vh, true)?.then(() => {
       if (imageFilePath.value[activeImage.value] === info.path) prepareTileRegion(info, x0, y0, w, h);
     });
     return;
@@ -1468,10 +1470,10 @@ function prefetchTileAround(u: number, v: number, pressed: { x: number; y: numbe
   prepareTileRegion(info, x0, y0, w, h);
 }
 
-function prepareTileRegion(info: HybridInfo, x0: number, y0: number, w: number, h: number): Promise<void> | null {
+function prepareTileRegion(info: HybridInfo, x0: number, y0: number, w: number, h: number, quick = false): Promise<void> | null {
   const key = `${info.path}|${x0},${y0},${w},${h}`;
   if (tilePreBusyKey === key) return tilePrePromise;
-  const src = tileRegionUrl(info, x0, y0, x0 + w, y0 + h, w);
+  const src = tileRegionUrl(info, x0, y0, x0 + w, y0 + h, w, false, quick);
   if (!src) return null;
   const region: TileOverlay = { path: info.path, src, x0, y0, x1: x0 + w, y1: y0 + h, outW: w };
   tilePreBusyKey = key;
@@ -1485,6 +1487,8 @@ function prepareTileRegion(info: HybridInfo, x0: number, y0: number, w: number, 
     noteTileTiming('ahead', startedAt, w, h, w, w);
     tilePre = region;
     tilePreImg = img;
+    // The exact region in place of a quick tile that is on screen meanwhile.
+    if (tileOverlay.value && !isFullPictureUrl(tileOverlay.value.src) && isFullPictureUrl(src)) useTilePrefetched();
   }).catch(() => {}).finally(() => {
     if (tilePreBusyKey === key) { tilePreBusyKey = ''; tilePreBusyRegion = null; }
     if (tilePrePromise === promise) tilePrePromise = null;
@@ -1503,7 +1507,8 @@ function useTilePrefetched(): boolean {
   // On screen already: it stays only while it fits the view. (After a return from 100 % to a zoomed or locked view it used to
   // stay, shrunk by the browser: broken thin lines, and no tile outside of it.)
   if (tileOverlay.value?.src === o.src && tileCovers(req)) return true;
-  if (tileCovers(req)) return false; // the overlay on screen already does the job
+  // The overlay on screen already does the job (but an exact region replaces a quick JPEG).
+  if (tileCovers(req) && (isFullPictureUrl(tileOverlay.value!.src) || !isFullPictureUrl(o.src))) return false;
   if (req.vx0 < o.x0 || req.vy0 < o.y0 || req.vx1 > o.x1 || req.vy1 > o.y1) return false;
   if (!tileDensityMatches(o.outW / (o.x1 - o.x0), req.outW / (req.x1 - req.x0))) return false;
   tileOverlay.value = o;
@@ -1661,7 +1666,7 @@ async function runTileOverlay() {
   tileBusy = true;
   const seq = ++tileSeq;
   const fetchTile = async (r: Exclude<ReturnType<typeof computeTileRequest>, 'hide'>, kind: string, keepView = false) => {
-    const src = tileRegionUrl(info, r.x0, r.y0, r.x1, r.y1, r.outW, keepView);
+    const src = tileRegionUrl(info, r.x0, r.y0, r.x1, r.y1, r.outW, keepView, kind === 'view');
     if (!src) return;
     const startedAt = performance.now();
     const img = new Image();

@@ -4328,6 +4328,19 @@ mod bmp_preview_tests {
         let rough = tauri::async_runtime::block_on(full_resolution_picture(&big_name, Some(1600))).unwrap();
         assert_eq!(image::load_from_memory(&rough).unwrap().into_rgb8().dimensions(), (1367, 367));
         std::fs::remove_file(&big).unwrap();
+        // A tile of a big JPEG: its decoded pixels, not compressed again. (Another decoder may round differently.)
+        let jpeg = path.with_extension("big.jpg");
+        let photo = RgbImage::from_fn(4100, 3000, |x, y| image::Rgb([(x / 20) as u8, (y / 13) as u8, ((x + y) / 30) as u8]));
+        std::fs::write(&jpeg, crate::t_jpeg::encode_rgb8_ex(&photo, 90, true).unwrap()).unwrap();
+        let opts = FitOpts { sharp: 0, filter: 0, disk: false, hq: true, exact: true };
+        let data = tauri::async_runtime::block_on(get_region_preview(jpeg.to_str().unwrap(), (1000, 200, 1801, 700), 801, opts)).unwrap();
+        assert!(data.starts_with(b"BM"));
+        let pixels = image::load_from_memory(&data).unwrap().into_rgb8();
+        let decoded = image::open(&jpeg).unwrap().into_rgb8();
+        let part = image::imageops::crop_imm(&decoded, 1000, 200, 801, 500).to_image();
+        assert_eq!(pixels.dimensions(), part.dimensions());
+        assert!(pixels.as_raw().iter().zip(part.as_raw()).all(|(a, b)| a.abs_diff(*b) <= 3));
+        std::fs::remove_file(&jpeg).unwrap();
         // A small PNG is the file itself.
         let small = path.with_extension("png");
         rgb.save(&small).unwrap();

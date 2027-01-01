@@ -143,7 +143,7 @@ async fn viewer_picture(path: &str, query: &str) -> Option<Vec<u8>> {
         sharp: number("sharp").unwrap_or(0),
         filter: number("filter").unwrap_or(0),
         disk: false,
-        hq: true,
+        hq: param("hq") == Some("1"),
         exact: true,
     };
     crate::t_image::get_region_preview(path, (x0, y0, x1, y1), tone.map_or(out, |edge| out.min(edge)), opts).await
