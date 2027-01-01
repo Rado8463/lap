@@ -276,7 +276,7 @@ import { config, libConfig } from '@/common/config';
 import { zoomLocked } from '@/common/zoomLock';
 import { standaloneViewer, standaloneMark, standaloneImageShown } from '@/common/standalone';
 import { launchImageSrc } from '@/common/standalonePreload';
-import { fitEdge, fitQuery, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
+import { BMP_PREVIEW_MAX_PIXELS, fitEdge, fitQuery, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
 import { normalizePanMode, PAN_FREE, PAN_VERTICAL } from '@/common/panBeyondEdges';
 import { followViewport } from '@/common/viewportFollow';
 import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, formatZoomPercent, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
@@ -1002,7 +1002,7 @@ function waitForNextPaint() {
   });
 }
 
-// Big lossless PNGs are decoded by the backend (Rust) and served as a full-resolution JPEG,
+// Big lossless PNGs are decoded by the backend (Rust) and served in full resolution without compression (BMP),
 // which WebView2 displays far faster than a 50-megapixel PNG.
 // From how many megapixels (setting, 4 by default; the backend uses the same value).
 const backendPngMinPixels = () => Math.max(0.5, Number(config.settings.pngBackendMinMp) || 4) * 1_000_000;
@@ -1821,19 +1821,28 @@ function formatInfoTipSize(bytes: number): string {
   return `${i === 0 ? value.toFixed(0) : value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units[i]}`;
 }
 
-// The photo is shown as a full-resolution JPEG made by the app (big PNG / BMP, TIFF, PSD, HEIC ...), not as the file itself.
+// The photo is shown as a full-resolution picture made by the app (big PNG / BMP, TIFF, PSD, HEIC ...), not as the file itself.
 // (A scaled-down hybrid preview is the PREVIEW flag instead.)
-function shownAsAppJpeg(index: number): boolean {
+function shownAsAppPicture(index: number): boolean {
   const src = imageSrc.value[index] || '';
   const ext = getFileExtension(imageFilePath.value[index] || '').toLowerCase();
   return /^(http:\/\/preview\.localhost|preview:\/\/localhost)\//.test(src) && !/[?&]fit=/.test(src) && !['jpg', 'jpeg', 'jpe'].includes(ext);
 }
 
+// ... and it is not exact: a JPEG. (PNG, BMP, TIFF, PSD up to a certain size come uncompressed, pixel for pixel.)
+function shownAsAppJpeg(index: number): boolean {
+  if (!shownAsAppPicture(index)) return false;
+  const ext = getFileExtension(imageFilePath.value[index] || '').toLowerCase();
+  if (!['png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(ext)) return true;
+  const { width, height } = imageNaturalSize.value[index];
+  return width * height > BMP_PREVIEW_MAX_PIXELS;
+}
+
 // JPEG qualities of the backend (PNG_VIEWER_JPEG_QUALITY and FIT_PREVIEW_JPEG_QUALITY in t_image.rs): keep them in step.
 const JPEG_QUALITY_FULL = 97;
 const JPEG_QUALITY_FIT = 92;
-// What JPEG is on screen: a tile or the fit preview of the backend (q92), a full-resolution JPEG made by the app (q97 for
-// PNG, BMP, TIFF, PSD), or '' when the file itself is shown.
+// What is on screen: a tile or the fit preview of the backend (JPEG q92), a full-resolution picture made by the app
+// (uncompressed or JPEG q97 for PNG, BMP, TIFF, PSD), or '' when the file itself is shown.
 function jpegInfoText(index: number): string {
   const path = imageFilePath.value[index];
   const tile = tileOverlay.value;
@@ -1841,7 +1850,8 @@ function jpegInfoText(index: number): string {
   if (tile && tile.path === path) return `tile JPEG q${tile.outW >= tile.x1 - tile.x0 ? JPEG_QUALITY_FULL : JPEG_QUALITY_FIT}`;
   const info = hybridSlot.value[index];
   if (info && info.path === path && !(info.fullSrc && imageSrc.value[index] === info.fullSrc)) return `preview JPEG q${JPEG_QUALITY_FIT}`;
-  if (!shownAsAppJpeg(index)) return '';
+  if (!shownAsAppPicture(index)) return '';
+  if (!shownAsAppJpeg(index)) return 'full-res BMP (lossless)';
   const ext = getFileExtension(path || '').toLowerCase();
   return ['png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(ext) ? `full-res JPEG q${JPEG_QUALITY_FULL}` : 'JPEG (made by the app)';
 }

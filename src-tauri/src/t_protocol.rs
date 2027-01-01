@@ -70,10 +70,12 @@ fn detect_isobmff_mime(data: &[u8]) -> &'static str {
 }
 
 fn image_response(data: Vec<u8>) -> http::Response<Vec<u8>> {
+    // An uncompressed preview is made again in a few milliseconds: the browser need not write it to its disk cache.
+    let cache = if crate::t_image::is_bmp_preview(&data) { "no-store" } else { "max-age=31536000, immutable" };
     http::Response::builder()
         .status(http::StatusCode::OK)
         .header(http::header::CONTENT_TYPE, detect_image_mime(&data))
-        .header(http::header::CACHE_CONTROL, "max-age=31536000, immutable")
+        .header(http::header::CACHE_CONTROL, cache)
         .header(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(http::header::ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS")
         .header(http::header::ACCESS_CONTROL_ALLOW_HEADERS, "*")

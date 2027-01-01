@@ -4,6 +4,8 @@ import { getFileExtension } from '@/common/utils';
 
 // Photos from this size on are shown as a screen-sized preview made by the backend (the original only when zoomed in).
 export const HYBRID_MIN_PIXELS = 12_000_000;
+// Full-resolution previews up to this size are uncompressed (BMP), bigger ones are JPEGs (`BMP_PREVIEW_MAX_PIXELS` in t_image.rs).
+export const BMP_PREVIEW_MAX_PIXELS = 64_000_000;
 const HYBRID_EXTENSIONS = ['jpg', 'jpeg', 'jpe', 'png', 'bmp', 'tif', 'tiff', 'psd', 'psb'];
 
 export function isHybridPhoto(filePath: string, width: number, height: number): boolean {

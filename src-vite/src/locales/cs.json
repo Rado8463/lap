@@ -2179,7 +2179,7 @@
       "png_backend_min_mp": "Rychlé zobrazení PNG / BMP od",
       "png_backend_min_mp_hint": "Od kolika megapixelů aplikace PNG nebo BMP dekóduje sama a zobrazí jako JPEG (výchozí 4; 3840×2160 je 8,3). Nižší hodnota urychlí otevírání a přepínání menších souborů, ale nejsou bit-přesné a průhlednost se změní na vaši barvu průhlednosti.",
       "png_backend_preview": "Rychlé zobrazení velkých PNG",
-      "png_backend_preview_hint": "Velká bezeztrátová PNG (12+ megapixelů) aplikace dekóduje sama a zobrazí jako JPEG ve plném rozlišení s vysokou kvalitou. Otevírání i přepínání je mnohem rychlejší, ale při 100% zoomu to není bit-přesné. Průhledné oblasti dostanou vaši barvu průhlednosti. PNG s jiným než sRGB profilem se vždy zobrazí beze změny.",
+      "png_backend_preview_hint": "Velká bezeztrátová PNG (12+ megapixelů) aplikace dekóduje sama a zobrazí v plném rozlišení bez komprese (nad 64 megapixelů jako JPEG s vysokou kvalitou). Otevírání i přepínání je mnohem rychlejší. Průhledné oblasti dostanou vaši barvu průhlednosti. PNG s jiným než sRGB profilem se vždy zobrazí beze změny.",
       "pan_beyond_edges": "Povolit posun přiblížené fotky přes okraje obrazovky",
       "pan_beyond_edges_hint": "Přiblíženou fotku lze posunout tak, aby její okraj byl uvnitř obrazovky a zůstalo prázdné místo. Jen svisle: nahoru a dolů; Volný: všemi směry. Klávesa X přepíná režimy.",
       "stage_before_show": "Počkat na velké fotky před zobrazením",

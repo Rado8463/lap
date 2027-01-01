@@ -1435,8 +1435,7 @@ fn psd_viewer_full_jpeg(file_path: &str) -> Result<Vec<u8>, String> {
     let rgb = psd_decode_shared(file_path)?;
     let (w, h) = rgb.dimensions();
     if w.max(h) <= PSD_VIEWER_MAX_DIMENSION {
-        // Same quality as the PNG/TIFF full-resolution previews (q97, 4:4:4), no thumbnail encoding.
-        return crate::t_jpeg::encode_rgb8_ex(&rgb, PNG_VIEWER_JPEG_QUALITY, true);
+        return full_resolution_bytes(&rgb);
     }
     resize_rgb_image_to_jpeg((*rgb).clone(), PSD_VIEWER_MAX_DIMENSION)
 }
@@ -1459,7 +1458,11 @@ pub fn set_png_backend_min_pixels(pixels: u64) {
 fn png_backend_min_pixels() -> u64 {
     PNG_BACKEND_MIN_PIXELS.load(std::sync::atomic::Ordering::Relaxed)
 }
-/// JPEG quality for those previews (4:4:4, so only barely distinguishable from the PNG).
+/// Full-resolution previews up to this size go to the browser as an uncompressed BMP: exact pixels, and both making and
+/// reading it is much faster than a high-quality JPEG. Bigger ones stay JPEG, they would be hundreds of MB.
+/// (`BMP_PREVIEW_MAX_PIXELS` in hybridPreview.ts: keep them in step.)
+const BMP_PREVIEW_MAX_PIXELS: u64 = 64_000_000;
+/// JPEG quality of the bigger ones and of the 1:1 tiles (4:4:4, so only barely distinguishable from the original).
 const PNG_VIEWER_JPEG_QUALITY: u8 = 97;
 /// JPEG quality of the screen-sized "fit" previews.
 const FIT_PREVIEW_JPEG_QUALITY: u8 = 92;
@@ -1469,6 +1472,58 @@ static PNG_ALPHA_BG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 
 pub fn set_png_alpha_background(rgb: u32) {
     PNG_ALPHA_BG.store(rgb & 0xffffff, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A full-resolution picture in the form in which the browser gets it.
+fn full_resolution_bytes(rgb: &RgbImage) -> Result<Vec<u8>, String> {
+    if rgb.width() as u64 * rgb.height() as u64 <= BMP_PREVIEW_MAX_PIXELS {
+        return Ok(bmp_from_rgb(rgb));
+    }
+    crate::t_jpeg::encode_rgb8_ex(rgb, PNG_VIEWER_JPEG_QUALITY, true)
+}
+
+/// Previews made without compression: cheap to make again from the decoded picture (`VIEWER_RGB_CACHE`), too big to be
+/// kept a second time.
+pub(crate) fn is_bmp_preview(data: &[u8]) -> bool {
+    data.starts_with(b"BM")
+}
+
+/// Uncompressed 24-bit BMP, rows from the top down (so they can be written as they come), made on all cores.
+fn bmp_from_rgb(rgb: &RgbImage) -> Vec<u8> {
+    const HEADER: usize = 54;
+    let (w, h) = (rgb.width() as usize, rgb.height() as usize);
+    let stride = (w * 3).next_multiple_of(4);
+    let size = HEADER + stride * h;
+    let mut out = vec![0u8; size];
+    out[..2].copy_from_slice(b"BM");
+    for (at, value) in [
+        (2, size as u32),
+        (10, HEADER as u32), // where the pixels start
+        (14, 40),            // size of the second header
+        (18, w as u32),
+        (22, (-(h as i32)) as u32), // negative: from the top down
+        (26, 1 | 24 << 16),         // one plane, 24 bits
+        (34, (stride * h) as u32),
+    ] {
+        out[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    if w == 0 || h == 0 {
+        return out;
+    }
+    let rows_per = rows_per_thread(rgb.height());
+    std::thread::scope(|scope| {
+        for (src, dst) in rgb.as_raw().chunks(rows_per * w * 3).zip(out[HEADER..].chunks_mut(rows_per * stride)) {
+            scope.spawn(move || {
+                yield_to_startup();
+                for (src, dst) in src.chunks_exact(w * 3).zip(dst.chunks_exact_mut(stride)) {
+                    for (s, d) in src.chunks_exact(3).zip(dst.chunks_exact_mut(3)) {
+                        d.copy_from_slice(&[s[2], s[1], s[0]]);
+                    }
+                }
+            });
+        }
+    });
+    out
 }
 
 /// True for big sRGB-like PNGs (with or without transparency), where a JPEG preview is a good stand-in.
@@ -1690,8 +1745,8 @@ fn yield_to_startup() {
 }
 
 /// Standalone viewer: decode the opened picture right at process start, while the window is
-/// created. A big PNG/BMP/TIFF is decoded into the shared RGB cache and a small TIFF is turned into
-/// its viewer JPEG; the preview that is requested later reuses the result. True when something ran.
+/// created. A TIFF or a big PNG/BMP is decoded into the shared RGB cache; the preview that is requested later
+/// reuses the result. True when something ran.
 pub fn prewarm_decode(file_path: &str) -> bool {
     EARLY_DECODE.store(true, std::sync::atomic::Ordering::Relaxed);
     yield_to_startup();
@@ -1742,10 +1797,7 @@ fn prewarm_decode_inner(file_path: &str) -> bool {
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
     if ext == "tif" || ext == "tiff" {
-        if is_big_by_header(file_path) {
-            return tiff_decode_shared(file_path).is_ok();
-        }
-        return tauri::async_runtime::block_on(tiff_viewer_preview(file_path)).is_some();
+        return tiff_decode_shared(file_path).is_ok();
     }
     if is_large_opaque_png(file_path) || is_large_bmp(file_path) {
         let _ = png_decode_shared(file_path);
@@ -1756,7 +1808,7 @@ fn prewarm_decode_inner(file_path: &str) -> bool {
 
 fn png_viewer_jpeg(file_path: &str) -> Result<Vec<u8>, String> {
     let rgb = png_decode_shared(file_path)?;
-    crate::t_jpeg::encode_rgb8_ex(&rgb, PNG_VIEWER_JPEG_QUALITY, true)
+    full_resolution_bytes(&rgb)
 }
 
 /// Converts to RGB8; transparent pixels are blended over the viewer's transparency colour.
@@ -1990,7 +2042,7 @@ fn tiff_decode_shared(file_path: &str) -> Result<std::sync::Arc<RgbImage>, Strin
 
 fn tiff_viewer_jpeg(file_path: &str) -> Result<Vec<u8>, String> {
     let rgb = tiff_decode_shared(file_path)?;
-    crate::t_jpeg::encode_rgb8_ex(&rgb, PNG_VIEWER_JPEG_QUALITY, true)
+    full_resolution_bytes(&rgb)
 }
 
 fn tiff_fit_jpeg(file_path: &str, max_edge: u32, opts: FitOpts) -> Result<Vec<u8>, String> {
@@ -3259,7 +3311,7 @@ where
         }
         prune_fit_disk_cache();
     }
-    if let Some((mtime, len)) = key {
+    if let Some((mtime, len)) = key.filter(|_| !is_bmp_preview(&data)) {
         if let Ok(mut cache) = PSD_PREVIEW_CACHE.lock() {
             cache.retain(|(p, _, _, _)| p != file_path);
             cache.push((file_path.to_string(), mtime, len, std::sync::Arc::new(data.clone())));
@@ -3893,12 +3945,16 @@ pub fn get_cached_preview_bytes(path: &str, options: RawDisplayOptions) -> Optio
             return Some(entry.3 .0.clone());
         }
     }
-    FILE_IMAGE_RESULT_CACHE
-        .lock()
-        .ok()?
-        .entries
-        .get(path)
-        .map(|entry| entry.data.clone())
+    if let Some(data) = FILE_IMAGE_RESULT_CACHE.lock().ok()?.entries.get(path).map(|entry| entry.data.clone()) {
+        return Some(data);
+    }
+    // The uncompressed previews are kept only as decoded pictures.
+    let picture = {
+        let cache = VIEWER_RGB_CACHE.lock().ok()?;
+        let of_this_file = |id: &str| id.strip_prefix(path).is_some_and(|rest| rest.starts_with('\u{0}'));
+        cache.iter().rev().find(|(id, ..)| of_this_file(id)).map(|entry| entry.3.clone())?
+    };
+    full_resolution_bytes(&picture).ok()
 }
 
 fn get_file_signature(file_path: &str) -> Result<(u64, u128), String> {
@@ -3990,7 +4046,7 @@ pub async fn get_file_image_bytes_cached(
             .map_err(|e| format!("Failed to read the image: {}", e))?
     };
 
-    if let Some(signature) = cache_signature {
+    if let Some(signature) = cache_signature.filter(|_| !is_bmp_preview(&image_data)) {
         if let Ok(mut cache) = FILE_IMAGE_RESULT_CACHE.lock() {
             cache.insert(
                 file_path.to_string(),
@@ -4147,6 +4203,56 @@ pub async fn get_raw_preview_cached(path: &str, options: RawDisplayOptions, full
         while cache.len() > 8 { cache.pop_front(); }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod bmp_preview_tests {
+    use super::*;
+
+    #[test]
+    fn a_bmp_preview_has_exactly_the_pixels_of_the_picture() {
+        // Widths with every possible padding, more and fewer rows than threads.
+        for (w, h) in [(1, 1), (2, 3), (3, 2), (5, 70), (640, 333), (1023, 41)] {
+            let rgb = RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 7) as u8, (y * 5) as u8, (x ^ y) as u8]));
+            let data = full_resolution_bytes(&rgb).unwrap();
+            assert!(is_bmp_preview(&data) && crate::t_protocol::detect_image_mime(&data) == "image/bmp");
+            assert_eq!(data.len() as u32, u32::from_le_bytes(data[2..6].try_into().unwrap()));
+            assert!(image::load_from_memory(&data).unwrap().into_rgb8() == rgb, "{w} x {h}");
+        }
+    }
+
+    #[test]
+    fn a_tiff_is_shown_lossless_and_kept_only_as_pixels() {
+        let path = std::env::temp_dir().join(format!("lap-bmp-preview-{}.tif", std::process::id()));
+        let rgb = RgbImage::from_fn(301, 200, |x, y| image::Rgb([x as u8, y as u8, (x * y) as u8]));
+        rgb.save(&path).unwrap();
+        let name = path.to_str().unwrap();
+        let options = RawDisplayOptions::default();
+        let shown = tauri::async_runtime::block_on(get_file_image_bytes_cached(name, options)).unwrap();
+        assert!(image::load_from_memory(&shown).unwrap().into_rgb8() == rgb);
+        assert!(!FILE_IMAGE_RESULT_CACHE.lock().unwrap().entries.contains_key(name));
+        std::fs::remove_file(&path).unwrap();
+        // The drive has gone: what was shown can still be shown.
+        assert_eq!(get_cached_preview_bytes(name, options), Some(shown));
+        assert!(get_cached_preview_bytes(&name[..name.len() - 1], options).is_none());
+    }
+
+    /// `cargo test bmp_bench -- --ignored --nocapture`: time to make the preview of a noisy picture, JPEG and BMP.
+    #[test]
+    #[ignore]
+    fn bmp_bench() {
+        for (w, h) in [(3840u32, 1600u32), (8192, 5464)] {
+            let mut seed = 1u32;
+            let rgb = RgbImage::from_fn(w, h, |x, y| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 28) as u8;
+                image::Rgb([(x / 20) as u8 ^ noise, (y / 9) as u8 ^ noise, ((x + y) / 31) as u8 ^ noise])
+            });
+            let time = |f: &dyn Fn() -> usize| (0..4).map(|_| { let t = std::time::Instant::now(); let n = f(); (t.elapsed().as_millis(), n / 1_000_000) }).min().unwrap();
+            println!("BENCH {w} x {h}: JPEG 97 {:?}, BMP {:?} (ms, MB)",
+                time(&|| crate::t_jpeg::encode_rgb8_ex(&rgb, 97, true).unwrap().len()), time(&|| bmp_from_rgb(&rgb).len()));
+        }
+    }
 }
 
 #[cfg(test)]
