@@ -105,6 +105,7 @@ pub fn init_from_args() {
     set_start(Instant::now());
     let data_dir = data_dir_of(std::process::id());
     let standby = std::env::args_os().skip(1).any(|a| a == crate::t_standby::ARGUMENT);
+    let mut not_handed_over = String::new();
     let target = if standby {
         None
     } else {
@@ -120,8 +121,9 @@ pub fn init_from_args() {
         let canonical = strip_verbatim(&canonical);
         let Some(target) = resolve(&canonical, grid, &data_dir) else { return };
         // A viewer that waits with everything prepared opens it much sooner.
-        if crate::t_standby::hand_over(&canonical, grid) {
-            std::process::exit(0);
+        match crate::t_standby::hand_over(&canonical, grid) {
+            Ok(()) => std::process::exit(0),
+            Err(reason) => not_handed_over = reason,
         }
         Some(target)
     };
@@ -154,6 +156,9 @@ pub fn init_from_args() {
     let _ = std::fs::write(log_path(), "");
     if let Some(age) = process_age_ms() {
         mark(&format!("rust: (process was created {age:.0} ms before main() started - not counted in the times below)"));
+    }
+    if !not_handed_over.is_empty() {
+        mark(&format!("rust: no prepared viewer: {not_handed_over}"));
     }
     mark("rust: args parsed, temp profile created");
     // The list of thumbnails is what this process is for: three quarters of the processor may work on it

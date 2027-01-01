@@ -9,7 +9,7 @@
 //! - The hidden viewer reads its standard input: a line is a photo to open, the end means that the big Lap is gone (or
 //!   the setting was turned off) and it ends as well. So nothing stays behind, not even after a crash.
 //!
-//! Protocol, one line each: request (JSON) -> process id of the viewer or 0 -> "go" -> "ok" or "no". The process id lets
+//! Protocol, one line each: request (JSON) -> process id of the viewer, or "0" and why not -> "go" -> "ok" or "no". The process id lets
 //! the asking process, which was just started by the user, pass on the right to come to the foreground.
 
 #![cfg_attr(not(windows), allow(dead_code))] // the named pipe exists only on Windows
@@ -43,8 +43,8 @@ const UNDECIDED: u8 = 0;
 const COMMITTED: u8 = 1;
 const GIVEN_UP: u8 = 2;
 
-/// The conversation from the side that asks. True: the photo is being opened by the prepared viewer.
-fn ask<S: Read + Write>(stream: S, request: &str, decision: &AtomicU8, allow_foreground: impl Fn(u32)) -> bool {
+/// The conversation from the side that asks. Ok: the photo is being opened by the prepared viewer; else why not.
+fn ask<S: Read + Write>(stream: S, request: &str, decision: &AtomicU8, allow_foreground: impl Fn(u32)) -> Result<(), String> {
     let mut stream = BufReader::new(stream);
     let say = |stream: &mut BufReader<S>, text: &str| {
         stream.get_mut().write_all(format!("{text}\n").as_bytes()).and_then(|_| stream.get_mut().flush()).is_ok()
@@ -54,21 +54,27 @@ fn ask<S: Read + Write>(stream: S, request: &str, decision: &AtomicU8, allow_for
         stream.read_line(&mut line).ok().map(|_| line.trim().to_string())
     };
     if !say(&mut stream, request) {
-        return false;
+        return Err("the request could not be sent".to_string());
     }
-    let Some(viewer) = hear(&mut stream).and_then(|line| line.parse::<u32>().ok()).filter(|pid| *pid != 0) else {
-        return false;
+    let answer = hear(&mut stream).filter(|line| !line.is_empty()).ok_or("no answer")?;
+    let (viewer, reason) = answer.split_once(' ').unwrap_or((answer.as_str(), "none is ready"));
+    let Some(viewer) = viewer.parse::<u32>().ok().filter(|pid| *pid != 0) else {
+        return Err(reason.to_string());
     };
     allow_foreground(viewer);
     // From here on the photo is opened over there. Not when this process has just decided to open it itself.
     if decision.compare_exchange(UNDECIDED, COMMITTED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return false;
+        return Err("too late".to_string());
     }
-    say(&mut stream, "go") && hear(&mut stream).as_deref() == Some("ok")
+    if say(&mut stream, "go") && hear(&mut stream).as_deref() == Some("ok") {
+        Ok(())
+    } else {
+        Err("it did not take the photo".to_string())
+    }
 }
 
 /// `ask` with a time limit: a big Lap that hangs must not keep the photo closed.
-fn ask_in_time<S: Read + Write + Send + 'static>(stream: S, request: String, limit: Duration, allow: fn(u32)) -> bool {
+fn ask_in_time<S: Read + Write + Send + 'static>(stream: S, request: String, limit: Duration, allow: fn(u32)) -> Result<(), String> {
     use std::sync::{Arc, mpsc};
     let decision = Arc::new(AtomicU8::new(UNDECIDED));
     let (sender, receiver) = mpsc::channel();
@@ -76,21 +82,26 @@ fn ask_in_time<S: Read + Write + Send + 'static>(stream: S, request: String, lim
     std::thread::spawn(move || {
         let _ = sender.send(ask(stream, &request, &shared, allow));
     });
+    let late = || Err("no answer in time".to_string());
     match receiver.recv_timeout(limit) {
         Ok(answer) => answer,
-        Err(_) if decision.compare_exchange(UNDECIDED, GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_ok() => false,
+        Err(_) if decision.compare_exchange(UNDECIDED, GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_ok() => late(),
         // The request is on its way to the viewer: a little more patience instead of opening the photo twice.
-        Err(_) => receiver.recv_timeout(limit * 3).unwrap_or(false),
+        Err(_) => receiver.recv_timeout(limit * 3).unwrap_or_else(|_| late()),
     }
 }
 
-/// Gives the photo (or folder, archive) to a prepared viewer. False: there is none, open it here.
+/// Gives the photo (or folder, archive) to a prepared viewer. Err: open it here (and why, for the start-up log).
 #[cfg(windows)]
-pub fn hand_over(path: &Path, grid: bool) -> bool {
+pub fn hand_over(path: &Path, grid: bool) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
-    let Ok(pipe) = std::fs::OpenOptions::new().read(true).write(true).open(pipe_name()) else { return false };
+    let pipe = std::fs::OpenOptions::new().read(true).write(true).open(pipe_name()).map_err(|error| match error.raw_os_error() {
+        Some(2) => "Lap is not running or the setting is off".to_string(), // no such pipe
+        Some(231) => "another photo is just being handed over".to_string(),
+        _ => error.to_string(),
+    })?;
     let request = Request { path: path.to_string_lossy().to_string(), grid, started_ms: now_ms() };
-    let Ok(request) = serde_json::to_string(&request) else { return false };
+    let request = serde_json::to_string(&request).map_err(|error| error.to_string())?;
     ask_in_time(pipe, request, ANSWER_WITHIN, |viewer| {
         // SAFETY: a plain system call with a process id.
         let _ = unsafe { AllowSetForegroundWindow(viewer) };
@@ -98,8 +109,8 @@ pub fn hand_over(path: &Path, grid: bool) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn hand_over(_path: &Path, _grid: bool) -> bool {
-    false
+pub fn hand_over(_path: &Path, _grid: bool) -> Result<(), String> {
+    Err("only on Windows".to_string())
 }
 
 pub fn now_ms() -> u64 {
@@ -175,14 +186,21 @@ impl Host {
         }
     }
 
-    /// Process id of the viewer that can take a photo now.
-    fn ready(&mut self) -> Option<u32> {
+    /// Process id of the viewer that can take a photo now, or why there is none.
+    fn ready(&mut self) -> Result<u32, String> {
         if !self.enabled {
-            return None;
+            return Err("the setting is off".to_string());
         }
-        let prepared = self.prepared.as_mut()?;
+        let Some(prepared) = self.prepared.as_mut() else {
+            return Err("the next one is not started yet".to_string());
+        };
+        match prepared.process.try_wait() {
+            Ok(None) => {}
+            Ok(Some(status)) => return Err(format!("it ended by itself ({status})")),
+            Err(error) => return Err(error.to_string()),
+        }
         let id = prepared.process.id();
-        (matches!(prepared.process.try_wait(), Ok(None)) && ready_file(id).exists()).then_some(id)
+        if ready_file(id).exists() { Ok(id) } else { Err("it is still being prepared".to_string()) }
     }
 
     /// Passes the request on; the viewer belongs to the user from now on.
@@ -195,18 +213,22 @@ impl Host {
 /// The conversation from the side of the big Lap. True: a viewer was given away.
 async fn answer<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
-    ready: impl FnOnce() -> Option<u32>,
+    ready: impl FnOnce() -> Result<u32, String>,
     give: impl FnOnce(&str) -> bool,
 ) -> std::io::Result<bool> {
     let mut stream = tokio::io::BufReader::new(stream);
     let mut request = String::new();
     // Longer than any path.
     (&mut stream).take(256 * 1024).read_line(&mut request).await?;
-    let viewer = serde_json::from_str::<Request>(&request).ok().and_then(|_| ready());
-    stream.write_all(format!("{}\n", viewer.unwrap_or(0)).as_bytes()).await?;
+    let viewer = serde_json::from_str::<Request>(&request).map_err(|_| "the request was not understood".to_string()).and_then(|_| ready());
+    let reply = match &viewer {
+        Ok(id) => format!("{id}\n"),
+        Err(reason) => format!("0 {}\n", reason.replace(['\r', '\n'], " ")),
+    };
+    stream.write_all(reply.as_bytes()).await?;
     stream.flush().await?;
     let mut given = false;
-    if viewer.is_some() {
+    if viewer.is_ok() {
         let mut go = String::new();
         (&mut stream).take(16).read_line(&mut go).await?;
         if go.trim() == "go" {
@@ -231,20 +253,33 @@ fn prepare_after(pause: Duration) {
 fn listen() -> bool {
     use tokio::net::windows::named_pipe::ServerOptions;
     // Creating it needs the runtime of the caller.
-    let Ok(mut server) = ServerOptions::new().first_pipe_instance(true).create(pipe_name()) else {
+    let Ok(first) = ServerOptions::new().first_pipe_instance(true).create(pipe_name()) else {
         return false;
     };
     tauri::async_runtime::spawn(async move {
+        let mut server = Some(first);
         loop {
-            if server.connect().await.is_ok() {
-                let talk = answer(&mut server, || host().ready(), |request| host().give(request));
-                let _ = tokio::time::timeout(Duration::from_secs(3), talk).await;
-                // Does nothing when the viewer is still there.
-                prepare_after(NEXT_AFTER);
-            } else {
-                tokio::time::sleep(Duration::from_millis(200)).await;
+            // Every conversation gets a new pipe. One that is used again answers the next caller with the "closed" that
+            // was left in it by the previous one.
+            let pipe = match server.take() {
+                Some(pipe) => pipe,
+                None => match ServerOptions::new().create(pipe_name()) {
+                    Ok(pipe) => pipe,
+                    Err(_) => {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        continue;
+                    }
+                },
+            };
+            if pipe.connect().await.is_err() {
+                continue;
             }
-            let _ = server.disconnect();
+            // The next caller finds a pipe while this conversation is still ending.
+            server = ServerOptions::new().create(pipe_name()).ok();
+            let talk = answer(pipe, || host().ready(), |request| host().give(request));
+            let _ = tokio::time::timeout(Duration::from_secs(3), talk).await;
+            // Does nothing when the viewer is still there.
+            prepare_after(NEXT_AFTER);
         }
     });
     true
@@ -300,7 +335,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn talk(ready: Option<u32>, accepts: bool, answers: bool) -> (bool, Option<String>, u32) {
+    fn talk(ready: Result<u32, String>, accepts: bool, answers: bool) -> (Result<(), String>, Option<String>, u32) {
         static ALLOWED: AtomicU32 = AtomicU32::new(0);
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -315,8 +350,9 @@ mod tests {
             tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
                 let mut got = None;
                 let server = tokio::net::UnixStream::from_std(server).unwrap();
+                let expected = ready.is_ok() && accepts;
                 let given = answer(server, || ready, |text| { got = Some(text.to_string()); accepts }).await.unwrap();
-                assert_eq!(given, ready.is_some() && accepts);
+                assert_eq!(given, expected);
                 got
             })
         });
@@ -328,13 +364,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_photo_goes_to_the_prepared_viewer_or_is_opened_here() {
-        let (opened, got, allowed) = talk(Some(77), true, true);
-        assert!(opened && allowed == 77);
+        let (opened, got, allowed) = talk(Ok(77), true, true);
+        assert_eq!((opened, allowed), (Ok(()), 77));
         // The line that the viewer reads is the request itself.
         assert_eq!(next_request(got.unwrap().as_bytes()), Some(request()));
-        assert_eq!(talk(None, true, true), (false, None, 0)); // nothing prepared
-        assert!(!talk(Some(77), false, true).0); // the viewer has just died
-        assert_eq!(talk(Some(77), true, false), (false, None, 0)); // the big Lap hangs
+        // Nothing prepared: the reason comes along.
+        assert_eq!(talk(Err("still being prepared".into()), true, true), (Err("still being prepared".into()), None, 0));
+        assert!(talk(Ok(77), false, true).0.is_err()); // the viewer has just died
+        assert_eq!(talk(Ok(77), true, false), (Err("no answer in time".into()), None, 0)); // the big Lap hangs
     }
 
     #[test]
