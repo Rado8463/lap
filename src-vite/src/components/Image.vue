@@ -276,7 +276,7 @@ import { config, libConfig } from '@/common/config';
 import { zoomLocked } from '@/common/zoomLock';
 import { standaloneViewer, standaloneMark, standaloneImageShown } from '@/common/standalone';
 import { launchImageSrc } from '@/common/standalonePreload';
-import { BMP_PREVIEW_MAX_PIXELS, fitEdge, fitQuery, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
+import { BMP_PREVIEW_MAX_PIXELS, fitEdge, fitQuery, fullResolutionSrc, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
 import { normalizePanMode, PAN_FREE, PAN_VERTICAL } from '@/common/panBeyondEdges';
 import { followViewport } from '@/common/viewportFollow';
 import { parseLoadTimingFields, filterLoadTiming, parseInfoTipFields, formatZoomPercent, INFO_TIP_DEFAULT_LINE1, INFO_TIP_DEFAULT_LINE2, type InfoTipField } from '@/common/infoTip';
@@ -284,6 +284,7 @@ import { SIDEBAR, GESTURE_LOCK_THRESHOLD, HORIZONTAL_NAV_THRESHOLD, MOUSE_DRAG_N
 import {
   getAssetSrc,
   getPreviewUrl,
+  isFullPictureUrl,
   shouldUseBackendPreview,
   getFileExtension,
   getThumbUrl,
@@ -1826,6 +1827,7 @@ function formatInfoTipSize(bytes: number): string {
 function shownAsAppPicture(index: number): boolean {
   const src = imageSrc.value[index] || '';
   const ext = getFileExtension(imageFilePath.value[index] || '').toLowerCase();
+  if (isFullPictureUrl(src)) return true;
   return /^(http:\/\/preview\.localhost|preview:\/\/localhost)\//.test(src) && !/[?&]fit=/.test(src) && !['jpg', 'jpeg', 'jpe'].includes(ext);
 }
 
@@ -2102,12 +2104,7 @@ function loadImageResource(filePath?: string, meta?: { id?: number; version?: nu
     }
 
     if (usesBackendPreviewFor(filePath, Number(props.fileType || 0), meta)) {
-      src = getPreviewUrl(
-        meta?.id ?? props.fileId,
-        filePath,
-        false,
-        meta?.version ?? props.fileVersion,
-      );
+      src = fullResolutionSrc(Number(meta?.id ?? props.fileId) || 0, filePath, meta?.version ?? props.fileVersion);
       if (!src) {
         if (!full) preloadCache.delete(filePath);
         reject(new Error(`Failed to resolve RAW/TIFF preview source: ${filePath}`));
@@ -2268,8 +2265,8 @@ watch(() => config.settings.rasterWarm, (enabled) => {
 // appears complete instead of building up from a thin strip.
 async function stageForDisplay(loaded: LoadedImage, loadingId: number) {
   if (config.settings.stageBeforeShow === false) return;
-  // Backend-made JPEG previews decode quickly and never build up as a strip, so no staging needed.
-  if (/^(https?:\/\/preview\.localhost|preview:\/\/)/.test(loaded.src)) return;
+  // Pictures made by the backend decode quickly and never build up as a strip, so no staging needed.
+  if (isFullPictureUrl(loaded.src) || /^(https?:\/\/preview\.localhost|preview:\/\/)/.test(loaded.src)) return;
   if (!isWarmEligible(loaded)) return;
   const host = getRasterWarmHost();
   const cw = containerSize.value.width;
@@ -3005,12 +3002,7 @@ watch(displayThumbnailSrc, async (newThumbSrc) => {
   
   // We check if it's the full original image by checking the src. 
   // For backend preview, the full image src is from getPreviewUrl.
-  const fullImageSrc = getPreviewUrl(
-    props.fileId,
-    currentFilePath,
-    false,
-    props.fileVersion,
-  );
+  const fullImageSrc = fullResolutionSrc(Number(props.fileId) || 0, currentFilePath, props.fileVersion);
   const isCurrentlyShowingFullImage = imageSrc.value[activeIndex] === fullImageSrc;
   
   if (isCurrentlyShowingFullImage) return;

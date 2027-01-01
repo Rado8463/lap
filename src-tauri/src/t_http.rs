@@ -1,4 +1,4 @@
-//! Loopback HTTP transport for original images and Range-capable video playback.
+//! Loopback HTTP transport for original images, full-resolution pictures made by the app and Range-capable video playback.
 use once_cell::sync::OnceCell;
 use std::io::{self, SeekFrom};
 use tauri::Manager;
@@ -6,6 +6,8 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 static ORIGINAL_MEDIA_BASE_URL: OnceCell<String> = OnceCell::new();
+/// (`getFullPictureUrl` in utils.ts)
+const FULL_PICTURE: &str = "full/";
 
 pub fn init_original_media_server(app: &tauri::AppHandle) -> io::Result<()> {
     let runtime = tauri::async_runtime::handle();
@@ -141,8 +143,14 @@ async fn handle_connection(
         .split('?')
         .next()
         .unwrap_or_default();
-    let Some(encoded) = target.strip_prefix(route) else {
+    let Some(rest) = target.strip_prefix(route) else {
         return reject(&mut stream, "404 Not Found").await;
+    };
+    // `.../full/<file>`: not the file itself but its picture in full resolution (see `full_resolution_picture`).
+    // A file path is always encoded as one piece, so it never begins like this.
+    let (encoded, picture) = match rest.strip_prefix(FULL_PICTURE) {
+        Some(encoded) => (encoded, true),
+        None => (rest, false),
     };
     let origin = lines
         .clone()
@@ -202,6 +210,24 @@ async fn handle_connection(
         Ok(Err(status)) => return reject(&mut stream, status).await,
         Err(_) => return reject(&mut stream, "500 Internal Server Error").await,
     };
+    if picture {
+        drop(file);
+        let Ok(data) = crate::t_image::full_resolution_picture(&path).await else {
+            return reject(&mut stream, "404 Not Found").await;
+        };
+        let mut headers = cors;
+        headers.extend([
+            // Made again in milliseconds, and too big for the disk cache of the browser.
+            ("Cache-Control", "no-store".into()),
+            ("Content-Type", crate::t_protocol::detect_image_mime(&data).into()),
+            ("Content-Length", data.len().to_string()),
+        ]);
+        write_headers(&mut stream, "200 OK", &headers).await?;
+        if method != "HEAD" {
+            stream.write_all(&data).await?;
+        }
+        return Ok(());
+    }
     let file_size = file.metadata().await?.len();
     let range = lines.take_while(|line| !line.is_empty()).find_map(|line| {
         let (name, value) = line.split_once(':')?;
@@ -263,7 +289,7 @@ async fn handle_connection(
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn streams_full_files_and_ranges_only_with_the_route_and_scope() {
         let path = std::env::temp_dir().join(format!("Lap {} # 示例.mp4", uuid::Uuid::new_v4()));
         std::fs::write(&path, b"0123456789").unwrap();
@@ -387,6 +413,18 @@ mod tests {
         .await;
         assert!(headers.contains("Content-Type: image/png"));
         assert_eq!(body, image);
+
+        // The same address with "full/": the picture made by the app, with the same protection.
+        let tiff = path.with_extension("tif");
+        image::RgbImage::from_pixel(7, 5, image::Rgb([1, 2, 3])).save(&tiff).unwrap();
+        let encoded = percent_encoding::utf8_percent_encode(tiff.to_str().unwrap(), percent_encoding::NON_ALPHANUMERIC);
+        let target = format!("/media/test/full/{encoded}?v=3");
+        let (headers, body) = request(&target, "GET", "", Some(tiff.clone())).await;
+        assert!(headers.starts_with("HTTP/1.1 200") && headers.contains("Content-Type: image/bmp"));
+        assert_eq!(image::load_from_memory(&body).unwrap().into_rgb8().get_pixel(6, 4).0, [1, 2, 3]);
+        let (headers, _) = request(&target, "GET", "", None).await;
+        assert!(headers.starts_with("HTTP/1.1 403"));
+        std::fs::remove_file(tiff).unwrap();
 
         std::fs::remove_file(image_path).unwrap();
         std::fs::remove_file(path).unwrap();

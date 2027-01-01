@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getFileInfo } from '@/common/api';
 import { config } from '@/common/config';
-import { fitEdge, fitQuery, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
+import { fitEdge, fitQuery, fullResolutionSrc, getFfmpegBackedPreviewExtensions, isHybridPhoto, withQuery } from '@/common/hybridPreview';
 import { standaloneMark } from '@/common/standalone';
 import { getAssetSrc, getFileExtension, getPreviewUrl, shouldUseBackendPreview } from '@/common/utils';
 
@@ -24,9 +24,10 @@ export function preloadLaunchFile(launch: LaunchInfo, mediaServerReady: Promise<
   void getFfmpegBackedPreviewExtensions();   // the viewer needs the list before it loads a photo
   if (Number(launch.file_type) !== 1) return;
   if (usesPreview(launch)) {
-    id.then((fileId) => loadAhead(launch.file, previewSrc(launch, fileId))).catch(() => {});
+    Promise.all([id, mediaServerReady]).then(([fileId]) => loadAhead(launch.file, previewSrc(launch, fileId))).catch(() => {});
   } else {
-    void mediaServerReady.then(() => loadAhead(launch.file, getAssetSrc(launch.file, launch.modified_at)));
+    // (The media server gives a file out only after the registration has allowed its folder.)
+    Promise.all([id, mediaServerReady]).then(() => loadAhead(launch.file, getAssetSrc(launch.file, launch.modified_at))).catch(() => {});
   }
 }
 
@@ -79,8 +80,9 @@ function usesPreview({ file, file_type, width, height }: LaunchInfo): boolean {
 }
 
 function previewSrc({ file, modified_at, width, height }: LaunchInfo, fileId: number): string {
+  if (!isHybridPhoto(file, width, height)) return fullResolutionSrc(fileId, file, modified_at);
   const base = getPreviewUrl(fileId, file, false, modified_at);
-  if (!base || !isHybridPhoto(file, width, height)) return base;
+  if (!base) return '';
   const dpr = window.devicePixelRatio || 1;
   const edge = fitEdge(width, height, (window.screen?.width || 1920) * dpr, (window.screen?.height || 1080) * dpr);
   return withQuery(base, fitQuery(edge, config.settings.hybridDiskCache !== false, false));

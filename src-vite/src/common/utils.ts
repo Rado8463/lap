@@ -812,6 +812,17 @@ export function getAssetSrc(filePath: string, fileVersion = 0): string {
   return query ? `${assetUrl}?${query}` : assetUrl;
 }
 
+// Address of the whole picture of a file the browser does not show by itself (TIFF, PSD) or only slowly (big PNG, BMP):
+// uncompressed, made by the app. Through the local media server, because the preview protocol is too slow for that much data.
+export function getFullPictureUrl(filePath: string, fileVersion = 0): string {
+  const url = getAssetSrc(filePath, fileVersion);
+  return url ? `${originalMediaBaseUrl}full/${url.slice(originalMediaBaseUrl.length)}` : '';
+}
+
+export function isFullPictureUrl(src: string): boolean {
+  return !!originalMediaBaseUrl && src.startsWith(`${originalMediaBaseUrl}full/`);
+}
+
 // get country name from country code
 export function getCountryName(cc: string, lang: string = 'en'): string {
   if (!cc) return '';

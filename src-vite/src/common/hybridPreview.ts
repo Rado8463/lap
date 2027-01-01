@@ -1,6 +1,6 @@
 import { getFfmpegBackedImageExtensions } from '@/common/api';
 import { config } from '@/common/config';
-import { getFileExtension } from '@/common/utils';
+import { getFileExtension, getFullPictureUrl, getPreviewUrl } from '@/common/utils';
 
 // Photos from this size on are shown as a screen-sized preview made by the backend (the original only when zoomed in).
 export const HYBRID_MIN_PIXELS = 12_000_000;
@@ -44,4 +44,10 @@ export function getFfmpegBackedPreviewExtensions(): Promise<Set<string>> {
       .then((extensions: string[]) => new Set(extensions.map((extension) => extension.toLowerCase())));
   }
   return ffmpegBackedPreviewExtensions;
+}
+
+// Address of the full-resolution picture that the backend makes of a file.
+export function fullResolutionSrc(fileId: number, filePath: string, fileVersion: number): string {
+  const exact = ['png', 'bmp', 'tif', 'tiff', 'psd', 'psb'].includes(getFileExtension(filePath).toLowerCase());
+  return (exact && getFullPictureUrl(filePath, fileVersion)) || getPreviewUrl(fileId, filePath, false, fileVersion);
 }
