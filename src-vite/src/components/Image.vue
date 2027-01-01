@@ -1500,7 +1500,9 @@ function useTilePrefetched(): boolean {
   if (!o || o.path !== imageFilePath.value[slot]) return false;
   const req = computeTileRequest(slot);
   if (req === 'hide') return false;
-  if (tileOverlay.value?.src === o.src) return true;
+  // On screen already: it stays only while it fits the view. (After a return from 100 % to a zoomed or locked view it used to
+  // stay, shrunk by the browser: broken thin lines, and no tile outside of it.)
+  if (tileOverlay.value?.src === o.src && tileCovers(req)) return true;
   if (tileCovers(req)) return false; // the overlay on screen already does the job
   if (req.vx0 < o.x0 || req.vy0 < o.y0 || req.vx1 > o.x1 || req.vy1 > o.y1) return false;
   if (!tileDensityMatches(o.outW / (o.x1 - o.x0), req.outW / (req.x1 - req.x0))) return false;
