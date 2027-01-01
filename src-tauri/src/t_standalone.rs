@@ -357,10 +357,15 @@ fn set_start(start: Instant) {
 
 /// Startup timestamp (standalone viewer only): printed and appended to the log file.
 pub fn mark(stage: &str) {
+    mark_earlier(stage, 0);
+}
+
+/// The same for something that happened `ago_ms` ago.
+fn mark_earlier(stage: &str, ago_ms: u64) {
     if !is_active() || MARKS_OFF.with(|off| off.get()) {
         return;
     }
-    let ms = START.lock().ok().and_then(|start| *start).map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
+    let ms = START.lock().ok().and_then(|start| *start).map(|t| t.elapsed().as_secs_f64() * 1000.0 - ago_ms as f64).unwrap_or(0.0);
     let line = format!("{ms:8.1} ms  {stage}");
     println!("[standalone] {line}");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(log_path()) {
@@ -382,8 +387,10 @@ pub(crate) fn without_marks<T>(f: impl FnOnce() -> T) -> T {
 
 /// The frontend reports its own startup stages here, so they share the Rust time base.
 #[tauri::command]
-pub fn standalone_mark(stage: String) {
-    mark(&format!("js:   {stage}"));
+pub fn standalone_mark(stage: String, at: Option<u64>) {
+    // `at`: the clock of the page when it happened; the message itself waits while the window is busy.
+    let ago = at.map_or(0, |at| crate::t_standby::now_ms().saturating_sub(at)).min(10_000);
+    mark_earlier(&format!("js:   {stage}"), ago);
 }
 
 pub fn is_active() -> bool {

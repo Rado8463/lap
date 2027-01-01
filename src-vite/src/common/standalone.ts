@@ -31,7 +31,8 @@ export const standaloneImageShown = ref('');
 // Startup timestamp: Rust writes it with its own clock to %TEMP%\lap-standalone-startup.log.
 export function standaloneMark(stage: string) {
   if (!standaloneViewer.value) return;
-  void invoke('standalone_mark', { stage }).catch(() => {});
+  // (With the time of the event: a busy window delivers the message up to 0.1 s later.)
+  void invoke('standalone_mark', { stage, at: Date.now() }).catch(() => {});
 }
 
 // Settings the standalone viewer remembers between launches (`standalone-settings.json` in the Lap data folder).

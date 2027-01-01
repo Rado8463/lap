@@ -12,12 +12,15 @@ const FULL_PICTURE: &str = "full/";
 pub fn init_original_media_server(app: &tauri::AppHandle) -> io::Result<()> {
     let runtime = tauri::async_runtime::handle();
     let _runtime = runtime.inner().enter();
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-    listener.set_nonblocking(true)?;
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    // Connections take this over from the listening socket. Uncompressed pictures have tens of MB: with the small default
+    // buffer they go out in many little pieces.
+    let _ = socket.set_send_buffer_size(4 * 1024 * 1024);
+    socket.bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))?;
+    let listener = socket.listen(1024)?;
     let addr = listener.local_addr()?;
     let route = format!("/media/{}/", uuid::Uuid::new_v4().simple());
     let scope = app.asset_protocol_scope();
-    let listener = tokio::net::TcpListener::from_std(listener)?;
     let _ = ORIGINAL_MEDIA_BASE_URL.set(format!("http://{addr}{route}"));
 
     tauri::async_runtime::spawn(async move {

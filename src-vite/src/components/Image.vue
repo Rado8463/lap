@@ -1370,6 +1370,17 @@ function onTileViewChange() {
     }, 400);
     return;
   }
+  // A view below 100 % that is shown in a tile already (a saved or locked viewport): prepare the 100 % region as well.
+  if (tilePreTimer) { clearTimeout(tilePreTimer); tilePreTimer = null; }
+  if (tileBelowFull(slot)) {
+    tilePreTimer = setTimeout(() => {
+      tilePreTimer = null;
+      const req = computeTileRequest(activeImage.value, 0);
+      if (req === 'hide' || !tileBelowFull(activeImage.value)) return;
+      if (tileLastCursor && config.settings.hybridTileCenter !== true) prefetchTileAtCursor(tileLastCursor);
+      else prefetchTileAround((req.x0 + req.x1) / 2, (req.y0 + req.y1) / 2);
+    }, 400);
+  }
   if (useTilePrefetched()) return;
   // The first tile of a photo opened from its locked viewport: no waiting for the view to settle,
   // it is known (and its picture may already be on disk).
@@ -1384,6 +1395,7 @@ let tilePre: TileOverlay | null = null;
 let tilePreImg: HTMLImageElement | null = null; // keeps the decoded bitmap alive
 let tilePrePromise: Promise<void> | null = null;
 let tilePreBusyKey = '';
+let tilePreBusyRegion: TileOverlay | null = null; // the region being prepared now
 let tilePreTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Sharpening of the zoomed tiles (rendered 1:1, the browser does not resample them): its own setting, separate from the
@@ -1404,7 +1416,18 @@ function tileRegionUrl(info: HybridInfo, x0: number, y0: number, x1: number, y1:
   return withQuery(base, `region=${x0},${y0},${x1},${y1}&out=${outW}&sharp=${sharp}&filter=${filter}${config.settings.hybridTileQuality === false ? '' : '&hq=1'}${keepView ? '&vp=1' : ''}`);
 }
 
-function prefetchTileAround(u: number, v: number) {
+// The photo is shown smaller than 100 % (a zoom to 100 % may follow).
+function tileBelowFull(slot: number): boolean {
+  return scale.value[slot] * (window.devicePixelRatio || 1) < 0.98;
+}
+
+function tileHolds(o: TileOverlay, r: { x0: number; y0: number; x1: number; y1: number }): boolean {
+  return r.x0 >= o.x0 && r.x1 <= o.x1 && r.y0 >= o.y0 && r.y1 <= o.y1;
+}
+
+// `pressed`: the button went down at this point of the window (container pixels) and the zoom may come in a moment: first
+// only the part that will be visible (a quarter of the data), then the whole region.
+function prefetchTileAround(u: number, v: number, pressed: { x: number; y: number } | null = null) {
   const slot = activeImage.value;
   const info = hybridSlot.value[slot];
   if (config.settings.hybridTilePrefetch === false || !info || imageFilePath.value[slot] !== info.path || !usesTiles(info.path, info.meta)) return;
@@ -1425,11 +1448,34 @@ function prefetchTileAround(u: number, v: number) {
   if (tilePre && tilePre.path === info.path && nx0 >= tilePre.x0 && nx1 <= tilePre.x1 && ny0 >= tilePre.y0 && ny1 <= tilePre.y1) return;
   const x0 = Math.round(Math.min(Math.max(0, u - w / 2), size.width - w));
   const y0 = Math.round(Math.min(Math.max(0, v - h / 2), size.height - h));
+  if (pressed) {
+    // The point under the cursor stays where it is during the zoom.
+    const border = 64;
+    const left = Math.max(0, Math.floor(u - pressed.x * dpr - border));
+    const top = Math.max(0, Math.floor(v - pressed.y * dpr - border));
+    const vw = Math.min(Math.round(size.width), Math.ceil(needW + 2 * border));
+    const vh = Math.min(Math.round(size.height), Math.ceil(needH + 2 * border));
+    const vx = Math.min(left, Math.round(size.width) - vw);
+    const vy = Math.min(top, Math.round(size.height) - vh);
+    const view = { x0: vx, y0: vy, x1: vx + vw, y1: vy + vh };
+    const busy = tilePreBusyRegion;
+    if ((tilePre?.path === info.path && tileHolds(tilePre, view)) || (busy?.path === info.path && tileHolds(busy, view))) return;
+    prepareTileRegion(info, vx, vy, vw, vh)?.then(() => {
+      if (imageFilePath.value[activeImage.value] === info.path) prepareTileRegion(info, x0, y0, w, h);
+    });
+    return;
+  }
+  prepareTileRegion(info, x0, y0, w, h);
+}
+
+function prepareTileRegion(info: HybridInfo, x0: number, y0: number, w: number, h: number): Promise<void> | null {
   const key = `${info.path}|${x0},${y0},${w},${h}`;
-  if (tilePreBusyKey === key) return;
+  if (tilePreBusyKey === key) return tilePrePromise;
   const src = tileRegionUrl(info, x0, y0, x0 + w, y0 + h, w);
-  if (!src) return;
+  if (!src) return null;
+  const region: TileOverlay = { path: info.path, src, x0, y0, x1: x0 + w, y1: y0 + h, outW: w };
   tilePreBusyKey = key;
+  tilePreBusyRegion = region;
   const startedAt = performance.now();
   const img = new Image();
   img.decoding = 'async';
@@ -1437,13 +1483,14 @@ function prefetchTileAround(u: number, v: number) {
   const promise: Promise<void> = img.decode().then(() => {
     if (imageFilePath.value[activeImage.value] !== info.path) return;
     noteTileTiming('ahead', startedAt, w, h, w, w);
-    tilePre = { path: info.path, src, x0, y0, x1: x0 + w, y1: y0 + h, outW: w };
+    tilePre = region;
     tilePreImg = img;
   }).catch(() => {}).finally(() => {
-    if (tilePreBusyKey === key) tilePreBusyKey = '';
+    if (tilePreBusyKey === key) { tilePreBusyKey = ''; tilePreBusyRegion = null; }
     if (tilePrePromise === promise) tilePrePromise = null;
   });
   tilePrePromise = promise;
+  return promise;
 }
 
 // Shows the prepared region when it holds what the view needs; true when it is (now) on screen.
@@ -1469,7 +1516,6 @@ let tileHoverStart = { x: 0, y: 0 };
 function clearTileHover() {
   if (tileHoverTimer) { clearTimeout(tileHoverTimer); tileHoverTimer = null; }
   tileHoverArmed = false;
-  tileLastCursor = null;
 }
 function onTileHover(event: MouseEvent) {
   tileLastCursor = { clientX: event.clientX, clientY: event.clientY };
@@ -1483,13 +1529,13 @@ function onTileHover(event: MouseEvent) {
   const slot = activeImage.value;
   const info = hybridSlot.value[slot];
   if (!info || imageFilePath.value[slot] !== info.path || !usesTiles(info.path, info.meta)) return;
-  if (computeTileRequest(slot) !== 'hide') return; // only while the preview is shown
+  if (computeTileRequest(slot) !== 'hide' && !tileBelowFull(slot)) return; // only below 100 %
   tileHoverArmed = true;
   tileHoverStart = { x: event.clientX, y: event.clientY };
   const point = { clientX: event.clientX, clientY: event.clientY };
   tileHoverTimer = setTimeout(() => {
     tileHoverTimer = null;
-    if (computeTileRequest(activeImage.value) === 'hide') prefetchTileAtCursor(point);
+    if (computeTileRequest(activeImage.value) === 'hide' || tileBelowFull(activeImage.value)) prefetchTileAtCursor(point);
   }, ms);
 }
 
@@ -1549,7 +1595,7 @@ watch(() => [activeImage.value, imageFilePath.value[activeImage.value], hybridSl
 });
 
 // Button pressed on the photo: a zoom to 100 % around the cursor may follow.
-function prefetchTileAtCursor(event: { clientX: number; clientY: number }) {
+function prefetchTileAtCursor(event: { clientX: number; clientY: number }, pressed = false) {
   const slot = activeImage.value;
   const size = imageSize.value[slot];
   const s = scale.value[slot];
@@ -1557,7 +1603,7 @@ function prefetchTileAtCursor(event: { clientX: number; clientY: number }) {
   if (!(s > 0) || !(size.width > 0)) return;
   const X = event.clientX - containerPos.value.x;
   const Y = event.clientY - containerPos.value.y;
-  prefetchTileAround((X - p.x - size.width / 2) / s + size.width / 2, (Y - p.y - size.height / 2) / s + size.height / 2);
+  prefetchTileAround((X - p.x - size.width / 2) / s + size.width / 2, (Y - p.y - size.height / 2) / s + size.height / 2, pressed ? { x: X, y: Y } : null);
 }
 
 // Locked viewport of a big photo (library window): the picture of the view on screen is kept
@@ -1600,9 +1646,12 @@ async function runTileOverlay() {
   const req = computeTileRequest(slot);
   if (req === 'hide') { tileOverlay.value = null; return; }
   if (tileCovers(req)) return;
-  // A region being prepared may be just what is needed: wait for it instead of decoding twice.
-  if (tilePrePromise) {
-    await tilePrePromise;
+  // A region being prepared may be just what is needed: wait for it a moment instead of decoding twice. (Not longer: it is
+  // four times as big as the view, which can be here sooner.)
+  const coming = tilePreBusyRegion;
+  if (tilePrePromise && coming?.path === info.path && tileHolds(coming, { x0: req.vx0, y0: req.vy0, x1: req.vx1, y1: req.vy1 })
+    && tileDensityMatches(coming.outW / (coming.x1 - coming.x0), req.outW / (req.x1 - req.x0))) {
+    await Promise.race([tilePrePromise, new Promise<void>((resolve) => setTimeout(resolve, 150))]);
     if (useTilePrefetched()) return;
     if (computeTileRequest(slot) === 'hide') return;
   }
@@ -3689,7 +3738,7 @@ function startLoupeTimer(event: MouseEvent) {
   loupeStart = { x: event.clientX, y: event.clientY };
   if (props.isSlideShow || loadError.value || isLoading.value) return;
   prefetchActiveHybridFull();
-  prefetchTileAtCursor(event);
+  prefetchTileAtCursor(event, true);
   loupeTimer = setTimeout(() => {
     loupeTimer = null;
     beginLoupe();
@@ -3952,6 +4001,7 @@ function finishImageMouseDrag(navigate: boolean) {
 // reset mouse position to the center when leaving the container
 const handleImageMouseLeave = () => {
   clearTileHover();
+  tileLastCursor = null;
   pointerInsideImage = false;
   // purpose: when clicking zoom fit/reset, the image will be centered
   // and the mouse position will be set to the center of the container
